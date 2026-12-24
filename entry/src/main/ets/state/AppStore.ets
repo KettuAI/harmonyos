@@ -588,8 +588,9 @@ import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
 import type { AppLanguage } from '../theme/Strings';
-import { readDraft, writeDraft } from './DraftStore';
-import type { HeldMessage, SessionDraft } from './DraftStore';
+import { PreferencesDraftStorage } from './DraftStore';
+import { ComposerDrafts, withRefs } from './ComposerDrafts';
+import type { DraftOptions, HeldMessage, SessionDraft } from './ComposerDrafts';
 import type { OptimisticReceipt } from './OptimisticSend';
 import type { DeviceCache } from './DeviceCache';
 import {
@@ -764,6 +765,7 @@ class SubIndexCache {
 export class ActiveDraft implements SessionDraft {
   text: string = '';
   held: HeldMessage[] = [];
+  refs: ContentRefItem[] = [];
 }
 
 function recordSet<T>(source: Record<string, T>, key: string, value: T): Record<string, T> {
@@ -1153,8 +1155,9 @@ export class AppStore {
   pageLoading: boolean = false;
   private foreground: boolean = true;
   private cellularOnly: boolean = false;
-  private drafts: Map<string, SessionDraft> = new Map();
-  private draftTimers: Map<string, number> = new Map();
+  private drafts: ComposerDrafts = new ComposerDrafts(new PreferencesDraftStorage(),
+    (id: string, problem: string): void => this.issue(id, problem));
+  private tileWatchers: Map<string, () => void> = new Map();
   private heldTimer: number = -1;
   private flushing: Set<string> = new Set();
   private inFlightHeld: Set<string> = new Set();
@@ -3690,6 +3693,7 @@ export class AppStore {
     const taken = this.loadDraft(sessionId).text;
     const tiles = box?.take() ?? [];
     if (taken.trim() === trimmed) this.setDraft(sessionId, '');
+    if (refs.length > 0) this.setDraftRefs(sessionId, []);
     try {
       await target.client.call(
         target.client.wire.switchSessionAgent(
@@ -3699,7 +3703,7 @@ export class AppStore {
       return true;
     } catch {
       box?.putBack(tiles);
-      this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed);
+      this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed, [], refs);
       this.issue(sessionId, 'send');
       return false;
     }
@@ -6089,22 +6093,7 @@ export class AppStore {
     return res.genUiPromotedArtifactId;
   }
 
-  private loadDraft(id: string): SessionDraft {
-    const cached = this.drafts.get(id);
-    if (cached !== undefined) return cached;
-    let draft: SessionDraft = { text: '', held: [] };
-    try { draft = readDraft(id); } catch { this.issue(id, 'draft'); }
-    const uncertain = draft.held.filter((item: HeldMessage): boolean => item.sending === true);
-    if (uncertain.length > 0) {
-      draft = { text: uncertain.map((item: HeldMessage): string => item.text).concat([draft.text]).filter(Boolean).join('\n\n'),
-        held: draft.held.filter((item: HeldMessage): boolean => item.sending !== true),
-        attachments: uncertain.flatMap((item: HeldMessage): AttachmentRecord[] => item.attachments ?? [])
-          .concat(draft.attachments ?? []), attachmentHost: draft.attachmentHost };
-      this.issue(id, 'delivery');
-    }
-    this.drafts.set(id, draft);
-    return draft;
-  }
+  private loadDraft(id: string): SessionDraft { return this.drafts.load(id); }
 
   newSessionText(): string { return this.loadDraft(NEW_SESSION_DRAFT).text; }
 
@@ -6112,11 +6101,38 @@ export class AppStore {
     const box = this.attachmentDrafts.get(NEW_SESSION_DRAFT);
     if (box && box.items.length > 0) return box.hostId;
     const state = this.loadDraft(NEW_SESSION_DRAFT);
-    return state.attachments?.length ? state.attachmentHost : undefined;
+    return state.attachments?.length ? state.attachmentHost : this.draftOptions(NEW_SESSION_DRAFT)?.hostId;
   }
 
-  flushNewDraft(): void {
-    if (this.draftTimers.has(NEW_SESSION_DRAFT)) void this.persistDraft(NEW_SESSION_DRAFT);
+  flushDraft(id: string): void { this.drafts.flush(id); }
+
+  /** What a session's text area reports. Ignored unless the session is open: see ComposerDrafts.type. */
+  typeDraft(id: string, text: string): void {
+    this.showDraft(id, this.drafts.type(id, text));
+  }
+
+  setDraftRefs(id: string, refs: ContentRefItem[]): void { this.changeDraft(id, { refs }); }
+
+  setDraftOptions(id: string, options: DraftOptions | undefined): void {
+    if (JSON.stringify(this.loadDraft(id).options) === JSON.stringify(options)) return;
+    this.changeDraft(id, { options });
+  }
+
+  draftOptions(id: string): DraftOptions | undefined { return this.drafts.restoreOptions(id); }
+
+  draftText(id: string): string { return this.loadDraft(id).text; }
+
+  /** The attachments of a draft that belongs to no session yet, for the page that shows them. */
+  openDraftBox(id: string, hostId: string, changed: () => void): AttachmentDraft {
+    this.tileWatchers.set(id, changed);
+    const box = this.attachmentBox(id, hostId);
+    this.restoreAttachments(id, hostId);
+    return box;
+  }
+
+  closeDraftBox(id: string, changed: () => void): void {
+    if (this.tileWatchers.get(id) === changed) this.tileWatchers.delete(id);
+    this.drafts.flush(id);
   }
 
   canUpload(hostId: string): boolean {
@@ -6181,9 +6197,8 @@ export class AppStore {
       if (this.attachmentDrafts.get(id) !== box) return;
       if (id === this.activeSessionId) this.activeTiles = box.items;
       if (id === NEW_SESSION_DRAFT) this.newTiles = box.items;
-      const current = this.loadDraft(id);
-      this.updateDraft(id, withSessionChanges(current, { attachments: box.records(), attachmentHost: hostId }));
-      this.scheduleDraftWrite(id);
+      this.changeDraft(id, { attachments: box.records(), attachmentHost: hostId });
+      this.tileWatchers.get(id)?.();
     });
     this.attachmentDrafts.set(id, box);
     if (id === this.activeSessionId) this.activeTiles = box.items;
@@ -6238,57 +6253,49 @@ export class AppStore {
 
   removeAttachment(id: string, key: string): void { this.attachmentDrafts.get(id)?.remove(key); }
 
-  private scheduleDraftWrite(id: string): void {
-    clearTimeout(this.draftTimers.get(id));
-    this.draftTimers.set(id, setTimeout((): void => { void this.persistDraft(id); }, 1000));
+  setDraft(id: string, text: string): void {
+    if (this.loadDraft(id).text !== text) this.changeDraft(id, { text });
   }
 
-  setDraft(id: string, text: string): void {
-    const state = this.loadDraft(id);
-    if (state.text === text) return;
-    this.updateDraft(id, withSessionChanges(state, { text }));
-    this.scheduleDraftWrite(id);
+  private changeDraft(id: string, changes: Partial<SessionDraft>): void {
+    this.showDraft(id, this.drafts.change(id, changes));
   }
 
   private updateDraft(id: string, draft: SessionDraft): void {
-    this.drafts.set(id, draft);
-    if (id === this.activeSessionId) {
-      this.activeDraft.text = draft.text;
-      this.activeDraft.held = draft.held;
-    }
+    this.drafts.replace(id, draft);
+    this.showDraft(id, draft);
   }
 
-  private async persistDraft(id: string): Promise<boolean> {
-    clearTimeout(this.draftTimers.get(id));
-    this.draftTimers.delete(id);
-    try {
-      await writeDraft(id, this.loadDraft(id));
-      return true;
-    } catch {
-      this.issue(id, 'draft');
-      return false;
-    }
+  private showDraft(id: string, draft: SessionDraft): void {
+    if (id !== this.activeSessionId) return;
+    this.activeDraft.text = draft.text;
+    this.activeDraft.held = draft.held;
+    this.activeDraft.refs = draft.refs ?? [];
   }
 
-  private putBack(id: string, text: string, attachments: AttachmentRecord[] = []): void {
+  private persistDraft(id: string): Promise<boolean> { return this.drafts.save(id); }
+
+  private putBack(id: string, text: string, attachments: AttachmentRecord[] = [], refs: ContentRefItem[] = []): void {
     if (attachments.length > 0) {
       const hostId = this.findSession(id)?.hostId ?? id.split('/')[0];
       const box = this.attachmentBox(id, hostId);
       box.putBack(attachments.map((record: AttachmentRecord): DraftTile => restoredTile(record, false)));
     }
+    if (refs.length > 0) this.setDraftRefs(id, withRefs(refs, this.loadDraft(id).refs ?? []));
     const current = this.loadDraft(id).text;
     this.setDraft(id, current.length > 0 && text.length > 0 ? `${text}\n\n${current}` : text || current);
     void this.persistDraft(id);
   }
 
-  private async queueHeld(sessionId: string, message: string, attachments: AttachmentRecord[]): Promise<boolean> {
+  private async queueHeld(sessionId: string, message: string, attachments: AttachmentRecord[],
+    refs: ContentRefItem[]): Promise<boolean> {
     const state = this.loadDraft(sessionId);
-    const item: HeldMessage = { id: util.generateRandomUUID(), text: message, attachments };
+    const item: HeldMessage = { id: util.generateRandomUUID(), text: message, attachments, refs };
     this.updateDraft(sessionId, withSessionChanges(state, { held: state.held.concat([item]) }));
     if (!await this.persistDraft(sessionId)) {
       const current = this.loadDraft(sessionId);
       this.updateDraft(sessionId, withSessionChanges(current, { held: current.held.filter((held: HeldMessage): boolean => held.id !== item.id) }));
-      this.putBack(sessionId, message, attachments);
+      this.putBack(sessionId, message, attachments, refs);
       return false;
     }
     return true;
@@ -6334,12 +6341,12 @@ export class AppStore {
             break;
           }
           if (target !== undefined) {
-            await target.client.call(target.client.wire.queueText(target.id, first.text, first.attachments));
+            await target.client.call(target.client.wire.queueText(target.id, first.text, first.attachments, first.refs));
           } else break;
           const latest = this.loadDraft(id);
           this.updateDraft(id, withSessionChanges(latest, { held: latest.held.filter((item: HeldMessage): boolean => item.id !== first.id) }));
           if (!await this.persistDraft(id)) {
-            this.putBack(id, first.text, first.attachments);
+            this.putBack(id, first.text, first.attachments, first.refs);
             this.issue(id, 'delivery');
             break;
           }
@@ -6354,7 +6361,7 @@ export class AppStore {
           }
           const latest = this.loadDraft(id);
           this.updateDraft(id, withSessionChanges(latest, { held: latest.held.filter((item: HeldMessage): boolean => item.id !== first.id) }));
-          this.putBack(id, first.text, first.attachments);
+          this.putBack(id, first.text, first.attachments, first.refs);
           this.issue(id, 'send');
         } finally {
           this.inFlightHeld.delete(first.id);
@@ -6383,8 +6390,9 @@ export class AppStore {
     this.clearIssue(sessionId);
     const tiles = box?.take() ?? [];
     if (taken.trim() === trimmed) this.setDraft(sessionId, '');
+    if (refs.length > 0) this.setDraftRefs(sessionId, []);
     if (!this.isLive(sessionId) || this.loadDraft(sessionId).held.length > 0) {
-      const saved = await this.queueHeld(sessionId, trimmed, attachments);
+      const saved = await this.queueHeld(sessionId, trimmed, attachments, refs);
       if (this.isLive(sessionId)) this.scheduleHeld(sessionId);
       return saved;
     }
@@ -6424,10 +6432,10 @@ export class AppStore {
       if (thread !== undefined) this.installThread(sessionId, thread);
       if (!receipt.echoed && !accepted) {
         if ((error as Error).message === 'offline' && this.canSend(sessionId) && !this.isLive(sessionId)) {
-          return await this.queueHeld(sessionId, trimmed, attachments);
+          return await this.queueHeld(sessionId, trimmed, attachments, refs);
         }
         box?.putBack(tiles);
-        this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed);
+        this.putBack(sessionId, taken.trim() === trimmed ? taken : trimmed, [], refs);
       }
       this.issue(sessionId, 'send');
       return false;
@@ -6746,7 +6754,7 @@ export class AppStore {
       this.pruneExpiredPairingRequests();
       void this.refreshDevices();
     } else {
-      this.flushNewDraft();
+      this.drafts.flushAll();
       this.deviceCache?.flush();
     }
     for (const link of this.connections.values()) link.setForeground(foreground);
@@ -6760,7 +6768,6 @@ export class AppStore {
     this.scheduleNotificationSync();
     if (active === null) return;
     if (foreground) this.scheduleHeld(active);
-    else if (this.draftTimers.has(active)) void this.persistDraft(active);
   }
 
   networkChanged(cellularOnly: boolean): void {
@@ -7288,6 +7295,7 @@ export class AppStore {
 
   closeSession(): void {
     this.openGeneration++;
+    this.drafts.close();
     const id = this.activeSessionId;
     this.activeSessionId = null;
     this.readySession = null;
@@ -7300,12 +7308,12 @@ export class AppStore {
     this.syncSelection();
     this.activeDraft.text = '';
     this.activeDraft.held = [];
+    this.activeDraft.refs = [];
     this.activeTiles = [];
     this.queuedSend = '';
     this.pageLoading = false;
     clearTimeout(this.heldTimer);
     if (id === null) { return; }
-    if (this.draftTimers.has(id)) void this.persistDraft(id);
     const hostId = id.split('/')[0];
     const client = this.clients.get(hostId);
     if (client) {
@@ -7322,7 +7330,7 @@ export class AppStore {
     this.syncSelection();
     this.restoreCachedThread(id);
     this.syncActiveThread(id);
-    this.updateDraft(id, this.loadDraft(id));
+    this.showDraft(id, this.drafts.open(id));
     this.sessionIssue = this.sessionIssues.get(id) ?? '';
     this.queuedSend = this.queueSends.get(id) ?? '';
     this.pageLoading = this.loadingPage.has(id);

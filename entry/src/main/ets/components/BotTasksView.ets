@@ -1071,6 +1071,9 @@ export struct BotTasksView {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  /** The job to show at once; empty for none. */
+  @Prop openRequestId: string = '';
+  onRequestShown: () => void = () => {};
 
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenChat: (hostId: string, botId: string, chatId: string) => void = () => {};
@@ -1081,6 +1084,13 @@ export struct BotTasksView {
   @State notDoneSheetOpen: boolean = false;
   @State historySheetOpen: boolean = false;
   @State busyActionId: string = '';
+
+  aboutToAppear(): void {
+    if (this.openRequestId.length === 0) return;
+    this.inspectingRequest = this.allBotRequests()
+      .find((r: BotRequest): boolean => r.id === this.openRequestId) ?? null;
+    this.onRequestShown();
+  }
 
   private hostOnline(): boolean {
     return this.store.isHostConnected(this.hostId);

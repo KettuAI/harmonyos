@@ -727,6 +727,8 @@ export interface BotDelivery {
   cleanedAt?: number;
   empty?: boolean;
   stoppedAt?: number;
+  /** When its automatic delivery went through. */
+  passedAt?: number;
   reportedAt: number;
 }
 

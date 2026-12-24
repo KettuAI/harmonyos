@@ -5811,8 +5811,20 @@ export class LiveSessions {
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
       parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
+      waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
+      backgroundWork: mapBackgroundWork(raw.stillRunning),
+      interrupted: raw.interrupted !== undefined && raw.interrupted !== null ? true : undefined,
     };
   }
+}
+
+/** Whether a summary's `stillRunning` counts any work; an explicit null means none is running. */
+function mapBackgroundWork(raw: unknown): boolean | undefined {
+  if (raw === null) return false;
+  const still = optionalObject(raw);
+  if (still === undefined) return undefined;
+  return number(still.commands) > 0 || number(still.subagents) > 0 || number(still.monitors) > 0 ||
+    number(still.workflows) > 0 || number(still.scheduled) > 0 || still.unnamed === true;
 }
 
 function parseSessionSort(raw: unknown): SessionSort | undefined {

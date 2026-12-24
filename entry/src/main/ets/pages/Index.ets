@@ -261,6 +261,8 @@ interface NavRoute {
   chatId?: string;
   draftQuote?: string;
   panelTab?: BotPanelTab;
+  /** The job the Bot's tasks open on. */
+  requestId?: string;
   settingsTab?: BotSettingsTab;
   channelKey?: string;
   webhookId?: string;
@@ -1002,13 +1004,14 @@ struct Index {
     });
   }
 
-  private openBotPanel(hostId: string, botId: string, panelTab: BotPanelTab): void {
+  private openBotPanel(hostId: string, botId: string, panelTab: BotPanelTab, requestId: string = ''): void {
     this.pushRoute({
       id: this.nextRouteId(),
       kind: 'bot_panel',
       hostId,
       botId,
       panelTab,
+      requestId,
     });
   }
 
@@ -2235,7 +2238,6 @@ struct Index {
         isDark: this.isDark(),
         textScaleIndex: this.store.textSizeIndex,
         onBack: (): void => { this.popRoute(); },
-        onOpenAgent: (agentId: string): void => this.openHostAgentDetail(route.hostId ?? '', agentId),
       });
     } else if (route.kind === 'host_ssh') {
       SshServersPage({
@@ -2515,7 +2517,8 @@ struct Index {
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
         onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
           this.openBotChat(hId, bId, cId, quote ?? ''),
-        onOpenPanel: (hId: string, bId: string, tab: BotPanelTab): void => this.openBotPanel(hId, bId, tab),
+        onOpenPanel: (hId: string, bId: string, tab: BotPanelTab, reqId?: string): void =>
+          this.openBotPanel(hId, bId, tab, reqId),
         onOpenSettings: (hId: string, bId: string, tab: BotSettingsTab): void => this.openBotSettings(hId, bId, tab),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
@@ -2526,6 +2529,7 @@ struct Index {
         hostId: route.hostId ?? '',
         botId: route.botId,
         tab: route.panelTab ?? 'tasks',
+        requestId: route.requestId ?? '',
         palette: this.palette(),
         strings: this.strings(),
         isDark: this.isDark(),
@@ -2643,7 +2647,8 @@ struct Index {
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
         onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
           this.openBotChat(hId, bId, cId, quote ?? ''),
-        onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
+        onOpenBotTasks: (hId: string, bId: string, reqId?: string): void =>
+          this.openBotPanel(hId, bId, 'tasks', reqId),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
@@ -3436,7 +3441,8 @@ struct Index {
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
         onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
           this.openBotChat(hId, bId, cId, quote ?? ''),
-        onOpenBotTasks: (hId: string, bId: string): void => this.openBotPanel(hId, bId, 'tasks'),
+        onOpenBotTasks: (hId: string, bId: string, reqId?: string): void =>
+          this.openBotPanel(hId, bId, 'tasks', reqId),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
         onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),

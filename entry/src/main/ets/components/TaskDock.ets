@@ -3,7 +3,7 @@
 // Handles review, person, asking, blocked, stuck, and end_merge TaskNeedSummary
 // items with multi-item paging.
 
-import { workflowStepDisplayName } from '@kettu/kit';
+import { shownTaskNeedIndex, taskNeedKey, workflowStepDisplayName } from '@kettu/kit';
 import type {
   HandedDocument,
   RoundView,
@@ -23,7 +23,7 @@ import { TurnDots } from './TurnDots';
 
 @Component
 export struct TaskDock {
-  @Prop taskView: TaskViewSummary;
+  @Prop @Watch('onTaskViewChange') taskView: TaskViewSummary;
   @Prop hostId: string = '';
   @Prop hostOnline: boolean = true;
   @Prop busy: boolean = false;
@@ -37,18 +37,41 @@ export struct TaskDock {
   onOpenSession?: (sessionId: string) => void;
   onOpenDocument?: (artifactId: string, version: number, title: string, reviewRoundId?: string) => void;
 
-  @State pageIndex: number = 0;
+  /** Key of the need on screen, kept until that need no longer waits. */
+  @State shownKey: string = '';
   @State noteText: string = '';
+
+  aboutToAppear(): void {
+    this.onTaskViewChange();
+  }
+
+  onTaskViewChange(): void {
+    this.showAt(this.shownIndex());
+  }
+
+  private showAt(index: number): void {
+    const list = this.items();
+    if (index < 0 || index >= list.length) return;
+    const key = taskNeedKey(list[index]);
+    if (key === this.shownKey) return;
+    this.shownKey = key;
+    // A note belongs to the step it was written for.
+    this.noteText = '';
+  }
+
+  private shownIndex(): number {
+    return shownTaskNeedIndex(this.items(), this.shownKey);
+  }
 
   private items(): TaskNeedSummary[] {
     return this.taskView.needs;
   }
 
-  private current(): TaskNeedSummary | undefined {
+  /** The need on screen as a list of one, or empty when nothing waits. */
+  private shownNeeds(): TaskNeedSummary[] {
     const list = this.items();
-    if (list.length === 0) return undefined;
-    const idx = Math.max(0, Math.min(list.length - 1, this.pageIndex));
-    return list[idx];
+    if (list.length === 0) return [];
+    return [list[this.shownIndex()]];
   }
 
   private stepOf(stepId: string | undefined): WorkflowStep | undefined {
@@ -113,9 +136,16 @@ export struct TaskDock {
   }
 
   build() {
-    if (this.current() !== undefined) {
+    if (this.items().length > 0) {
       Column() {
-        this.DockContent(this.current()!);
+        // Keyed, because a @Builder parameter passed by value does not refresh when the need changes.
+        ForEach(
+          this.shownNeeds(),
+          (item: TaskNeedSummary) => {
+            this.DockContent(item);
+          },
+          (item: TaskNeedSummary): string => JSON.stringify(item),
+        );
       }
       .width('100%')
       .borderRadius(18)
@@ -154,10 +184,10 @@ export struct TaskDock {
             .borderRadius(12)
             .backgroundColor(this.palette.subtle)
             .onClick((): void => {
-              this.pageIndex = (this.pageIndex - 1 + this.items().length) % this.items().length;
+              this.showAt((this.shownIndex() - 1 + this.items().length) % this.items().length);
             });
 
-            Text(`${Math.min(this.pageIndex, this.items().length - 1) + 1}/${this.items().length}`)
+            Text(`${this.shownIndex() + 1}/${this.items().length}`)
               .fontSize(11.5)
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink3);
@@ -170,7 +200,7 @@ export struct TaskDock {
             .borderRadius(12)
             .backgroundColor(this.palette.subtle)
             .onClick((): void => {
-              this.pageIndex = (this.pageIndex + 1) % this.items().length;
+              this.showAt((this.shownIndex() + 1) % this.items().length);
             });
           }
           .alignItems(VerticalAlign.Center);
