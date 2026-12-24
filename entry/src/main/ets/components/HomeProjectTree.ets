@@ -4,7 +4,7 @@
 // - HomeTreeProjectFooterRow：B2 展开区底部内联脚标（左侧 + New session 与上方严格竖线对齐，右侧 All N › / Open project ›）
 
 import { LengthMetricsUnit } from '@kit.ArkUI';
-import { HOME_TREE_ROWS_SHOWN, homeNodeTitle, homeNodeUnseen } from '@kettu/kit';
+import { HOME_TREE_ROWS_SHOWN, effectiveSessionPinScope, homeNodeTitle, homeNodeUnseen } from '@kettu/kit';
 import type { HomeNode, HomeProjectRowModel, SessionSummary, TaskStepSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
@@ -536,9 +536,8 @@ export struct HomeTreeSessionRow {
   private SessionContextMenu() {
     Menu() {
       MenuItem({
-        content: this.node.pinnedAt !== undefined
-          ? this.strings.homeSessionUnpin
-          : this.strings.homeSessionPin,
+        content: this.strings.homeSessionPin,
+        labelInfo: '›',
       })
         .contentFontColor(this.palette.ink)
         .onClick((): void => this.onTogglePin());
@@ -612,7 +611,7 @@ export struct HomeTreeSessionRow {
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .flexShrink(1);
 
-        if (this.node.pinnedAt !== undefined) {
+        if (effectiveSessionPinScope(this.node.pinnedAt, this.node.pinScope) === 'project') {
           KettuIcon({ icon: 'pin', iconSize: 11, tint: this.palette.faint })
             .flexShrink(0);
         }
