@@ -12,6 +12,7 @@ import {
   applyModelProviderSync,
   changedProviderModels,
   clearModelProviderKey,
+  confirmModelProviderKey,
   parseHostModelProvider,
   removeModelProvider,
   setModelProviderKey,
@@ -21,9 +22,11 @@ import type { ProviderModelChange, ProvidersRpcCaller, UpdateModelProviderPatch 
 
 /**
  * Why a change was not made: the computer's provider could not be read, the provider or the model
- * is no longer there, the model to add already is, or the computer did not take the change.
+ * is no longer there, the model to add already is, the addresses are not the ones the user saw, or
+ * the computer did not take the change.
  */
-export type ProviderSaveProblem = 'unread' | 'provider-gone' | 'model-gone' | 'model-exists' | 'failed';
+export type ProviderSaveProblem =
+  'unread' | 'provider-gone' | 'model-gone' | 'model-exists' | 'addresses-changed' | 'failed';
 
 export interface ProviderSaveOutcome {
   /** What the computer has now, when it said so. */
@@ -234,15 +237,69 @@ export function saveProviderKey(
   }));
 }
 
-/** Adds and removes the models a sync found. The computer does that on the models it has then. */
+function sameAddresses(a: ProviderEndpoints, b: ProviderEndpoints): boolean {
+  return a.anthropic === b.anthropic && a.openaiChat === b.openaiChat &&
+    a.openaiResponses === b.openaiResponses && a.gemini === b.gemini;
+}
+
+/**
+ * Uses the saved key again after the addresses changed. The user agreed to send it to the addresses
+ * in `shown`, so nothing is sent when the computer has others by now.
+ */
+export function saveProviderKeyConfirmed(
+  rpc: ProvidersRpcCaller,
+  providerId: string,
+  shown: ProviderEndpoints,
+): Promise<ProviderSaveOutcome> {
+  return changeProvider(rpc, providerId, async (latest: HostModelProvider): Promise<ProviderSaveOutcome> => {
+    if (!sameAddresses(latest.endpoints, shown)) return { provider: latest, problem: 'addresses-changed' };
+    return { provider: await confirmModelProviderKey(rpc, providerId, shown) };
+  });
+}
+
+/** The ids picked of what a sync found. */
+export interface ProviderSyncPicks {
+  add: string[];
+  remove: string[];
+}
+
+/** One model the provider's address no longer lists. */
+export interface ProviderSyncGone {
+  id: string;
+  name: string;
+  /** Added by the user, not by a sync or a preset. */
+  byHand: boolean;
+}
+
+/** New models start picked. One no longer listed goes only when the user picks it. */
+export function firstSyncPicks(diff: ProviderSyncModelsResult): ProviderSyncPicks {
+  return { add: diff.added.map((m: ProviderModel): string => m.id), remove: [] };
+}
+
+export function toggledPick(picks: string[], id: string): string[] {
+  return picks.includes(id) ? picks.filter((p: string): boolean => p !== id) : picks.concat([id]);
+}
+
+export function syncGoneModels(diff: ProviderSyncModelsResult, models: ProviderModel[]): ProviderSyncGone[] {
+  return diff.removed.map((id: string): ProviderSyncGone => {
+    const model = models.find((m: ProviderModel): boolean => m.id === id);
+    return { id, name: model?.name ?? id, byHand: model?.source === 'custom' || model?.custom === true };
+  });
+}
+
+/** Adds and removes the picked models. The computer does that on the models it has then. */
 export function saveProviderSync(
   rpc: ProvidersRpcCaller,
   providerId: string,
   diff: ProviderSyncModelsResult,
+  picks: ProviderSyncPicks,
 ): Promise<ProviderSaveOutcome> {
-  return changeProvider(rpc, providerId, async (): Promise<ProviderSaveOutcome> => ({
-    provider: await applyModelProviderSync(rpc, providerId, diff.added, diff.removed),
-  }));
+  const add = diff.added.filter((m: ProviderModel): boolean => picks.add.includes(m.id));
+  const remove = diff.removed.filter((id: string): boolean => picks.remove.includes(id));
+  return changeProvider(rpc, providerId, async (latest: HostModelProvider): Promise<ProviderSaveOutcome> => {
+    if (add.length === 0 && remove.length === 0) return { provider: latest };
+    return { provider: await applyModelProviderSync(rpc, providerId, add, remove) };
+  });
 }
 
 /** Removes the provider; `provider-gone` is what is wanted here. */
