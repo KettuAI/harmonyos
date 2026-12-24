@@ -2267,6 +2267,8 @@ export class LiveSessions {
   private summaries: Map<string, WireObject> = new Map();
   private threads: Map<string, WireThread> = new Map();
   private buffered: Map<string, WireObject[]> = new Map();
+  /** Watched for their swarm alone: their thread is not read, so their patches go on as they come. */
+  private swarmsOnly: Set<string> = new Set();
   private agentNames: Map<string, string> = new Map();
   private latestListId: number = 0;
   private sessionListRev: number | undefined;
@@ -3307,8 +3309,15 @@ export class LiveSessions {
 
   openSession(sessionId: string): LiveSessionRequest[] {
     identifier(sessionId);
+    this.swarmsOnly.delete(sessionId);
     this.buffered.set(sessionId, []);
     return [this.request('sessions.watch', { sessionId }), this.request('sessions.open', { sessionId })];
+  }
+
+  /** Has the computer send the changes of a session whose swarm is shown while another session is open. */
+  watchSwarm(sessionId: string): LiveSessionRequest {
+    this.swarmsOnly.add(identifier(sessionId));
+    return this.request('sessions.watch', { sessionId });
   }
 
   snapshotSession(sessionId: string): LiveSessionRequest {
@@ -3320,6 +3329,7 @@ export class LiveSessions {
   unwatchSession(sessionId: string): LiveSessionRequest {
     identifier(sessionId);
     this.buffered.delete(sessionId);
+    this.swarmsOnly.delete(sessionId);
     return this.request('sessions.unwatch', { sessionId });
   }
 
@@ -4060,6 +4070,7 @@ export class LiveSessions {
     this.summaries.clear();
     this.threads.clear();
     this.buffered.clear();
+    this.swarmsOnly.clear();
     this.agentNames.clear();
     this.optimistic.clear();
     this.sessionListRev = undefined;
@@ -4347,6 +4358,11 @@ export class LiveSessions {
       if (event.type === 'session.patches') {
         const batch = object(event.batch);
         sessionId = identifier(batch.sessionId);
+        if (this.swarmsOnly.has(sessionId)) {
+          const bringsSwarm = array(batch.patches ?? []).some((patch: unknown): boolean =>
+            optionalObject(object(patch).changes)?.swarm !== undefined);
+          return bringsSwarm ? { hostEvent: wireEvent(event) } : {};
+        }
         resyncSessionId = sessionId;
         const waiting = this.buffered.get(sessionId);
         if (waiting !== undefined) {

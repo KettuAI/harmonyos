@@ -399,15 +399,12 @@ test('swarm snapshot parsing, activity counts, sidebar members, host events, and
   assert.equal(workerState.coordinatorSessionId, 's0');
 
   // Host patch event extraction
-  const patched = extractSwarmFromHostEvent('session.patch', {
-    sessionId: 's0',
-    patches: [{ op: 'session', session: { swarm: rawSwarm } }],
-  }, 's0');
-  assert.equal(patched?.swarmId, 'sw-1');
-  assert.equal(extractSwarmFromHostEvent('session.patch', {
-    sessionId: 'other',
-    patches: [{ op: 'session', session: { swarm: rawSwarm } }],
-  }, 's0'), null);
+  const event = (sessionId, changes) => ({
+    type: 'session.patches', batch: { sessionId, seq: 2, patches: [{ op: 'session.update', changes }] },
+  });
+  assert.equal(extractSwarmFromHostEvent('session.patches', event('s0', { swarm: rawSwarm }), 's0')?.swarmId, 'sw-1');
+  assert.equal(extractSwarmFromHostEvent('session.patches', event('s0', { title: 'New' }), 's0'), null);
+  assert.equal(extractSwarmFromHostEvent('session.patches', event('other', { swarm: rawSwarm }), 's0'), null);
 
   assert.ok(swarmSwitchModelPrompt('ui').includes('@ui'));
   assert.ok(swarmRemoveMemberPrompt('ui').includes('@ui'));

@@ -23,8 +23,7 @@ import type {
   SessionSummary,
   TerminalInfoFull,
 } from '@kettu/kit';
-import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import type { HostWireEvent } from '../state/LiveSessions';
+import type { AppStore } from '../state/AppStore';
 import { parseComputerFromSessionSnapshot } from '../state/MobileDeviceProtocol';
 import {
   getOpenedPluginPanelEntries,
@@ -38,10 +37,9 @@ import type { PluginPanelEntry } from '../state/PluginPanelProtocol';
 import {
   buildSessionsSnapshotParams,
   countSwarmActivity,
-  extractSwarmFromHostEvent,
   parseSwarmFromSessionSnapshot,
+  registerSwarmFullSnapshot,
 } from '../state/SwarmProtocol';
-import type { SwarmSnapshot } from '../state/SwarmProtocol';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -152,7 +150,6 @@ export struct SessionWorkbenchGrid {
   @State private devices: MobileDeviceInfo[] = [];
   @State private pluginEntries: PluginPanelEntry[] = [];
   @State private openedPluginEntries: PluginPanelEntry[] = [];
-  @State private swarmSnapshot: SwarmSnapshot | null = null;
   @State private computerState: SessionComputerUseState | null = null;
   @State private addPanelOpen: boolean = false;
   // How many files have changed in the folder; undefined until the computer has said.
@@ -162,17 +159,8 @@ export struct SessionWorkbenchGrid {
   private online: boolean = false;
   // The git status the last count goes with.
   private statusSeen: GitPanelStatus | undefined = undefined;
-  private unsub: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
-    this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
-      if (hId !== this.resolvedHostId()) return;
-      const rawSid = this.rawSessionId();
-      if (rawSid.length > 0) {
-        const sw = extractSwarmFromHostEvent(ev.type, ev.raw, rawSid);
-        if (sw !== null) this.swarmSnapshot = sw;
-      }
-    });
     this.online = this.store.hostOnline(this.resolvedHostId());
     void this.readChanges();
     void this.loadTelemetry();
@@ -223,13 +211,6 @@ export struct SessionWorkbenchGrid {
     }
     // A later read has the last word.
     if (read === this.changesRead) this.changedFiles = count;
-  }
-
-  aboutToDisappear(): void {
-    if (this.unsub !== null) {
-      this.unsub();
-      this.unsub = null;
-    }
   }
 
   private copy(): WorkbenchSwarmCopy {
@@ -286,7 +267,10 @@ export struct SessionWorkbenchGrid {
 
     if (results[3] !== null) {
       const swState = parseSwarmFromSessionSnapshot(results[3], rawSid);
-      this.swarmSnapshot = swState.snapshot;
+      if (swState.snapshot !== null) {
+        registerSwarmFullSnapshot(`${hId}/${rawSid}`, swState.snapshot);
+        this.store.swarmRevision++;
+      }
       this.computerState = parseComputerFromSessionSnapshot(results[3]);
     }
     if (this.sessionId.length > 0) {
@@ -325,7 +309,7 @@ export struct SessionWorkbenchGrid {
     const out: WorkbenchTileDescriptor[] = [];
 
     // 1. Conditional Swarm tile (blue highlight border when present)
-    const activeSwarm = this.swarmSnapshot ?? (hasSession ? this.store.swarmSnapshotFor(this.sessionId) : null);
+    const activeSwarm = hasSession && this.store.swarmRevision >= 0 ? this.store.swarmSnapshotFor(this.sessionId) : null;
     if (hasSession && (activeSwarm !== null || this.store.hasSwarmFor(this.sessionId))) {
       const pending = this.store.swarmApprovalsFor(this.sessionId, c.swarmApprovalFallbackTitle);
       const counts = countSwarmActivity(activeSwarm, pending, this.store.swarmBadgeFor(this.sessionId));
