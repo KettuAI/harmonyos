@@ -1,11 +1,11 @@
 // Agent & Harness modal sheets (1:1 port of AgentKeySheet.swift & HarnessLogPage.swift):
 // - AgentKeySheet: enter & save API key for an agent or provider
 // - HarnessLogSheet: inspect live install/update task output lines & cancel
-// - AddCustomAgentSheet: register a custom CLI agent on the host
+// - AddAgentSheet: add an agent to a harness of the host
 
 import { pasteboard } from '@kit.BasicServicesKit';
-import { AGENT_DOT_COLORS } from '@kettu/kit';
-import type { AgentDotColor, AgentTaskInfo } from '@kettu/kit';
+import { isAgentNameTooLong, normalizedAgentName } from '@kettu/kit';
+import type { AgentTaskInfo, RichAgentStatus } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { AppLanguage } from '../theme/Strings';
@@ -223,32 +223,41 @@ export struct HarnessLogSheet {
 }
 
 @Component
-export struct AddCustomAgentSheet {
+export struct AddAgentSheet {
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
-  onAdd: (name: string, command: string, args: string[], color: string) => Promise<void> = async () => {};
+  /** The harnesses an agent can be added to, by their own agents. */
+  @Prop harnesses: RichAgentStatus[] = [];
+  onAdd: (harnessId: string, name: string, folder: string | null) => Promise<void> = async () => {};
   onClose: () => void = () => {};
 
+  @State harnessId: string = '';
   @State name: string = '';
-  @State command: string = '';
-  @State argsText: string = '';
-  @State selectedColor: string = AGENT_DOT_COLORS[1].hex;
+  @State folder: string = '';
   @State saving: boolean = false;
   @State errorText: string = '';
 
+  aboutToAppear(): void {
+    this.harnessId = this.harnesses[0]?.harnessId ?? '';
+  }
+
+  private canAdd(): boolean {
+    return this.harnessId.length > 0 && normalizedAgentName(this.name) !== null && !this.saving;
+  }
+
   private async submit(): Promise<void> {
-    const cleanName = this.name.trim();
-    const cleanCmd = this.command.trim();
-    if (cleanName.length === 0 || cleanCmd.length === 0 || this.saving) return;
+    const cleanName = normalizedAgentName(this.name);
+    if (cleanName === null || !this.canAdd()) return;
     this.saving = true;
     this.errorText = '';
-    const args = this.argsText.trim().length > 0 ? this.argsText.trim().split(/\s+/) : [];
+    const folder = this.folder.trim();
     try {
-      await this.onAdd(cleanName, cleanCmd, args, this.selectedColor);
+      await this.onAdd(this.harnessId, cleanName, folder.length > 0 ? folder : null);
       this.onClose();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Failed to add agent';
+      this.errorText = err instanceof Error && err.message.length > 0
+        ? err.message : hostAdminStrings(this.language).agentAddFailed;
     } finally {
       this.saving = false;
     }
@@ -270,35 +279,40 @@ export struct AddCustomAgentSheet {
       }
       .width('100%');
 
+      Column({ space: 6 }) {
+        Text(hostAdminStrings(this.language).agentAddHarness)
+          .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3);
+        Flex({ wrap: FlexWrap.Wrap }) {
+          ForEach(this.harnesses, (harness: RichAgentStatus) => {
+            Button(harness.harnessName ?? harness.name)
+              .constraintSize({ minHeight: 32 }).padding({ left: 12, right: 12, top: 5, bottom: 5 }).borderRadius(16)
+              .margin({ right: 6, bottom: 6 })
+              .fontSize(scaledFont(13, this.textSizeIndex))
+              .fontColor(this.harnessId === harness.harnessId ? '#FFFFFF' : this.palette.ink2)
+              .backgroundColor(this.harnessId === harness.harnessId ? this.palette.control : this.palette.subtle)
+              .onClick((): void => { this.harnessId = harness.harnessId; });
+          }, (harness: RichAgentStatus): string => harness.harnessId);
+        }
+        .width('100%');
+      }
+      .alignItems(HorizontalAlign.Start)
+      .width('100%');
+
       TextInput({ text: this.name, placeholder: hostAdminStrings(this.language).agentCustomName })
         .height(44).borderRadius(12).backgroundColor(this.palette.card)
         .fontColor(this.palette.ink).fontSize(scaledFont(14.5, this.textSizeIndex))
         .onChange((v: string): void => { this.name = v; });
-
-      TextInput({ text: this.command, placeholder: hostAdminStrings(this.language).agentCustomCommand })
-        .height(44).borderRadius(12).backgroundColor(this.palette.card)
-        .fontColor(this.palette.ink).fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(14, this.textSizeIndex))
-        .onChange((v: string): void => { this.command = v; });
-
-      TextInput({ text: this.argsText, placeholder: hostAdminStrings(this.language).agentCustomArgs })
-        .height(44).borderRadius(12).backgroundColor(this.palette.card)
-        .fontColor(this.palette.ink).fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(14, this.textSizeIndex))
-        .onChange((v: string): void => { this.argsText = v; });
-
-      Row({ space: 10 }) {
-        ForEach(AGENT_DOT_COLORS, (c: AgentDotColor) => {
-          Stack() {
-            Column().width(24).height(24).borderRadius(12).backgroundColor(c.hex);
-            if (this.selectedColor === c.hex) {
-              KettuIcon({ icon: 'check', iconSize: 13, tint: '#FFFFFF' });
-            }
-          }
-          .width(28).height(28).borderRadius(14)
-          .border({ width: this.selectedColor === c.hex ? 2 : 0, color: this.palette.ink })
-          .onClick((): void => { this.selectedColor = c.hex; });
-        }, (c: AgentDotColor): string => c.id);
+      if (isAgentNameTooLong(this.name)) {
+        Text(hostAdminStrings(this.language).agentNameTooLong)
+          .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.dangerStrong).width('100%');
       }
-      .width('100%');
+
+      TextInput({ text: this.folder, placeholder: hostAdminStrings(this.language).agentAddFolder })
+        .height(44).borderRadius(12).backgroundColor(this.palette.card)
+        .fontColor(this.palette.ink).fontSize(scaledFont(14, this.textSizeIndex))
+        .onChange((v: string): void => { this.folder = v; });
+      Text(hostAdminStrings(this.language).agentAddFolderNote)
+        .fontSize(scaledFont(12, this.textSizeIndex)).fontColor(this.palette.ink3).width('100%');
 
       if (this.errorText.length > 0) {
         Text(this.errorText)
@@ -311,8 +325,8 @@ export struct AddCustomAgentSheet {
         .width('100%').height(44).borderRadius(14)
         .fontSize(scaledFont(15, this.textSizeIndex)).fontWeight(600)
         .fontColor('#FFFFFF')
-        .backgroundColor(this.name.trim().length > 0 && this.command.trim().length > 0 ? this.palette.control : this.palette.disabled)
-        .enabled(this.name.trim().length > 0 && this.command.trim().length > 0 && !this.saving)
+        .backgroundColor(this.canAdd() ? this.palette.control : this.palette.disabled)
+        .enabled(this.canAdd())
         .onClick((): void => { void this.submit(); });
     }
     .padding(16)
