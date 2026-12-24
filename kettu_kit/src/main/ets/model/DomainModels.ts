@@ -430,15 +430,28 @@ export interface PermissionOption {
 
 export type PermissionRisk = 'safe' | 'risky' | 'destructive';
 
+/** An MCP server's tool, as the computer resolved it for a permission request. */
+export interface McpToolRef {
+  server: string;
+  tool: string;
+}
+
 export interface PermissionRequest {
   requestId: string;
   sessionId: string;
   actionKind: 'execute' | 'edit' | 'review';
   toolKind?: ToolKind;
   title: string;
+  /** The command exactly as the computer sent it; undefined when it sent none. */
   command?: string;
   filePath?: string;
+  /** Every path of the call. */
+  locationPaths?: string[];
+  mcpTool?: McpToolRef;
   rawInput?: string;
+  /** Stands for an input the computer left out as too long. */
+  rawInputDigest?: ToolInputDigest;
+  /** The agent's own words about the call, never what it does. */
   description?: string;
   questionText?: string;
   summary: string;
@@ -900,6 +913,8 @@ export interface SessionThread {
   subagentCanCancel?: boolean;
   subagentDescription?: string;
   startedAt?: number;
+  /** Whether `plan` was made in the latest turn: an unfinished plan of an earlier one is not its progress. */
+  planOwnTurn?: boolean;
   tokensUsed?: number;
   contextPercent?: number;
   usage?: SessionUsage;

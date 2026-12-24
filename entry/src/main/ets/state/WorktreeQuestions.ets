@@ -2,8 +2,8 @@
 // those an ended task kept. All three open WorktreeRemovalSheet.
 
 import type {
-  BotDelivery, BotDeliveryStep, SessionSummary, TaskKeptWorktree, WorktreeInspection, WorktreeKeptRepository,
-  WorktreeRemoved,
+  AnswerCheck, BotDelivery, BotDeliveryStep, SessionSummary, TaskKeptWorktree, WorktreeInspection,
+  WorktreeKeptRepository, WorktreeRemoved,
 } from '@kettu/kit';
 import { worktreeDiscardAsks, WorktreeRemoval, worktreeRemoveChoice } from '@kettu/kit';
 import type { AppLanguage } from '../theme/Strings';
@@ -119,7 +119,7 @@ export function taskWorktreeQuestion(store: AppStore, hostId: string, taskId: st
  * discard then goes out without it, and the host keeps a worktree that holds work.
  */
 export async function discardQuestion(store: AppStore, work: DeliveryWork,
-  language: AppLanguage): Promise<WorktreeQuestion | undefined> {
+  language: AppLanguage, check?: AnswerCheck): Promise<WorktreeQuestion | undefined> {
   const targetHostId = work.targetHostId !== undefined && work.targetHostId !== null && work.targetHostId.length > 0
     ? work.targetHostId : work.hostId;
   if (work.sessionId === undefined || work.sessionId.length === 0 || !store.isHostConnected(targetHostId)) {
@@ -138,7 +138,7 @@ export async function discardQuestion(store: AppStore, work: DeliveryWork,
   const question = new WorktreeQuestion(new WorktreeRemoval(
     (): Promise<WorktreeInspection> => store.inspectWorktree(session),
     async (shown: WorktreeInspection): Promise<WorktreeRemoved> => {
-      const request = await store.botDeliveryAction(work.hostId, work.requestId, 'discard', shown);
+      const request = await store.botDeliveryAction(work.hostId, work.requestId, 'discard', shown, check);
       const cleaned = request.delivery?.cleanedAt !== undefined;
       const removed: WorktreeRemoved = {
         text: cleaned ? copy.discardedCleaned : copy.discardedKept,
