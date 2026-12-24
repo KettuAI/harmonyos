@@ -36,7 +36,17 @@ test('the approval of a swarm member is drawn anew when it asks something else',
 test('the next device that wants to pair takes the place of the one answered', () => {
   const index = source('pages/Index.ets');
   assert.match(index, /private PairingRequestOverlay\(\) \{/);
-  assert.match(index, /request: this\.store\.frontPairingRequest!,/);
+  assert.match(index, /request: this\.shownPairingRequest\(\),/);
+  const from = index.indexOf('  private shownPairingRequest(');
+  const method = index.slice(from, index.indexOf('\n  }\n', from) + 4);
+  const page = new Function(`${stripTypeScriptTypes(`class Page { ${method} }`)}\nreturn new Page();`)();
+  page.store = { frontPairingRequest: { key: 'one' } };
+  assert.equal(page.shownPairingRequest().key, 'one');
+  page.store.frontPairingRequest = { key: 'two' };
+  assert.equal(page.shownPairingRequest().key, 'two');
+  // Answered, and drawn once more before the sheet goes.
+  page.store.frontPairingRequest = null;
+  assert.equal(page.shownPairingRequest().key, 'two');
 });
 
 test('the panel of waiting requests is drawn anew when a request changes under the same name', () => {
