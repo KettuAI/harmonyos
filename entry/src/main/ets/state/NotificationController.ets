@@ -550,13 +550,13 @@ class NotificationController {
 
     let bodyText = copy.notifHiddenBody;
     let expandedText = copy.notifHiddenBody;
-    let showsWhole = true;
+    let allowsOnce = true;
     if (showDetails) {
       if (isPermission && permission !== undefined) {
         const notice = permissionNotice(permission, item.folder, zh);
         bodyText = notice.body;
         expandedText = notice.expanded;
-        showsWhole = notice.whole;
+        allowsOnce = notice.allowOnce;
       } else if (isQuestion && question !== undefined) {
         const prompt = question.prompt.trim();
         bodyText = prompt.length > 0 ? copy.notifAsksPrefix.replace('{q}', prompt) : copy.notifQuestion;
@@ -595,8 +595,8 @@ class NotificationController {
       }
 
       // Destructive commands, redacted notifications, or auth-before-allow omit Allow once.
-      // Nor is a request allowed from a notification that cannot show all of it.
-      const canAllowFromShade = showDetails && showsWhole && !isDestructive && !this.prefs.requireAuthBeforeAllow;
+      // The app posts this one from the request itself, so its command decides, as it does on the computer.
+      const canAllowFromShade = showDetails && allowsOnce && !isDestructive && !this.prefs.requireAuthBeforeAllow;
       if (canAllowFromShade) {
         const allowAgent = await this.createWantAgent({
           kind: 'notification_action',

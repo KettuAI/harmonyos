@@ -134,13 +134,13 @@ test('a long command is cut with a sign, and is not allowed from a notification 
     assert.ok(preview.text.endsWith('…'));
     assert.equal(preview.characters, command.length);
     const notice = permissionNotice(perm, FOLDER, false);
-    assert.equal(notice.whole, false);
+    assert.equal(notice.allowOnce, false);
     assert.match(notice.expanded, /More is not shown/);
   }
   assert.ok(permissionHeadline(permissionOf({ rawInput: long }), FOLDER, false).endsWith('…'));
   const short = previewText(COMMAND);
   assert.deepEqual([short.text, short.cut], [COMMAND, false]);
-  assert.equal(permissionNotice(permissionOf({ rawInput: COMMAND }), FOLDER, false).whole, true);
+  assert.equal(permissionNotice(permissionOf({ rawInput: COMMAND }), FOLDER, false).allowOnce, true);
 });
 
 test('a command that was not sent is said to be missing, and nothing stands in for it', () => {
@@ -156,7 +156,7 @@ test('a command that was not sent is said to be missing, and nothing stands in f
   }
   for (const place of ['line', 'noticeBody', 'bot']) assert.ok(!places[place].includes(WORDS), place);
   assert.equal(permissionNotes(perm, permissionTarget(perm)).title, 'Tidy up');
-  assert.equal(permissionNotice(perm, FOLDER, false).whole, false);
+  assert.equal(permissionNotice(perm, FOLDER, false).allowOnce, false);
   // Nobody judged it, and even one called safe is not answered in a batch unread.
   assert.equal(permissionRiskOf(perm), 'risky');
   assert.equal(isBatchSafePermission(openRequestFromEntry(entryOf({}, { risk: 'safe' }))), false);
@@ -290,7 +290,7 @@ test('a request that did not arrive whole is not allowed anywhere, and says why'
   const cut = permissionOf({ title: 'Query', toolKind: 'other', rawInput: `${'a'.repeat(64 * 1024)}\n…` });
   for (const perm of [permissionOf({ description: WORDS }), permissionOf({ rawInputDigest: { size: 9, lines: 1 } }), cut]) {
     for (const place of ['line', 'box', 'open']) assert.equal(mayAllowPermission(perm, place), false);
-    assert.equal(permissionNotice(perm, FOLDER, false).whole, false);
+    assert.equal(permissionNotice(perm, FOLDER, false).allowOnce, false);
     assert.match(permissionBlockedText(perm, false), /cannot be allowed here/);
   }
   assert.match(permissionBlockedText(cut, false), /sent only the start/);
@@ -304,14 +304,23 @@ test('a request that did not arrive whole is not allowed anywhere, and says why'
   assert.deepEqual([swarm[0].approveOptionId, swarm[0].rejectOptionId], [null, 'deny']);
 });
 
-test('a list or a notification allows only a request it has room for', () => {
+test('a list allows only a request its row shows whole, and a notification only what the computer would', () => {
   const batch = (rawInput) => isBatchSafePermission(openRequestFromEntry(entryOf({ rawInput }, { risk: 'safe' })));
   assert.equal(batch(COMMAND), true);
   assert.equal(batch(`echo ${'a'.repeat(150)}`), false);
   assert.equal(batch('# one\nmake clean-cache'), false);
-  const whole = (rawInput) => permissionNotice(permissionOf({ rawInput }), FOLDER, false).whole;
-  assert.equal(whole('cd web\nnpm ci'), true);
-  assert.equal(whole(`echo ${'a'.repeat(250)}`), false);
+  // The same rule as the computer's: one step, and at most 60 characters.
+  const once = (over) => permissionNotice(permissionOf(over), FOLDER, false).allowOnce;
+  assert.equal(once({ rawInput: COMMAND }), true);
+  assert.equal(once({ rawInput: 'a'.repeat(60) }), true);
+  assert.equal(once({ rawInput: 'a'.repeat(61) }), false);
+  for (const rawInput of ['cd web\nnpm ci', 'a && b', 'a || b', 'a; b', 'a | b']) assert.equal(once({ rawInput }), false, rawInput);
+  assert.equal(once({ title: 'Tidy up', description: WORDS }), false);
+  assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: [{ path: '/repo/app/a.ts' }] }), true);
+  assert.equal(once({ toolKind: 'edit', title: 'Edit' }), false);
+  const many = Array.from({ length: 12 }, (_, i) => ({ path: `/repo/app/${i}.ts` }));
+  assert.equal(once({ toolKind: 'edit', title: 'Edit', locations: many }), false);
+  assert.equal(once({ toolKind: 'fetch', title: 'Fetch', rawInput: '{"url":"https://example.com/a"}' }), false);
   assert.equal(permissionFitsLine(permissionOf({ rawInput: `echo ${'字'.repeat(60)}` })), false);
 });
 

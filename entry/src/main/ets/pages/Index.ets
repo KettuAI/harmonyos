@@ -1735,7 +1735,7 @@ struct Index {
       // The request may have changed since the notification was posted, so the same rule decides again.
       const mayAnswer = perm !== undefined && (action === 'deny' ||
         (link.requestId !== undefined && !isDestructivePermission(perm) &&
-          permissionNotice(perm, targetItem?.folder ?? '', this.strings().language === 'zh-CN').whole));
+          permissionNotice(perm, targetItem?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
       if (perm !== undefined && mayAnswer) {
         const chosen = this.pickNotificationPermissionOption(perm.options, action === 'allow');
         if (chosen !== undefined) {

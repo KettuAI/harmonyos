@@ -420,18 +420,15 @@ export function permissionHeadline(permission: PermissionRequest, folder: string
   }
 }
 
-/** A notification's texts, and whether it shows everything an answer from it would allow. */
+/** A notification's texts, and whether it offers to allow the request once. */
 export interface PermissionNotice {
   body: string;
   expanded: string;
-  whole: boolean;
+  allowOnce: boolean;
 }
 
 const NOTICE_LINES: number = 8;
 const NOTICE_CHARS: number = 300;
-/** A notification has little room: one that allows its request holds no more rows of this width. */
-const NOTICE_ROWS: number = 6;
-const NOTICE_ROW_UNITS: number = 32;
 
 function widthUnits(text: string): number {
   let units = 0;
@@ -439,11 +436,27 @@ function widthUnits(text: string): number {
   return units;
 }
 
-function rowsOf(text: string): number {
-  let rows = 0;
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) rows += Math.max(1, Math.ceil(widthUnits(lines[i]) / NOTICE_ROW_UNITS));
-  return rows;
+/** The computer's own rule: a command of more than one step, or too long for a line, is not allowed from a notification. */
+const NOTICE_COMMAND_CHARS: number = 60;
+const SEVERAL_STEPS: RegExp = /&&|\|\||[;|\n]/;
+
+/**
+ * Whether a notification the app posts itself offers Allow once. The app holds the request then, so its
+ * command decides, by the rule the computer uses for the notifications it sends (`allowOnceOption`).
+ */
+function noticeAllowsOnce(permission: PermissionRequest, target: PermissionTarget): boolean {
+  if (target.missing || !permissionArrivedWhole(permission)) return false;
+  switch (permission.toolKind) {
+    case 'execute':
+      return target.kind === 'command' && target.detail.length === 0 &&
+        target.text.length <= NOTICE_COMMAND_CHARS && !SEVERAL_STEPS.test(target.text);
+    case 'edit':
+    case 'delete':
+    case 'move':
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function permissionNotice(permission: PermissionRequest, folder: string, zh: boolean): PermissionNotice {
@@ -459,8 +472,7 @@ export function permissionNotice(permission: PermissionRequest, folder: string, 
   return {
     body: permissionHeadline(permission, folder, zh),
     expanded: parts.join('\n'),
-    whole: permissionArrivedWhole(permission) && !target.missing && !target.inputMissing && !all.cut &&
-      rowsOf(all.text) <= NOTICE_ROWS,
+    allowOnce: !all.cut && noticeAllowsOnce(permission, target),
   };
 }
 
