@@ -45,7 +45,6 @@ export interface OverviewStrings {
   alertHostReconnect: string;
   alertQuotaHigh: string;
   alertQuotaHighReset: string;
-  alertQuotaReached: string;
   alertQuotaAction: string;
   alertUpdateReady: string;
   alertUpdateAction: string;
@@ -293,7 +292,6 @@ const OVERVIEW_EN: OverviewStrings = {
   alertHostReconnect: 'Reconnect',
   alertQuotaHigh: '{name} plan limit at {pct}%',
   alertQuotaHighReset: '{name} plan limit at {pct}% (resets in {reset})',
-  alertQuotaReached: '{name} plan limit reached',
   alertQuotaAction: 'Usage',
   alertUpdateReady: 'Kettu {version} is available',
   alertUpdateAction: 'Update',
@@ -534,7 +532,6 @@ const OVERVIEW_ZH: OverviewStrings = {
   alertHostReconnect: '重连电脑',
   alertQuotaHigh: '{name} 额度已用 {pct}%',
   alertQuotaHighReset: '{name} 额度已用 {pct}%（{reset}后重置）',
-  alertQuotaReached: '{name} 额度已达上限',
   alertQuotaAction: '查看用量',
   alertUpdateReady: 'Kettu {version} 新版本已就绪',
   alertUpdateAction: '前往更新',
