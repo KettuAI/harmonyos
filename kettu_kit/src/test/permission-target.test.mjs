@@ -5,6 +5,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   extractPermissionCommand, isBatchSafePermission, openRequestFromEntry, permissionHeadline, permissionNotes,
   permissionNotice, permissionRiskOf, permissionTarget, permissionTargetText, previewText,
+  agentWordsText, entryCommandText, mayAllowPermission, permissionBlockedText, permissionFitsLine, permissionOpenKey,
+  textShownWhole, visibleText,
 } from '../main/ets/index.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import { extractPendingAsk } from '../../../entry/src/main/ets/state/BotHelpers.ts';
@@ -116,7 +118,7 @@ test('several lines: one line tells how many there are, and the whole text is ke
 test('a first line that is a comment does not stand for the command', () => {
   const command = '#!/bin/sh\n# Runs the login tests\nmake clean-cache';
   const perm = permissionOf({ rawInput: command });
-  assert.equal(permissionHeadline(perm, FOLDER, false), 'Run 3 lines · make clean-cache');
+  assert.equal(permissionHeadline(perm, FOLDER, false), 'Run 3 lines · … ⏎ make clean-cache');
   assert.equal(permissionTarget(perm).text, command);
   assert.equal(extractPermissionCommand(permissionOf({ rawInput: '# one\n# two' })), '2 lines · # one ⏎ # two');
 });
@@ -215,6 +217,154 @@ test('a Bot\'s work request carries the command as well', () => {
   });
   assert.equal(entry.permission.command, COMMAND);
   assert.equal(permissionTarget(entry.permission).text, COMMAND);
+});
+
+// What may not hide the end of a command, each kind with the mark that stands for it.
+const HIDING = {
+  'a long run of blanks': [' '.repeat(300), '[␣ ×300]'],
+  'a long run of tabs': ['\t'.repeat(40), '[␣ ×40]'],
+  'a run of wide blanks': ['\u3000'.repeat(60), '[␣ ×60]'],
+  'other kinds of blanks': ['\u00a0'.repeat(80), '[U+00A0 ×80]'],
+  'many empty lines': ['\n'.repeat(200), '[⏎ ×199]'],
+  'a zero-width character': ['\u200b', '[U+200B]'],
+  'a byte order mark': ['\ufeff', '[U+FEFF]'],
+  'a tag character': ['\u{e0041}', '[U+E0041]'],
+  'an override of the direction': ['\u202e', '[U+202E]'],
+  'an isolate of the direction': ['\u2066', '[U+2066]'],
+  'a mark of the direction': ['\u061c', '[U+061C]'],
+  'a line separator': ['\u2028', '[U+2028]'],
+  'a lone carriage return': ['\r', '[U+000D]'],
+  'an escape character': ['\u001b', '[U+001B]'],
+};
+for (const [name, [hidden, mark]] of Object.entries(HIDING)) {
+  test(`${name} is shown as a mark and hides nothing after it`, () => {
+    const command = `echo ok${hidden}make last-step`;
+    const entry = entryOf({ rawInput: command, description: WORDS });
+    const perm = entry.permission;
+    // For showing only: the request keeps the text as it was sent.
+    assert.equal(perm.command, command);
+    assert.equal(perm.rawInput, command);
+    const { swarm, box, botBox, ...drawn } = everyPlace(entry);
+    drawn.box = previewText(box).text;
+    drawn.opened = visibleText(box);
+    drawn.swarm = previewText(swarm).text;
+    drawn.botBox = previewText(botBox).text;
+    for (const [place, text] of Object.entries(drawn)) {
+      assert.ok(text.includes(mark), `${place}: ${JSON.stringify(text)}`);
+      assert.ok(text.includes('make last-step'), place);
+      assert.ok(!text.includes(hidden), place);
+    }
+    assert.ok(agentWordsText(`a${hidden}b`, false).includes(mark));
+  });
+}
+
+test('a line break is a line of its own in the box and a mark on one line; ordinary text is left alone', () => {
+  assert.equal(visibleText('a\r\nb'), 'a\nb');
+  assert.equal(agentWordsText('a\nb', false), 'The agent says: a ⏎ b');
+  const plain = 'if true; then\n\n    echo "a  b"\tc # 说明，é 😀\nfi';
+  assert.equal(visibleText(plain), plain);
+  assert.equal(extractPermissionCommand(permissionOf({ rawInput: 'echo "a  b"' })), 'echo "a  b"');
+  const edit = permissionOf({ toolKind: 'edit', title: 'Edit', locations: [{ path: 'a\nb.ts' }] });
+  assert.equal(permissionTarget(edit).text, 'a⏎b.ts');
+  const tool = permissionOf({ toolKind: 'other', title: 'Restart', rawInput: 'one\ntwo' });
+  assert.equal(permissionHeadline(tool, FOLDER, false), 'Restart · one ⏎ two');
+});
+
+test('a request is allowed only where all of it can be read', () => {
+  const may = (perm) => ['line', 'box', 'open'].map((place) => mayAllowPermission(perm, place));
+  const of = (rawInput, over = {}) => permissionOf({ rawInput, ...over });
+  assert.deepEqual(may(of(COMMAND)), [true, true, true]);
+  assert.deepEqual(may(of('cd web\nnpm ci')), [true, true, true]);
+  assert.deepEqual(may(of('# Runs the tests\nmake clean-cache')), [false, true, true]);
+  assert.deepEqual(may(of(`echo ${'a'.repeat(150)}`)), [false, true, true]);
+  assert.deepEqual(may(of(`echo ${'a'.repeat(900)}`)), [false, false, true]);
+  assert.deepEqual(may(of(Array.from({ length: 30 }, (_, i) => `step ${i}`).join('\n'))), [false, false, true]);
+  // A box is whole only with its input.
+  const long = JSON.stringify({ query: 'a'.repeat(900) });
+  assert.deepEqual(may(of(long, { title: 'mcp__ops__run', toolKind: 'other' })), [false, false, true]);
+  const fetch = of('{"url":"https://example.com/a","body":"x"}', { toolKind: 'fetch', title: 'Fetch' });
+  assert.deepEqual(may(fetch), [false, true, true]);
+});
+
+test('a request that did not arrive whole is not allowed anywhere, and says why', () => {
+  const cut = permissionOf({ title: 'Query', toolKind: 'other', rawInput: `${'a'.repeat(64 * 1024)}\n…` });
+  for (const perm of [permissionOf({ description: WORDS }), permissionOf({ rawInputDigest: { size: 9, lines: 1 } }), cut]) {
+    for (const place of ['line', 'box', 'open']) assert.equal(mayAllowPermission(perm, place), false);
+    assert.equal(permissionNotice(perm, FOLDER, false).whole, false);
+    assert.match(permissionBlockedText(perm, false), /cannot be allowed here/);
+  }
+  assert.match(permissionBlockedText(cut, false), /sent only the start/);
+  assert.equal(permissionBlockedText(permissionOf({ rawInput: COMMAND }), false), '');
+  assert.equal(permissionHeadline(permissionOf({}), FOLDER, true), '运行：电脑没有发来命令内容。');
+  const entry = entryOf({ description: WORDS });
+  const swarm = extractSwarmPendingApprovals([{
+    memberName: 'A', sessionId: 's', summary: { pendingRequestCount: 1, updatedAt: 1 },
+    requests: [{ id: 'e1', entryId: 'e1', kind: 'permission', entry }],
+  }], 'Approval');
+  assert.deepEqual([swarm[0].approveOptionId, swarm[0].rejectOptionId], [null, 'deny']);
+});
+
+test('a list or a notification allows only a request it has room for', () => {
+  const batch = (rawInput) => isBatchSafePermission(openRequestFromEntry(entryOf({ rawInput }, { risk: 'safe' })));
+  assert.equal(batch(COMMAND), true);
+  assert.equal(batch(`echo ${'a'.repeat(150)}`), false);
+  assert.equal(batch('# one\nmake clean-cache'), false);
+  const whole = (rawInput) => permissionNotice(permissionOf({ rawInput }), FOLDER, false).whole;
+  assert.equal(whole('cd web\nnpm ci'), true);
+  assert.equal(whole(`echo ${'a'.repeat(250)}`), false);
+  assert.equal(permissionFitsLine(permissionOf({ rawInput: `echo ${'字'.repeat(60)}` })), false);
+});
+
+test('what was opened closes again when the request or its content changes', () => {
+  const a = permissionOpenKey(permissionOf({ rawInput: COMMAND }));
+  assert.notEqual(a, permissionOpenKey(permissionOf({ rawInput: `${COMMAND} --all` })));
+  assert.notEqual(a, permissionOpenKey(permissionOf({ rawInput: COMMAND }, { requestId: 'r2' })));
+});
+
+test('a Bot card gets the request of a work session, not only the title of its tool', () => {
+  const work = parseBotWorkRequestEntry({
+    id: 'w1', workSessionId: 's1', toolTitle: WORDS, toolKind: 'execute', rawInput: COMMAND,
+    permission: { requestId: 'r1', options: OPTIONS },
+  });
+  const ask = extractPendingAsk('h', 's', {
+    sessionId: 'h/s', status: 'awaiting_permission',
+    entries: [{ id: 'w1', kind: 'bot_work_request', createdAt: 1, botWorkRequest: work }],
+  });
+  assert.equal(ask.permission.command, COMMAND);
+});
+
+test('the commands of hooks, MCP servers and SSH are all listed, and a cut one is not whole', () => {
+  const base = { id: 'e', createdAt: 1 };
+  assert.equal(entryCommandText({
+    ...base, projectHooks: { id: 'e', hooks: [{ event: 'start', target: 'one' }, { event: 'stop', target: 'two' }] },
+  }), 'start: one\nstop: two');
+  assert.equal(entryCommandText({
+    ...base, projectMcp: { id: 'e', servers: [{ name: 'a', target: 'run a' }], items: [{ kind: 'hook', target: 'run b' }] },
+  }), 'a: run a\nhook: run b');
+  assert.equal(entryCommandText({ ...base, mcpChange: { server: { target: 'npx c' }, items: [] } }), 'npx c');
+  assert.equal(entryCommandText({ ...base, sshExec: { command: 'uptime' } }), 'uptime');
+  assert.equal(entryCommandText({ ...base }), '');
+  assert.deepEqual([textShownWhole('a'.repeat(900), false), textShownWhole('a'.repeat(900), true)], [false, true]);
+});
+
+test('every screen that answers a permission request asks the shared rule first', () => {
+  const root = new URL('../../../entry/src/main/ets/', import.meta.url);
+  const rules = {
+    'components/ApprovalCard.ets': 'mayAllowPermission(', 'components/RequestDock.ets': 'mayAllowPermission(',
+    'components/BotApprovalViews.ets': 'mayAllowPermission(', 'components/BotThreadCardsV2.ets': 'mayAllowPermission(',
+    'pages/OverviewDetailPage.ets': 'mayAllowPermission(', 'pages/OverviewPage.ets': 'resolveBatchPermissionTarget(',
+    'components/SwarmLanesView.ets': 'textShownWhole(', 'components/SshSessionCards.ets': 'textShownWhole(',
+    'pages/Index.ets': 'permissionNotice(',
+  };
+  for (const [file, rule] of Object.entries(rules)) {
+    assert.ok(readFileSync(new URL(file, root), 'utf8').includes(rule), file);
+  }
+  // These hand the answer on from a view above, or answer a form.
+  const passing = ['components/RequestSheet.ets', 'pages/SessionDetailPage.ets', 'pages/SwarmPanelPage.ets', 'state/AppStore.ets'];
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!/\.(ets|ts)$/.test(file) || rules[file] || passing.includes(file)) continue;
+    assert.ok(!/\.(resolvePermission(WithReason)?|answerPendingBotAsk)\(/.test(readFileSync(new URL(file, root), 'utf8')), file);
+  }
 });
 
 test('no screen or notification reads the command or the description of a request by itself', () => {

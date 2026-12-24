@@ -22,6 +22,9 @@ import {
   formatWaitingDuration,
   homeMessageViewModeOf,
   parseMarkdown,
+  mayAllowPermission,
+  permissionArrivedWhole,
+  permissionOpenKey,
   permissionRiskOf,
   planBuildOptions,
   planFeedbackOption,
@@ -55,6 +58,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { stringsFor } from '../theme/Strings';
 import { fmtOverviewCount, overviewStrings } from '../theme/OverviewStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from '../components/AgentMark';
 import { BotAvatarView } from '../components/BotAvatarView';
@@ -119,6 +123,7 @@ export struct OverviewDetailPage {
   @State currentKey: string = '';
   @State selectedOptionId: string = '';
   @State noteText: string = '';
+  @State openedKey: string = '';
   @State submitting: boolean = false;
   @State contextSheetOpen: boolean = false;
   @State contextSheetTab: OverviewContextTab = 'diff';
@@ -286,6 +291,14 @@ export struct OverviewDetailPage {
     return req !== undefined && req.kind === 'plan' && req.entry?.permission?.plan !== undefined;
   }
 
+  private targetOpen(perm: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(perm);
+  }
+
+  private mayAllow(perm: PermissionRequest): boolean {
+    return mayAllowPermission(perm, this.targetOpen(perm) ? 'open' : 'box');
+  }
+
   private findAllowAlwaysOption(perm: PermissionRequest): PermissionOption | undefined {
     for (let i = 0; i < perm.options.length; i++) {
       const opt = perm.options[i];
@@ -307,6 +320,7 @@ export struct OverviewDetailPage {
     option: PermissionOption,
   ): Promise<void> {
     if (this.submitting || need.sessionId === undefined) return;
+    if (option.optionId !== batchDenyOption(perm)?.optionId && !this.mayAllow(perm)) return;
     this.submitting = true;
     const s = overviewStrings(this.lang);
     const note = this.noteText.trim();
@@ -1156,9 +1170,11 @@ export struct OverviewDetailPage {
         PermissionTargetBox({
           request: perm,
           folder: need.folder,
+          open: this.targetOpen(perm),
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.textStep(),
+          onOpenChange: (open: boolean): void => { this.openedKey = open ? permissionOpenKey(perm) : ''; },
         });
         if (need.folder.length > 0) {
           this.FactRow(overviewStrings(this.lang).detailFactDirectory, need.folder, true);
@@ -1628,7 +1644,7 @@ export struct OverviewDetailPage {
           .onClick((): void => { void this.submitPlainPermission(item, need, perm, batchDenyOption(perm)!); });
       }
 
-      if (this.findAllowAlwaysOption(perm) !== undefined) {
+      if (this.mayAllow(perm) && this.findAllowAlwaysOption(perm) !== undefined) {
         Text(this.findAllowAlwaysOption(perm)!.optionId === '__kettu_allow_session__'
           ? overviewStrings(this.lang).detailAllowSession
           : overviewStrings(this.lang).detailAllowAlways)
@@ -1643,7 +1659,20 @@ export struct OverviewDetailPage {
           .onClick((): void => { void this.submitPlainPermission(item, need, perm, this.findAllowAlwaysOption(perm)!); });
       }
 
-      if (batchAllowOnceOption(perm) !== undefined || perm.options.length > 0) {
+      if (!this.mayAllow(perm)) {
+        if (permissionArrivedWhole(perm)) {
+          Text(requestStrings(this.lang).targetOpen)
+            .fontSize(scaledFont(13.5, this.textStep()))
+            .fontWeight(FontWeight.Medium)
+            .fontColor('#FFFFFF')
+            .textAlign(TextAlign.Center)
+            .layoutWeight(1)
+            .padding({ top: 10, bottom: 10 })
+            .borderRadius(11)
+            .backgroundColor(this.palette.control)
+            .onClick((): void => { this.openedKey = permissionOpenKey(perm); });
+        }
+      } else if (batchAllowOnceOption(perm) !== undefined || perm.options.length > 0) {
         Text(overviewStrings(this.lang).detailAllowOnce)
           .fontSize(scaledFont(13.5, this.textStep()))
           .fontWeight(FontWeight.Medium)

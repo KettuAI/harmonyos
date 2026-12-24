@@ -5,8 +5,11 @@ import {
   isDestructivePermission,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
+  mayAllowPermission,
   parseMarkdown,
   permissionAllows,
+  permissionArrivedWhole,
+  permissionOpenKey,
   permissionRiskOf,
   permissionTarget,
   permissionTargetLine,
@@ -49,6 +52,7 @@ export struct ApprovalCard {
   @State submitting: boolean = false;
   @State fullDiffOpen: boolean = false;
   @State expandedSettled: boolean = false;
+  @State openedKey: string = '';
   onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
 
   private kindIcon(): string {
@@ -121,11 +125,23 @@ export struct ApprovalCard {
     return result;
   }
 
+  private targetOpen(): boolean {
+    return this.openedKey === permissionOpenKey(this.request);
+  }
+
+  private setTargetOpen(open: boolean): void {
+    this.openedKey = open ? permissionOpenKey(this.request) : '';
+  }
+
+  private mayAllow(): boolean {
+    return mayAllowPermission(this.request, this.targetOpen() ? 'open' : 'box', this.folder);
+  }
+
   private orderedInlineOptions(): PermissionOption[] {
     const destructive = this.isDestructive();
-    const opts = destructive
-      ? this.request.options.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
-      : this.request.options;
+    const mayAllow = this.mayAllow();
+    const opts = this.request.options.filter((o: PermissionOption): boolean =>
+      permissionAllows(o.kind) ? mayAllow && !(destructive && o.kind === 'allow_always') : true);
     const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
     const always = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
     const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
@@ -201,6 +217,7 @@ export struct ApprovalCard {
   }
 
   private async respond(option: PermissionOption): Promise<void> {
+    if (permissionAllows(option.kind) && !this.mayAllow()) return;
     this.submitting = true;
     try {
       await this.onRespond(this.request.requestId, option.optionId, option.takesNote ? this.note : undefined);
@@ -282,9 +299,12 @@ export struct ApprovalCard {
             PermissionTargetBox({
               request: this.request,
               folder: this.folder,
+              open: this.targetOpen(),
+              waiting: false,
               palette: this.palette,
               lang: this.strings.language,
               textSizeIndex: this.textSizeIndex,
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
             });
             if (this.request.answeredNote !== undefined && this.request.answeredNote.length > 0) {
               Text(this.request.answeredNote)
@@ -330,9 +350,11 @@ export struct ApprovalCard {
           PermissionTargetBox({
             request: this.request,
             folder: this.folder,
+            open: this.targetOpen(),
             palette: this.palette,
             lang: this.strings.language,
             textSizeIndex: this.textSizeIndex,
+            onOpenChange: (open: boolean): void => this.setTargetOpen(open),
           });
 
           if (this.request.diff !== undefined) {
@@ -447,6 +469,19 @@ export struct ApprovalCard {
                     .onClick((): void => { void this.respond(option); });
                 }
               }, (option: PermissionOption): string => `${option.optionId}:${this.isDestructive() ? 1 : 0}`);
+
+              if (!this.mayAllow() && permissionArrivedWhole(this.request)) {
+                Button(requestStrings(this.strings.language).targetOpen)
+                  .fontSize(scaledFont(13.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.primaryInk)
+                  .backgroundColor(this.palette.primaryBg)
+                  .borderRadius(10)
+                  .height(36)
+                  .padding({ left: 13, right: 13 })
+                  .margin({ right: 8, bottom: 6 })
+                  .onClick((): void => this.setTargetOpen(true));
+              }
             }
             .width('100%');
           }

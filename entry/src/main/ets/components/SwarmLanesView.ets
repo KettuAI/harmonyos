@@ -11,11 +11,13 @@ import type {
   SwarmLaneTaskStatus,
   SwarmLanesResult,
 } from '@kettu/kit';
+import { textShownWhole } from '@kettu/kit';
 import { formatSwarmDuration } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { ExpandableCode } from './PermissionTargetBox';
 import { SwarmMemberMark } from './SwarmMarks';
 
@@ -63,6 +65,7 @@ export struct SwarmLanesView {
   @Prop @Watch('scheduleCanvasRedraw') focusAgent: string | null = null;
   @Prop openedTaskId: string | null = null;
   @Prop decidingTaskId: string = '';
+  @State openedAsk: string = '';
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop @Watch('scheduleCanvasRedraw') isDark: boolean = false;
@@ -395,6 +398,25 @@ export struct SwarmLanesView {
     .alignItems(VerticalAlign.Center);
   }
 
+  private askKey(task: SwarmLaneTask): string {
+    return `${task.id}\n${task.ask ?? ''}`;
+  }
+
+  /** The session has to be opened to answer, because the request cannot be allowed from here. */
+  private opensSession(task: SwarmLaneTask): boolean {
+    const id = task.approval?.approveOptionId;
+    return id === undefined || id === null || id.length === 0;
+  }
+
+  private askShownWhole(task: SwarmLaneTask): boolean {
+    return textShownWhole(task.ask ?? '', this.openedAsk === this.askKey(task));
+  }
+
+  private approveLabel(task: SwarmLaneTask): string {
+    return !this.opensSession(task) && this.askShownWhole(task)
+      ? this.copy().swarmLanesApprove : requestStrings(this.language).targetOpen;
+  }
+
   @Builder
   private BlockPopover(task: SwarmLaneTask) {
     if (task.status === 'waiting') {
@@ -417,7 +439,13 @@ export struct SwarmLanesView {
 
         if (task.ask !== undefined && task.ask.length > 0) {
           Scroll() {
-            ExpandableCode({ content: task.ask, palette: this.palette, lang: this.language });
+            ExpandableCode({
+              content: task.ask,
+              open: this.openedAsk === this.askKey(task),
+              palette: this.palette,
+              lang: this.language,
+              onOpenChange: (open: boolean): void => { this.openedAsk = open ? this.askKey(task) : ''; },
+            });
           }
           .width('100%')
           .constraintSize({ maxHeight: 220 })
@@ -442,7 +470,7 @@ export struct SwarmLanesView {
             .enabled(this.decidingTaskId !== task.id)
             .onClick((): void => this.onReject(task));
 
-          Text(this.copy().swarmLanesApprove)
+          Text(this.approveLabel(task))
             .fontSize(13)
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.onFill)
@@ -453,7 +481,10 @@ export struct SwarmLanesView {
             .backgroundColor(this.palette.inkFill)
             .opacity(this.decidingTaskId === task.id ? 0.5 : 1)
             .enabled(this.decidingTaskId !== task.id)
-            .onClick((): void => this.onApprove(task));
+            .onClick((): void => {
+              if (this.opensSession(task) || this.askShownWhole(task)) this.onApprove(task);
+              else this.openedAsk = this.askKey(task);
+            });
         }
         .width('100%')
         .padding({ top: 4 });

@@ -19,7 +19,13 @@ import {
   mcpChangeTurnsOn,
   parseMarkdown,
   permissionAllows,
+  entryCommandText,
+  mayAllowPermission,
+  permissionArrivedWhole,
+  permissionFitsLine,
+  permissionOpenKey,
   permissionRiskOf,
+  textShownWhole,
   permissionHeadline,
   planBuildOptions,
   planFeedbackOption,
@@ -74,7 +80,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
-import { PermissionTargetBox } from './PermissionTargetBox';
+import { ExpandableCode, PermissionTargetBox } from './PermissionTargetBox';
 import { MarkdownText } from './MarkdownText';
 import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
@@ -91,6 +97,9 @@ interface DockActionSpec {
   destructiveOutline?: boolean;
   tint?: string;
 }
+
+/** The action that opens a request to be read whole, never sent to the computer. */
+const OPEN_TARGET: string = '__open_target__';
 
 @Component
 export struct RequestDock {
@@ -113,8 +122,8 @@ export struct RequestDock {
   @State planOptionId: string = '';
   @State planKeepMode: boolean = false;
   @State planFeedback: string = '';
-  /** The line of a permission request was tapped, and the whole request stands under it. */
-  @State targetOpen: boolean = false;
+  /** What was opened to be read whole: a permission request, or the commands of another one. */
+  @State openedKey: string = '';
   // PublishDock state
   @State pubVisibility: MarketPublishVisibility = 'public';
   @State pubHandle: string = '';
@@ -156,7 +165,7 @@ export struct RequestDock {
     this.lastRequestId = req.id;
     this.dockError = '';
     this.planKeepMode = false;
-    this.targetOpen = false;
+    this.openedKey = '';
     this.planFeedback = '';
     if (req.kind === 'plan' && req.entry?.permission !== undefined) {
       this.planOptionId = preferredPlanOptionId(req.entry.permission.options);
@@ -170,6 +179,50 @@ export struct RequestDock {
     if (req.kind === 'bot_target_access' && req.entry?.botTargetAccess !== undefined) {
       this.botGrantLevel = botTargetAccessRequestedLevel(req.entry.botTargetAccess);
     }
+  }
+
+  private targetKey(): string {
+    const req = this.current();
+    if (req === undefined) return '';
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    return `${req.id}\n${perm !== undefined ? permissionOpenKey(perm) : entryCommandText(req.entry)}`;
+  }
+
+  private targetOpen(): boolean {
+    return this.openedKey.length > 0 && this.openedKey === this.targetKey();
+  }
+
+  private setTargetOpen(open: boolean): void {
+    this.openedKey = open ? this.targetKey() : '';
+  }
+
+  /** Whether everything the request would run can be read here now. */
+  private mayAllow(req: OpenRequest): boolean {
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    if (perm !== undefined) {
+      return mayAllowPermission(perm, this.targetOpen() ? 'open' : (this.inSheet ? 'box' : 'line'), this.folder);
+    }
+    return textShownWhole(entryCommandText(req.entry), this.targetOpen());
+  }
+
+  private isRefusal(req: OpenRequest, actionId: string): boolean {
+    if (req.kind === 'permission') {
+      const opt = req.entry?.permission?.options.find((o: PermissionOption): boolean => o.optionId === actionId);
+      return opt !== undefined && !permissionAllows(opt.kind);
+    }
+    return actionId === 'skip' || actionId === 'decline' || actionId === 'deny';
+  }
+
+  /** The actions of a request; while part of it is out of sight, the ones that allow give way to one that opens it. */
+  private standardActions(req: OpenRequest): DockActionSpec[] {
+    const actions = this.allActions(req);
+    if (this.mayAllow(req)) return actions;
+    const left = actions.filter((a: DockActionSpec): boolean => this.isRefusal(req, a.id));
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    if (!this.targetOpen() && (perm === undefined || !this.inSheet || permissionArrivedWhole(perm))) {
+      left.unshift({ id: OPEN_TARGET, label: requestStrings(this.lang).targetOpen, icon: 'eye', role: 'main' });
+    }
+    return left;
   }
 
   private stepPage(delta: number): void {
@@ -434,7 +487,7 @@ export struct RequestDock {
     return opt.label;
   }
 
-  private standardActions(req: OpenRequest): DockActionSpec[] {
+  private allActions(req: OpenRequest): DockActionSpec[] {
     const s = requestStrings(this.lang);
     const bs = botStrings(this.lang);
     const bv2 = botV2Strings(this.lang);
@@ -625,6 +678,10 @@ export struct RequestDock {
   }
 
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
+    if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && !this.mayAllow(req))) {
+      this.setTargetOpen(true);
+      return;
+    }
     if (!this.online || this.busy) return;
     this.busy = true;
     this.dockError = '';
@@ -929,6 +986,12 @@ export struct RequestDock {
     return !this.inSheet && req !== undefined && req.kind === 'permission' && req.entry?.permission !== undefined;
   }
 
+  /** A permission request short enough to stand whole in the line above the buttons, which then wraps. */
+  private lineFits(): boolean {
+    const perm = this.current()?.entry?.permission;
+    return this.showsPermissionLine() && perm !== undefined && permissionFitsLine(perm, this.folder);
+  }
+
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
     return this.standardActions(req).find((a: DockActionSpec): boolean => a.role === 'main');
   }
@@ -940,9 +1003,11 @@ export struct RequestDock {
       PermissionTargetBox({
         request: this.current()!.entry!.permission!,
         folder: this.folder,
+        open: this.targetOpen(),
         palette: this.palette,
         lang: this.lang,
         textSizeIndex: this.textSizeIndex,
+        onOpenChange: (open: boolean): void => this.setTargetOpen(open),
       });
       if (this.current()!.entry!.permission!.diff !== undefined) {
         Row({ space: 6 }) {
@@ -955,12 +1020,13 @@ export struct RequestDock {
         }
         .width('100%');
 
-        Column() {
+        Scroll() {
           DiffBlock({ diff: this.current()!.entry!.permission!.diff!, palette: this.palette, textSizeIndex: this.textSizeIndex });
         }
         .width('100%')
         .constraintSize({ maxHeight: 150 })
-        .clip(true);
+        .align(Alignment.Top)
+        .scrollBar(BarState.On);
       }
     }
     .width('100%')
@@ -977,18 +1043,18 @@ export struct RequestDock {
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
-          .maxLines(1)
+          .maxLines(this.lineFits() ? 20 : 1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-          .onClick((): void => { if (this.showsPermissionLine()) this.targetOpen = !this.targetOpen; });
+          .onClick((): void => { if (this.showsPermissionLine()) this.setTargetOpen(!this.targetOpen()); });
 
         if (this.showsPermissionLine()) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: this.targetOpen ? 'chevron-down' : 'chevron-up', iconSize: 13, tint: this.palette.ink2 });
+            KettuIcon({ icon: this.targetOpen() ? 'chevron-down' : 'chevron-up', iconSize: 13, tint: this.palette.ink2 });
           }
           .width(26)
           .height(26)
-          .onClick((): void => { this.targetOpen = !this.targetOpen; });
+          .onClick((): void => { this.setTargetOpen(!this.targetOpen()); });
         }
 
         if (this.permissionRiskTag(this.current()!).length > 0) {
@@ -1052,12 +1118,13 @@ export struct RequestDock {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
-      if (this.showsPermissionLine() && this.targetOpen) {
+      if (this.showsPermissionLine() && this.targetOpen()) {
         Scroll() {
           PermissionTargetBox({
             request: this.current()!.entry!.permission!,
             folder: this.folder,
-            startsOpen: true,
+            open: true,
+            onOpenChange: (open: boolean): void => this.setTargetOpen(open),
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
@@ -1454,9 +1521,29 @@ export struct RequestDock {
             .padding(8)
             .borderRadius(10)
             .backgroundColor(this.palette.subtle);
+          } else if (this.current()!.kind === 'project_hooks' && this.current()!.entry?.projectHooks !== undefined) {
+            Scroll() {
+              ExpandableCode({
+                content: entryCommandText(this.current()!.entry),
+                open: this.targetOpen(),
+                palette: this.palette,
+                lang: this.lang,
+                textSizeIndex: this.textSizeIndex,
+                onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+              });
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: 200 })
+            .align(Alignment.Top)
+            .scrollBar(BarState.Auto)
+            .padding(10)
+            .backgroundColor(this.palette.codeBlock)
+            .borderRadius(11);
           } else if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
             McpChangeDock({
               entry: this.current()!.entry!.mcpChange!,
+              open: this.targetOpen(),
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
@@ -1464,6 +1551,8 @@ export struct RequestDock {
           } else if (this.current()!.kind === 'project_mcp' && this.current()!.entry?.projectMcp !== undefined) {
             ProjectSettingsDock({
               entry: this.current()!.entry!.projectMcp!,
+              open: this.targetOpen(),
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,

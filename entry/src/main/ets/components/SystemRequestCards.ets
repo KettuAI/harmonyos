@@ -14,6 +14,7 @@ import {
   mcpChangeTurnsOn,
   projectMcpIsWhole,
   projectMcpWaits,
+  visibleText,
 } from '@kettu/kit';
 import type {
   McpChangeDecision,
@@ -146,11 +147,11 @@ export struct ProjectMcpCard {
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink);
                   if (srv.target.length > 0) {
-                    Text(srv.target)
+                    Text(visibleText(srv.target))
                       .fontSize(scaledFont(11.5, this.textSizeIndex))
                       .fontFamily(MONO_FONT_FAMILY)
                       .fontColor(this.palette.ink3)
-                      .maxLines(2);
+                      .wordBreak(WordBreak.BREAK_ALL);
                   }
                 }
                 .width('100%')
@@ -166,11 +167,11 @@ export struct ProjectMcpCard {
                     .padding({ left: 5, right: 5, top: 1, bottom: 1 })
                     .backgroundColor(this.palette.card)
                     .borderRadius(5);
-                  Text(item.target)
+                  Text(visibleText(item.target))
                     .fontSize(scaledFont(12, this.textSizeIndex))
                     .fontFamily(MONO_FONT_FAMILY)
                     .fontColor(this.palette.ink)
-                    .maxLines(2)
+                    .wordBreak(WordBreak.BREAK_ALL)
                     .layoutWeight(1);
                 }
                 .width('100%')
@@ -302,11 +303,11 @@ export struct ProjectHooksCard {
                   .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                   .backgroundColor(this.palette.card)
                   .borderRadius(6);
-                Text(h.target)
+                Text(visibleText(h.target))
                   .fontSize(scaledFont(12, this.textSizeIndex))
                   .fontFamily(MONO_FONT_FAMILY)
                   .fontColor(this.palette.ink)
-                  .maxLines(2)
+                  .wordBreak(WordBreak.BREAK_ALL)
                   .layoutWeight(1);
               }
               .width('100%')
@@ -527,11 +528,11 @@ export struct McpChangeCard {
                   .fontSize(scaledFont(12, this.textSizeIndex))
                   .fontColor(this.palette.ink3)
                   .width(68);
-                Text(this.entry.server.target)
+                Text(visibleText(this.entry.server.target))
                   .fontSize(scaledFont(12.5, this.textSizeIndex))
                   .fontFamily(MONO_FONT_FAMILY)
                   .fontColor(this.palette.ink)
-                  .maxLines(3)
+                  .wordBreak(WordBreak.BREAK_ALL)
                   .layoutWeight(1);
               }
               .width('100%')

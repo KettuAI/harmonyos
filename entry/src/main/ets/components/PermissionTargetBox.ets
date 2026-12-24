@@ -4,10 +4,12 @@
 import {
   agentWordsText,
   missingTargetText,
+  permissionBlockedText,
   permissionNotes,
   permissionTarget,
   previewText,
   requestTitleText,
+  visibleText,
 } from '@kettu/kit';
 import type { PermissionNotes, PermissionRequest, PermissionTarget } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
@@ -16,23 +18,18 @@ import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { RequestReasonBar } from './RequestCardParts';
 
-/** A text the computer sent, cut to a preview until it is tapped. */
+/**
+ * A text the computer sent, cut to a preview until it is tapped. Whoever shows it keeps whether it is open,
+ * because the buttons beside it allow nothing while part of it is out of sight.
+ */
 @Component
 export struct ExpandableCode {
-  @Prop @Watch('onContentChanged') content: string = '';
-  @Prop startsOpen: boolean = false;
+  @Prop content: string = '';
+  @Prop open: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
-  @State open: boolean = false;
-
-  aboutToAppear(): void {
-    this.open = this.startsOpen;
-  }
-
-  onContentChanged(): void {
-    this.open = this.startsOpen;
-  }
+  onOpenChange: (open: boolean) => void = () => {};
 
   private isCut(): boolean {
     return previewText(this.content).cut;
@@ -47,7 +44,7 @@ export struct ExpandableCode {
 
   build() {
     Column({ space: 6 }) {
-      Text(this.open ? this.content : previewText(this.content).text)
+      Text(this.open ? visibleText(this.content) : previewText(this.content).text)
         .fontSize(scaledFont(13, this.textSizeIndex))
         .fontFamily(MONO_FONT_FAMILY)
         .fontColor(this.palette.ink)
@@ -61,12 +58,12 @@ export struct ExpandableCode {
           .fontColor(this.palette.control)
           .width('100%')
           .padding({ top: 3, bottom: 3 })
-          .onClick((): void => { this.open = !this.open; });
+          .onClick((): void => this.onOpenChange(!this.open));
       }
     }
     .width('100%')
     .alignItems(HorizontalAlign.Start)
-    .onClick((): void => { if (this.isCut() && !this.open) this.open = true; });
+    .onClick((): void => { if (this.isCut() && !this.open) this.onOpenChange(true); });
   }
 }
 
@@ -74,12 +71,18 @@ export struct ExpandableCode {
 export struct PermissionTargetBox {
   @Prop request: PermissionRequest;
   @Prop folder: string = '';
-  /** Opened by a tap on a line that already showed the preview. */
-  @Prop startsOpen: boolean = false;
+  @Prop open: boolean = false;
   @Prop showNotes: boolean = true;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  /** The request still waits for its answer. */
+  @Prop waiting: boolean = true;
+  onOpenChange: (open: boolean) => void = () => {};
+
+  private blockedText(): string {
+    return this.waiting ? permissionBlockedText(this.request, this.isZh()) : '';
+  }
 
   private target(): PermissionTarget {
     return permissionTarget(this.request, this.folder);
@@ -128,7 +131,8 @@ export struct PermissionTargetBox {
         } else {
           ExpandableCode({
             content: this.target().text,
-            startsOpen: this.startsOpen,
+            open: this.open,
+            onOpenChange: (open: boolean): void => this.onOpenChange(open),
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
@@ -144,7 +148,8 @@ export struct PermissionTargetBox {
           this.Label('input');
           ExpandableCode({
             content: this.target().detail,
-            startsOpen: this.startsOpen,
+            open: this.open,
+            onOpenChange: (open: boolean): void => this.onOpenChange(open),
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
@@ -158,6 +163,13 @@ export struct PermissionTargetBox {
       .borderRadius(11)
       .border({ width: 0.5, color: this.palette.line });
 
+      if (this.blockedText().length > 0) {
+        Text(this.blockedText())
+          .fontSize(scaledFont(13, this.textSizeIndex))
+          .fontColor(this.palette.dangerStrong)
+          .width('100%');
+      }
+
       if (this.showNotes) {
         if (this.notes().title.length > 0) {
           RequestReasonBar({
@@ -168,7 +180,7 @@ export struct PermissionTargetBox {
         }
         if (this.notes().reason.length > 0) {
           RequestReasonBar({
-            reason: this.notes().reason,
+            reason: visibleText(this.notes().reason),
             palette: this.palette,
             textSizeIndex: this.textSizeIndex,
           });

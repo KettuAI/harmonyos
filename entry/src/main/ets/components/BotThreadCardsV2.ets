@@ -23,6 +23,9 @@ import {
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
   permissionAllows,
+  mayAllowPermission,
+  permissionArrivedWhole,
+  permissionOpenKey,
   permissionRiskOf,
   resolveBotWorkExecutionLevel,
 } from '@kettu/kit';
@@ -1184,11 +1187,25 @@ export struct BotWorkRequestCard {
   @Prop lang: AppLanguage = 'en';
   @State busy: boolean = false;
   @State actionError: string = '';
+  @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
   onAnswered: () => void = () => {};
 
   private isDestructiveWorkPermission(): boolean {
     return this.entry.permission !== undefined && isDestructivePermission(this.entry.permission);
+  }
+
+  private targetOpen(): boolean {
+    return this.entry.permission !== undefined && this.openedKey === permissionOpenKey(this.entry.permission);
+  }
+
+  private setTargetOpen(open: boolean): void {
+    this.openedKey = open && this.entry.permission !== undefined ? permissionOpenKey(this.entry.permission) : '';
+  }
+
+  private mayAllow(): boolean {
+    return this.entry.permission !== undefined &&
+      mayAllowPermission(this.entry.permission, this.targetOpen() ? 'open' : 'box');
   }
 
   private workPermissionBadge(): string {
@@ -1211,13 +1228,15 @@ export struct BotWorkRequestCard {
     const filtered = this.isDestructiveWorkPermission()
       ? opts.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
       : opts;
+    const mayAllow = this.mayAllow();
     return filtered
-      .filter((o: PermissionOption): boolean => o.optionId !== KETTU_ALLOW_BOT_MCP_OPTION_ID)
+      .filter((o: PermissionOption): boolean => o.optionId !== KETTU_ALLOW_BOT_MCP_OPTION_ID &&
+        (mayAllow || !permissionAllows(o.kind)))
       .slice(0, 3);
   }
 
   private botMcpWorkOption(): PermissionOption | undefined {
-    if (this.isDestructiveWorkPermission()) return undefined;
+    if (this.isDestructiveWorkPermission() || !this.mayAllow()) return undefined;
     const opts = this.entry.permission?.options ?? [];
     return opts.find((o: PermissionOption): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
   }
@@ -1315,9 +1334,12 @@ export struct BotWorkRequestCard {
       if (this.entry.permission !== undefined && this.entry.permission.plan === undefined) {
         PermissionTargetBox({
           request: this.entry.permission,
+          open: this.targetOpen(),
+          waiting: botWorkRequestWaits(this.entry),
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.store.textSizeIndex,
+          onOpenChange: (open: boolean): void => this.setTargetOpen(open),
         });
       } else if (this.entry.rawInput !== undefined && this.entry.rawInput.length > 0) {
         Text(this.entry.rawInput)
@@ -1384,6 +1406,18 @@ export struct BotWorkRequestCard {
                   });
               }
             }, (opt: PermissionOption): string => `${opt.optionId}:${this.isDestructiveWorkPermission() ? 1 : 0}`);
+
+            if (!this.mayAllow() && permissionArrivedWhole(this.entry.permission)) {
+              Button(requestStrings(this.lang).targetOpen)
+                .layoutWeight(1)
+                .height(36)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.primaryInk)
+                .backgroundColor(this.palette.primaryBg)
+                .borderRadius(10)
+                .onClick((): void => this.setTargetOpen(true));
+            }
           }
           .width('100%');
 

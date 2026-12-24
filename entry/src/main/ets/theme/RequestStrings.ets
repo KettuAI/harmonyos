@@ -60,6 +60,8 @@ export interface RequestStrings {
   targetTool: string;
   targetInput: string;
   targetShowAll: string;
+  /** Stands where Allow would, while not all of a request is shown. */
+  targetOpen: string;
   autoDenyIn: string;
   closesIn: string;
   requestOf: string;
@@ -502,6 +504,7 @@ const EN: RequestStrings = {
   targetAddress: 'Address',
   targetTool: 'Tool',
   targetInput: 'Input',
+  targetOpen: 'Open to read all of it',
   targetShowAll: 'Not all of it is shown. Show all (lines: {lines}, characters: {n})',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
@@ -924,6 +927,7 @@ const ZH: RequestStrings = {
   targetAddress: '地址',
   targetTool: '工具',
   targetInput: '输入',
+  targetOpen: '打开看全文',
   targetShowAll: '没有显示完。查看全文（{lines} 行，{n} 个字符）',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',

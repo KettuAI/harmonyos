@@ -3,7 +3,7 @@
 // call (its description) and the paths in `locations` are never shown as the command, and a request
 // whose command, file or address did not arrive says so.
 
-import type { McpToolRef, PermissionRequest, ToolInputDigest, ToolKind } from './DomainModels';
+import type { McpToolRef, PermissionRequest, ThreadEntry, ToolInputDigest, ToolKind } from './DomainModels';
 
 export type PermissionTargetKind = 'command' | 'path' | 'url' | 'tool';
 
@@ -17,6 +17,8 @@ export interface PermissionTarget {
   missing: boolean;
   /** The computer sent nothing with the call of a tool, not even an empty input. */
   inputMissing: boolean;
+  /** The computer sent only the start of the input. */
+  cutShort: boolean;
   /** How long the input is that the computer left out. */
   digest?: ToolInputDigest;
 }
@@ -44,6 +46,90 @@ export const TARGET_LINE_CHARS: number = 400;
 /** What an input may hold beside a command without saying more about what runs. */
 const COMMAND_FIELDS: string[] = ['command', 'cmd', 'description', 'command_description'];
 const LINE_MARK: string = ' ⏎ ';
+/** A line that shows all of a request wraps instead of being cut, and is no longer than this (wide characters count 2). */
+export const TARGET_LINE_UNITS: number = 120;
+/** More blanks in a row than this are shown as a mark, so that what follows them stays in sight. */
+const LONGEST_BLANK_RUN: number = 16;
+const TAB_WIDTH: number = 4;
+/** More empty lines in a row than this are shown as a mark. */
+const MOST_EMPTY_LINES: number = 2;
+/** The computer cuts a longer input, and ends what it sends with a line that holds only this sign. */
+const COMPUTER_INPUT_LIMIT: number = 64 * 1024;
+const COMPUTER_CUT_MARK: string = '\n…';
+
+/** Characters that draw nothing, look like a plain space, or change the order the text is drawn in. */
+const HIDDEN_RANGES: number[][] = [
+  [0x00, 0x08], [0x0b, 0x1f], [0x7f, 0xa0], [0xad, 0xad], [0x034f, 0x034f], [0x061c, 0x061c],
+  [0x115f, 0x1160], [0x1680, 0x1680], [0x17b4, 0x17b5], [0x180b, 0x180f], [0x2000, 0x200f], [0x2028, 0x202f],
+  [0x205f, 0x206f], [0x2800, 0x2800], [0x3164, 0x3164], [0xd800, 0xdfff], [0xfe00, 0xfe0f], [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0], [0xfff0, 0xfffb], [0x1d173, 0x1d17a], [0xe0000, 0xe0fff],
+];
+
+function isHidden(code: number): boolean {
+  for (let i = 0; i < HIDDEN_RANGES.length; i++) {
+    if (code >= HIDDEN_RANGES[i][0] && code <= HIDDEN_RANGES[i][1]) return true;
+  }
+  return false;
+}
+
+function isBlank(code: number): boolean {
+  return code === 0x20 || code === 0x09 || code === 0x3000;
+}
+
+function hiddenMark(code: number, count: number): string {
+  const name = code.toString(16).toUpperCase().padStart(4, '0');
+  return count > 1 ? `[U+${name} ×${count}]` : `[U+${name}]`;
+}
+
+/**
+ * A text as it is drawn: characters that cannot be seen, or that reorder what is seen, become marks such
+ * as `[U+202E]`, and long runs of blanks or empty lines become `[␣ ×200]` and `[⏎ ×200]`. For showing
+ * only; what is copied or sent to the computer is never changed.
+ */
+export function visibleText(text: string): string {
+  const source = text.replace(/\r\n/g, '\n');
+  let out = '';
+  let i = 0;
+  while (i < source.length) {
+    const code = source.codePointAt(i) ?? 0;
+    const size = code > 0xffff ? 2 : 1;
+    if (isBlank(code)) {
+      let end = i;
+      let width = 0;
+      while (end < source.length && isBlank(source.charCodeAt(end))) {
+        width += source.charCodeAt(end) === 0x09 ? TAB_WIDTH : 1;
+        end++;
+      }
+      out += width > LONGEST_BLANK_RUN ? `[␣ ×${end - i}]` : source.substring(i, end);
+      i = end;
+    } else if (isHidden(code)) {
+      let count = 0;
+      while (i < source.length && source.codePointAt(i) === code) {
+        count++;
+        i += size;
+      }
+      out += hiddenMark(code, count);
+    } else {
+      out += source.substring(i, i + size);
+      i += size;
+    }
+  }
+  const lines = out.split('\n');
+  const kept: string[] = [];
+  let from = 0;
+  while (from < lines.length) {
+    let end = from;
+    while (end < lines.length && lines[end].trim().length === 0) end++;
+    if (end - from > MOST_EMPTY_LINES) {
+      kept.push(`[⏎ ×${end - from}]`);
+      from = end;
+    } else {
+      kept.push(lines[from]);
+      from++;
+    }
+  }
+  return kept.join('\n');
+}
 
 function parseInputObject(input: string): Record<string, unknown> | null {
   const trimmed = input.trim();
@@ -115,6 +201,11 @@ function relativePath(path: string, folder?: string): string {
   return trimmed;
 }
 
+/** Files stand a line each, so a line break in a name is shown as a mark. */
+function onePath(path: string): string {
+  return path.replace(/\r?\n/g, '⏎');
+}
+
 function stringField(input: Record<string, unknown> | null, keys: string[]): string {
   if (input === null) return '';
   for (let i = 0; i < keys.length; i++) {
@@ -131,12 +222,12 @@ function pathsOf(permission: PermissionRequest, input: Record<string, unknown> |
   for (let i = 0; i < diffs.length; i++) all.push(diffs[i].path);
   const out: string[] = [];
   for (let i = 0; i < all.length; i++) {
-    const path = relativePath(all[i], folder);
+    const path = onePath(relativePath(all[i], folder));
     if (path.length > 0 && !out.includes(path)) out.push(path);
   }
   if (out.length === 0) {
     const named = stringField(input, ['file_path', 'path', 'notebook_path']);
-    if (named.length > 0) out.push(relativePath(named, folder));
+    if (named.length > 0) out.push(onePath(relativePath(named, folder)));
   }
   return out;
 }
@@ -148,7 +239,16 @@ function targetOf(
   detail: string,
 ): PermissionTarget {
   const missing = text.trim().length === 0;
-  return { kind, text: missing ? '' : text, detail, missing, inputMissing: false, digest: permission.rawInputDigest };
+  const raw = permission.rawInput ?? '';
+  return {
+    kind,
+    text: missing ? '' : text,
+    detail,
+    missing,
+    inputMissing: false,
+    cutShort: raw.length >= COMPUTER_INPUT_LIMIT && raw.endsWith(COMPUTER_CUT_MARK),
+    digest: permission.rawInputDigest,
+  };
 }
 
 export function permissionTarget(permission: PermissionRequest, folder?: string): PermissionTarget {
@@ -205,13 +305,13 @@ export function permissionNotes(permission: PermissionRequest, target: Permissio
   };
 }
 
-/** Cuts a text by lines and characters, so a preview always knows whether something is left out. */
+/** The drawn form of a text, cut by lines and characters, so a preview always knows whether something is left out. */
 export function previewText(
   text: string,
   maxLines: number = TARGET_PREVIEW_LINES,
   maxChars: number = TARGET_PREVIEW_CHARS,
 ): TextPreview {
-  const lines = text.split('\n');
+  const lines = visibleText(text).split('\n');
   let shown = lines.slice(0, maxLines).join('\n');
   let cut = lines.length > maxLines;
   if (shown.length > maxChars) {
@@ -224,22 +324,43 @@ export function previewText(
   return { text: cut ? `${shown}…` : shown, cut, lines: lines.length, characters: text.length };
 }
 
+/** The lines of a text that hold something, and how many comments stand before the first step of a command. */
+interface FilledLines {
+  lines: string[];
+  comments: number;
+}
+
+function filledLines(text: string, command: boolean): FilledLines {
+  const lines = visibleText(text).split('\n').map((line: string): string => line.trim())
+    .filter((line: string): boolean => line.length > 0);
+  let comments = 0;
+  if (command) {
+    while (comments < lines.length && lines[comments].startsWith('#')) comments++;
+    if (comments === lines.length) comments = 0;
+  }
+  return { lines, comments };
+}
+
 /**
- * A text on one line. More than one line starts with their number and shows the line breaks, and
- * comments before the first step of a command are left to the whole text.
+ * A text on one line. More than one line starts with their number and shows the line breaks. Comments
+ * before the first step of a command are left to the whole text, with a sign that they are left out.
  */
 export function previewLine(text: string, zh: boolean, command: boolean = false): string {
-  const lines = text.split('\n').map((line: string): string => line.replace(/\s+/g, ' ').trim())
-    .filter((line: string): boolean => line.length > 0);
+  const filled = filledLines(text, command);
+  const lines = filled.lines;
   if (lines.length === 0) return '';
   if (lines.length === 1) return previewText(lines[0], 1, TARGET_LINE_CHARS).text;
-  let from = 0;
-  if (command) {
-    while (from < lines.length && lines[from].startsWith('#')) from++;
-    if (from === lines.length) from = 0;
-  }
   const count = zh ? `${lines.length} 行 · ` : `${lines.length} lines · `;
-  return count + previewText(lines.slice(from).join(LINE_MARK), 1, TARGET_LINE_CHARS).text;
+  const left = filled.comments > 0 ? `…${LINE_MARK}` : '';
+  return count + left + previewText(lines.slice(filled.comments).join(LINE_MARK), 1, TARGET_LINE_CHARS).text;
+}
+
+/** A tool's input on one line. The line breaks of an object are only its layout; any others are shown. */
+function detailLine(detail: string): string {
+  const flat = parseInputObject(detail) !== null
+    ? detail.trim().replace(/\n\s*/g, ' ')
+    : filledLines(detail, false).lines.join(LINE_MARK);
+  return previewText(flat, 1, TARGET_LINE_CHARS).text;
 }
 
 /** Says that the command, file or address did not arrive, and how long it is when that is known. */
@@ -252,7 +373,7 @@ export function missingTargetText(target: PermissionTarget, zh: boolean): string
       : `Too long, so the computer did not send it (${kb} KB, ${digest.lines} ${digest.lines === 1 ? 'line' : 'lines'}). Read it on the computer.`;
   }
   switch (target.kind) {
-    case 'command': return zh ? '电脑没有发来命令原文。' : 'The computer did not send the command.';
+    case 'command': return zh ? '电脑没有发来命令内容。' : 'The computer did not send the command.';
     case 'path': return zh ? '电脑没有发来文件路径。' : 'The computer did not send the file.';
     case 'url': return zh ? '电脑没有发来地址。' : 'The computer did not send the address.';
     default:
@@ -273,7 +394,7 @@ export function permissionTargetLine(target: PermissionTarget, zh: boolean): str
   const line = previewLine(target.text, zh, target.kind === 'command');
   if (target.inputMissing) return `${line} · ${missingTargetText(target, zh)}`;
   if (target.kind !== 'tool' || target.detail.trim().length === 0) return line;
-  return `${line} · ${previewText(target.detail.replace(/\s+/g, ' ').trim(), 1, TARGET_LINE_CHARS).text}`;
+  return `${line} · ${detailLine(target.detail)}`;
 }
 
 /** Everything of a target as text, or that it is missing. */
@@ -307,7 +428,23 @@ export interface PermissionNotice {
 }
 
 const NOTICE_LINES: number = 8;
-const NOTICE_CHARS: number = 400;
+const NOTICE_CHARS: number = 300;
+/** A notification has little room: one that allows its request holds no more rows of this width. */
+const NOTICE_ROWS: number = 6;
+const NOTICE_ROW_UNITS: number = 32;
+
+function widthUnits(text: string): number {
+  let units = 0;
+  for (let i = 0; i < text.length; i++) units += text.charCodeAt(i) < 0x80 ? 1 : 2;
+  return units;
+}
+
+function rowsOf(text: string): number {
+  let rows = 0;
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) rows += Math.max(1, Math.ceil(widthUnits(lines[i]) / NOTICE_ROW_UNITS));
+  return rows;
+}
 
 export function permissionNotice(permission: PermissionRequest, folder: string, zh: boolean): PermissionNotice {
   const target = permissionTarget(permission, folder);
@@ -322,16 +459,88 @@ export function permissionNotice(permission: PermissionRequest, folder: string, 
   return {
     body: permissionHeadline(permission, folder, zh),
     expanded: parts.join('\n'),
-    whole: !target.missing && !target.inputMissing && !all.cut,
+    whole: permissionArrivedWhole(permission) && !target.missing && !target.inputMissing && !all.cut &&
+      rowsOf(all.text) <= NOTICE_ROWS,
   };
+}
+
+/** Whether the phone has everything the request would run, open or change. Without it there is nothing to allow. */
+export function permissionArrivedWhole(permission: PermissionRequest): boolean {
+  if (permission.plan !== undefined || permission.elicitation !== undefined) return false;
+  const target = permissionTarget(permission);
+  if (target.cutShort || target.digest !== undefined) return false;
+  return !target.missing || target.detail.trim().length > 0;
+}
+
+/** Whether `permissionTargetLine` leaves nothing out, so that a line that wraps shows the whole request. */
+export function permissionFitsLine(permission: PermissionRequest, folder: string = ''): boolean {
+  if (!permissionArrivedWhole(permission)) return false;
+  const target = permissionTarget(permission, folder);
+  if (target.missing || target.inputMissing) return false;
+  if (target.kind === 'command' && (filledLines(target.text, true).comments > 0 || target.detail.length > 0)) return false;
+  if (target.kind === 'url' && target.detail.length > 0) return false;
+  return widthUnits(permissionTargetLine(target, true)) <= TARGET_LINE_UNITS;
+}
+
+/** Where a request stands beside its buttons: on a line, in a box that may be cut, or in an opened box. */
+export type PermissionPlace = 'line' | 'box' | 'open';
+
+/** Whether a text is all there to read, opened or uncut. */
+export function textShownWhole(text: string, open: boolean): boolean {
+  return open || !previewText(text).cut;
+}
+
+/** An answer that allows is offered only where the whole request can be read; other places offer to open it. */
+export function mayAllowPermission(permission: PermissionRequest, place: PermissionPlace, folder: string = ''): boolean {
+  if (!permissionArrivedWhole(permission)) return false;
+  if (place === 'line') return permissionFitsLine(permission, folder);
+  const target = permissionTarget(permission, folder);
+  return textShownWhole(target.text, place === 'open') && textShownWhole(target.detail, place === 'open');
+}
+
+/** Names what was opened, so that another request, or other content of the same one, starts closed again. */
+export function permissionOpenKey(permission: PermissionRequest): string {
+  const target = permissionTarget(permission);
+  return `${permission.requestId}\n${target.text}\n${target.detail}`;
+}
+
+/** Why a request cannot be allowed from here at all; empty when it can. */
+export function permissionBlockedText(permission: PermissionRequest, zh: boolean): string {
+  if (permission.plan !== undefined || permission.elicitation !== undefined || permissionArrivedWhole(permission)) return '';
+  const start = permissionTarget(permission).cutShort
+    ? (zh ? '内容太长，电脑只发来了开头。' : 'It is too long, so the computer sent only the start. ')
+    : '';
+  return start + (zh ? '在这里看不到完整内容，不能允许。请到电脑上处理，或在这里拒绝。'
+    : 'It cannot be allowed here, where not all of it can be read. Answer it on the computer, or deny it here.');
+}
+
+/** The commands of the other requests that run something: project hooks, MCP servers and SSH. Empty for the rest. */
+export function entryCommandText(entry: ThreadEntry | undefined): string {
+  if (entry === undefined) return '';
+  if (entry.sshExec !== undefined) return entry.sshExec.command;
+  const lines: string[] = [];
+  if (entry.projectHooks !== undefined) {
+    for (const hook of entry.projectHooks.hooks) lines.push(`${hook.event}: ${hook.target}`);
+  } else if (entry.mcpChange?.server !== undefined) {
+    lines.push(entry.mcpChange.server.target);
+  } else if (entry.projectMcp !== undefined) {
+    for (const server of entry.projectMcp.servers) lines.push(`${server.name}: ${server.target}`);
+    for (const item of entry.projectMcp.items ?? []) lines.push(`${item.kind}: ${item.target}`);
+  }
+  return lines.join('\n');
+}
+
+/** Words shown on one line, with their line breaks and hidden characters as marks. */
+function wordsLine(words: string): string {
+  return filledLines(words, false).lines.join(LINE_MARK);
 }
 
 /** The title of a call that came without its command, file or address. */
 export function requestTitleText(title: string, zh: boolean): string {
-  return zh ? `请求的标题：${title}` : `Title of the request: ${title}`;
+  return zh ? `请求的标题：${wordsLine(title)}` : `Title of the request: ${wordsLine(title)}`;
 }
 
 /** The agent's description, marked as its own words. */
 export function agentWordsText(words: string, zh: boolean): string {
-  return zh ? `智能体的说明：${words}` : `The agent says: ${words}`;
+  return zh ? `智能体的说明：${wordsLine(words)}` : `The agent says: ${wordsLine(words)}`;
 }

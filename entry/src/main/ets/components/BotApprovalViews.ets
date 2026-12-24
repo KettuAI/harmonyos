@@ -1,8 +1,8 @@
 // Bot approval views & live work strip — 1:1 port of Kettu for iOS
 // BotNeedsApprovalCard (BotsListView.swift), BotWorkApprovalDock & BotLiveWorkStrip (BotChatView.swift).
 
-import { isExternalBotSource } from '@kettu/kit';
-import type { BotRequest } from '@kettu/kit';
+import { isExternalBotSource, mayAllowPermission, permissionOpenKey } from '@kettu/kit';
+import type { BotRequest, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
@@ -24,6 +24,7 @@ export struct BotNeedsApprovalCard {
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
 
   private current(): WaitingBotWorkItem | undefined {
@@ -47,7 +48,19 @@ export struct BotNeedsApprovalCard {
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
   }
 
+  private isOpen(permission: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(permission);
+  }
+
+  private setOpen(open: boolean): void {
+    const permission = this.currentAsk()?.permission;
+    this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+  }
+
+  /** Until the whole request can be read here, the button opens the session instead. */
   private canDirectApprove(ask: PendingBotAsk): boolean {
+    if (ask.permission !== undefined &&
+      !mayAllowPermission(ask.permission, this.isOpen(ask.permission) ? 'open' : 'box')) return false;
     return ask.kind === 'bot_change' || ask.kind === 'bot_target_access' || ask.approveOptionId !== undefined;
   }
 
@@ -63,7 +76,7 @@ export struct BotNeedsApprovalCard {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || (approve && !this.canDirectApprove(ask))) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
@@ -131,9 +144,11 @@ export struct BotNeedsApprovalCard {
               Scroll() {
                 PermissionTargetBox({
                   request: this.currentAsk()!.permission!,
+                  open: this.isOpen(this.currentAsk()!.permission!),
                   palette: this.palette,
                   lang: this.lang,
                   textSizeIndex: this.store.textSizeIndex,
+                  onOpenChange: (open: boolean): void => this.setOpen(open),
                 });
               }
               .width('100%')
@@ -270,6 +285,7 @@ export struct BotWorkApprovalDock {
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
   onReplyInstead: () => void = () => {};
 
@@ -297,7 +313,19 @@ export struct BotWorkApprovalDock {
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
   }
 
+  private isOpen(permission: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(permission);
+  }
+
+  private setOpen(open: boolean): void {
+    const permission = this.currentAsk()?.permission;
+    this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+  }
+
+  /** Until the whole request can be read here, the button opens the session instead. */
   private canDirectApprove(ask: PendingBotAsk): boolean {
+    if (ask.permission !== undefined &&
+      !mayAllowPermission(ask.permission, this.isOpen(ask.permission) ? 'open' : 'box')) return false;
     return ask.kind === 'bot_change' || ask.kind === 'bot_target_access' || ask.approveOptionId !== undefined;
   }
 
@@ -313,7 +341,7 @@ export struct BotWorkApprovalDock {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || (approve && !this.canDirectApprove(ask))) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
@@ -381,9 +409,11 @@ export struct BotWorkApprovalDock {
               Scroll() {
                 PermissionTargetBox({
                   request: this.currentAsk()!.permission!,
+                  open: this.isOpen(this.currentAsk()!.permission!),
                   palette: this.palette,
                   lang: this.lang,
                   textSizeIndex: this.store.textSizeIndex,
+                  onOpenChange: (open: boolean): void => this.setOpen(open),
                 });
               }
               .width('100%')

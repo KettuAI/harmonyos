@@ -3,7 +3,7 @@
 
 import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, ToolKind } from './DomainModels';
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
-import { permissionTarget } from './PermissionTarget';
+import { permissionFitsLine, permissionTarget } from './PermissionTarget';
 import {
   decisionByEntryId,
   isFileAccessWaiting,
@@ -182,7 +182,8 @@ export function isBatchSafePermission(req: OpenRequest): boolean {
   if (req.kind !== 'permission') return false;
   const perm = req.entry?.permission;
   if (perm === undefined || perm.plan !== undefined || perm.elicitation !== undefined) return false;
-  if (permissionRiskOf(perm) !== 'safe' || permissionTarget(perm).missing) return false;
+  // A row of the list shows one line, so only a request that fits it whole is answered from there.
+  if (permissionRiskOf(perm) !== 'safe' || !permissionFitsLine(perm)) return false;
   return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 

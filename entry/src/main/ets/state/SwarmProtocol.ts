@@ -4,9 +4,11 @@
 import {
   DEFAULT_SWARM_CHANNEL,
   agentWordsText,
+  permissionArrivedWhole,
   permissionNotes,
   permissionTarget,
   permissionTargetText,
+  visibleText,
   assignSwarmMemberColors,
   computeSwarmTimelineSpan,
   countSwarmActivity,
@@ -687,10 +689,11 @@ export function extractSwarmPendingApprovals(
           requestId: perm.requestId,
           title,
           requestedAt: askedAt,
-          approveOptionId: pickAllowOptionId(perm.options),
+          // Without the whole request there is nothing to allow here: the button opens the session.
+          approveOptionId: permissionArrivedWhole(perm) ? pickAllowOptionId(perm.options) : null,
           rejectOptionId: pickRejectOptionId(perm.options),
         };
-        if (rawDetail.length > 0 && rawDetail !== title) {
+        if (rawDetail.length > 0 && (rawDetail !== title || visibleText(title) !== title)) {
           approval.ask = rawDetail;
         }
         out.push(approval);

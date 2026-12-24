@@ -200,6 +200,7 @@ export function extractPendingAsk(
         fullSessionId,
         headline: wr.toolTitle.length > 0 ? wr.toolTitle : wr.workSessionTitle,
         requestId: perm.requestId,
+        permission: perm,
         approveOptionId: approve?.optionId,
         approveLabel: approve?.label,
         botMcpOptionId: botMcp?.optionId,
