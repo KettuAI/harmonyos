@@ -17,6 +17,8 @@ import {
   buildNotificationDeepLinkUri,
   isQuietTurnNotice,
   parseHostSoundScenario,
+  permissionHeadline,
+  permissionNotice,
   permissionRiskOf,
   repliedText,
   resolveTurnEventSoundScenario,
@@ -322,13 +324,13 @@ class NotificationController {
         if (isForeground && activeSessionId !== null && item.sessionId === activeSessionId) {
           continue;
         }
-        await this.publishWaitingItem(item, copy);
+        await this.publishWaitingItem(item, copy, language === 'zh-CN');
       }
     }
 
     // Live summary notification groups waiting counts in the shade when >= 2 items wait (or liveUpdates enabled).
     if (this.prefs.liveUpdates && totalWaiting > 0 && !isForeground) {
-      await this.publishWaitingSummary(items, totalWaiting, copy);
+      await this.publishWaitingSummary(items, totalWaiting, copy, language === 'zh-CN');
     } else if (this.summaryPublished && (totalWaiting === 0 || isForeground || !this.prefs.liveUpdates)) {
       this.summaryPublished = false;
       await this.cancelById(SUMMARY_NOTIFICATION_ID);
@@ -530,7 +532,7 @@ class NotificationController {
 
   // ---------- Private Helpers ----------
 
-  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings): Promise<void> {
+  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings, zh: boolean): Promise<void> {
     const notifId = stableNotificationId(`need:${item.id}`);
     const openReq = item.request;
     const permission = openReq?.entry?.permission;
@@ -548,13 +550,13 @@ class NotificationController {
 
     let bodyText = copy.notifHiddenBody;
     let expandedText = copy.notifHiddenBody;
+    let allowsOnce = true;
     if (showDetails) {
       if (isPermission && permission !== undefined) {
-        const cmd = (permission.command ?? permission.summary ?? permission.title).trim();
-        bodyText = cmd.length > 0 ? copy.notifWantsToRun.replace('{cmd}', cmd) : permission.title;
-        expandedText = permission.description !== undefined && permission.description.length > 0
-          ? `${bodyText}\n${permission.description}`
-          : bodyText;
+        const notice = permissionNotice(permission, item.folder, zh);
+        bodyText = notice.body;
+        expandedText = notice.expanded;
+        allowsOnce = notice.allowOnce;
       } else if (isQuestion && question !== undefined) {
         const prompt = question.prompt.trim();
         bodyText = prompt.length > 0 ? copy.notifAsksPrefix.replace('{q}', prompt) : copy.notifQuestion;
@@ -593,7 +595,8 @@ class NotificationController {
       }
 
       // Destructive commands, redacted notifications, or auth-before-allow omit Allow once.
-      const canAllowFromShade = showDetails && !isDestructive && !this.prefs.requireAuthBeforeAllow;
+      // The app posts this one from the request itself, so its command decides, as it does on the computer.
+      const canAllowFromShade = showDetails && allowsOnce && !isDestructive && !this.prefs.requireAuthBeforeAllow;
       if (canAllowFromShade) {
         const allowAgent = await this.createWantAgent({
           kind: 'notification_action',
@@ -659,7 +662,7 @@ class NotificationController {
       actionButtons.push({ title: copy.notifActionOpen, wantAgent: tapAgent });
     }
 
-    const useLongText = expandedText.length > bodyText.length || bodyText.length > 72;
+    const useLongText = expandedText.includes('\n') || expandedText.length > bodyText.length || bodyText.length > 72;
     const content: notificationManager.NotificationContent = useLongText
       ? {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_LONG_TEXT,
@@ -712,12 +715,16 @@ class NotificationController {
     items: NeedItem[],
     totalWaiting: number,
     copy: SystemTabletStrings,
+    zh: boolean,
   ): Promise<void> {
     const title = copy.notifNeedYouCount.replace('{n}', String(totalWaiting));
     let body = copy.notifHiddenSummary.replace('{n}', String(totalWaiting));
     if (this.prefs.showDetails && items.length > 0) {
       const first = items[0];
-      const permCmd = first.request?.entry?.permission?.command ?? first.request?.entry?.question?.prompt ?? '';
+      const firstPermission = first.request?.kind === 'permission' ? first.request.entry?.permission : undefined;
+      const permCmd = firstPermission !== undefined
+        ? permissionHeadline(firstPermission, first.folder, zh)
+        : first.request?.entry?.question?.prompt ?? '';
       body = permCmd.length > 0 ? `${first.title} · ${permCmd}` : `${first.title} · ${first.hostName}`;
     }
     const overviewAgent = await this.createWantAgent({

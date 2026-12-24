@@ -3,6 +3,12 @@
 
 import {
   DEFAULT_SWARM_CHANNEL,
+  agentWordsText,
+  permissionArrivedWhole,
+  permissionNotes,
+  permissionTarget,
+  permissionTargetText,
+  visibleText,
   assignSwarmMemberColors,
   computeSwarmTimelineSpan,
   countSwarmActivity,
@@ -651,6 +657,7 @@ export interface SwarmMemberApprovalSource {
 export function extractSwarmPendingApprovals(
   sources: ReadonlyArray<SwarmMemberApprovalSource>,
   fallbackTitle: string,
+  zh: boolean = false,
 ): SwarmPendingApproval[] {
   const out: SwarmPendingApproval[] = [];
   for (let i = 0; i < sources.length; i++) {
@@ -670,9 +677,11 @@ export function extractSwarmPendingApprovals(
           (entry.tool?.name?.trim() ?? '') ||
           (entry.tool?.summary?.trim() ?? '') ||
           fallbackTitle;
-        const rawDetail = (perm.reason?.trim() ?? '') ||
-          (perm.command?.trim() ?? '') ||
-          (perm.toolKind === 'execute' ? (perm.rawInput?.trim() ?? '') : '');
+        const target = permissionTarget(perm);
+        const notes = permissionNotes(perm, target);
+        const rawDetail = [permissionTargetText(target, zh), notes.reason,
+          notes.agentWords.length > 0 ? agentWordsText(notes.agentWords, zh) : '']
+          .filter((part: string): boolean => part.length > 0).join('\n');
         const approval: SwarmPendingApproval = {
           memberName: src.memberName,
           sessionId: src.sessionId,
@@ -680,10 +689,11 @@ export function extractSwarmPendingApprovals(
           requestId: perm.requestId,
           title,
           requestedAt: askedAt,
-          approveOptionId: pickAllowOptionId(perm.options),
+          // Without the whole request there is nothing to allow here: the button opens the session.
+          approveOptionId: permissionArrivedWhole(perm) ? pickAllowOptionId(perm.options) : null,
           rejectOptionId: pickRejectOptionId(perm.options),
         };
-        if (rawDetail.length > 0 && rawDetail !== title) {
+        if (rawDetail.length > 0 && (rawDetail !== title || visibleText(title) !== title)) {
           approval.ask = rawDetail;
         }
         out.push(approval);

@@ -3,6 +3,7 @@
 
 import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, ToolKind } from './DomainModels';
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
+import { permissionFitsLine, permissionTarget } from './PermissionTarget';
 import {
   decisionByEntryId,
   isFileAccessWaiting,
@@ -150,6 +151,10 @@ export function permissionRiskOf(permission: PermissionRequest): PermissionRisk 
   if (isRiskyPermission(permission.toolKind, permission.command ?? permission.rawInput)) {
     return 'risky';
   }
+  // Nobody can judge a command that did not arrive.
+  if (permission.toolKind === 'execute' && permissionTarget(permission).missing) {
+    return 'risky';
+  }
   return 'safe';
 }
 
@@ -177,7 +182,8 @@ export function isBatchSafePermission(req: OpenRequest): boolean {
   if (req.kind !== 'permission') return false;
   const perm = req.entry?.permission;
   if (perm === undefined || perm.plan !== undefined || perm.elicitation !== undefined) return false;
-  if (permissionRiskOf(perm) !== 'safe') return false;
+  // A row of the list shows one line, so only a request that fits it whole is answered from there.
+  if (permissionRiskOf(perm) !== 'safe' || !permissionFitsLine(perm)) return false;
   return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 
@@ -191,22 +197,6 @@ export function relativeDisplayPath(path: string, folder?: string): string {
     return trimmed.substring(normFolder.length + 1);
   }
   return trimmed;
-}
-
-export function permissionSubject(permission: PermissionRequest, folder?: string): string {
-  if (permission.command !== undefined && permission.command.trim().length > 0) {
-    return permission.command.trim();
-  }
-  if (permission.filePath !== undefined && permission.filePath.trim().length > 0) {
-    return relativeDisplayPath(permission.filePath, folder);
-  }
-  if (permission.diff !== undefined && permission.diff.path.trim().length > 0) {
-    return relativeDisplayPath(permission.diff.path, folder);
-  }
-  if (permission.rawInput !== undefined && permission.rawInput.trim().length > 0) {
-    return permission.rawInput.trim();
-  }
-  return permission.title;
 }
 
 export function permissionAllows(kind?: string): boolean {

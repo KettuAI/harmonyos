@@ -137,6 +137,7 @@ import {
   cleanBotWebhookAuthHeader,
   isBotWebhookAuthMode,
   parsePermissionRisk,
+  permissionCommandOf,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
 function isBotAvatarPalette(value: string): value is BotAvatarPalette {
@@ -1956,6 +1957,10 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
   const rawPerm = asObj(raw.permission);
   if (rawPerm !== undefined) {
     const requestId = str(rawPerm.requestId) || id;
+    const rawTool = asObj(rawPerm.mcpTool);
+    const toolServer = str(rawTool?.server);
+    const toolName = str(rawTool?.tool);
+    const mcpTool = toolServer.length > 0 && toolName.length > 0 ? { server: toolServer, tool: toolName } : undefined;
     const options: PermissionOption[] = [];
     for (const item of asArr(rawPerm.options)) {
       const opt = asObj(item);
@@ -1979,7 +1984,10 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
       actionKind: toolKind === 'execute' ? 'execute' : (toolKind === 'edit' ? 'edit' : 'review'),
       toolKind,
       title: toolTitle,
+      command: permissionCommandOf(toolKind, toolTitle, str(raw.rawInput), mcpTool),
       filePath: locations.length > 0 ? locations[0].path : undefined,
+      locationPaths: locations.length > 0 ? locations.map((loc: BotWorkRequestLocation): string => loc.path) : undefined,
+      mcpTool,
       rawInput: optStr(raw.rawInput),
       summary: str(raw.reason) || toolTitle,
       risk: parsePermissionRisk(rawPerm.risk),
