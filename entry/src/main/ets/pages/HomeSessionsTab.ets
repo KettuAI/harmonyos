@@ -906,7 +906,7 @@ export struct HomeSessionsTab {
         childSigs.push(this.treeSessionRowKey(visible[i], hostOnline));
       }
     }
-    return `tblk:${item.id}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${item.project?.pinnedAt ?? 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
+    return `tblk:${item.id}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${item.project?.pinnedAt ?? 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
   }
 
   private hostGroupBrowseKey(group: HomeHostProjectGroup, index: number): string {

@@ -127,7 +127,7 @@ export struct IdleBotsCleanupSheet {
                   avatarSize: 34,
                   status: bot.status,
                   fallbackName: bot.name,
-                  customImageUrl: this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '',
+                  customImageUrl: this.store.botAvatarUrl(bot.hostId, bot.id),
                   palette: this.palette,
                   isDark: this.isDark,
                   quiet: true,

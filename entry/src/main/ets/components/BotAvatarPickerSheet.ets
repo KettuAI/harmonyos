@@ -79,7 +79,8 @@ export struct BotAvatarPickerSheet {
       this.activeTab = 'monogram';
       this.monogramText = (init.text ?? '').slice(0, 2);
       this.selectedPalette = init.palette ?? 'fox';
-    } else if (init.kind === 'image') {
+    } else if (init.kind === 'image' || init.kind === 'pack') {
+      // Shows the current picture until another one is chosen.
       this.activeTab = 'photo';
       this.photoPreviewDataUrl = this.currentCustomImageUrl;
       if (init.crop !== undefined) {

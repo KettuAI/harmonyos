@@ -94,7 +94,7 @@ export struct ProjectBotsAtWorkSheet {
                       avatarSize: 34,
                       status: s.phase === 'needs_you' ? 'needs_you' : 'running',
                       fallbackName: this.resolveBot(s)!.name,
-                      customImageUrl: this.store.botAvatars[`${this.resolveHomeHostId(s)}/${this.resolveBot(s)!.id}`] ?? '',
+                      customImageUrl: this.store.botAvatarUrl(this.resolveHomeHostId(s), this.resolveBot(s)!.id),
                       palette: this.palette,
                       isDark: this.isDark,
                       reduceMotion: this.store.reduceMotion,

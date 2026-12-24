@@ -45,6 +45,7 @@ import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
 import type { ProjectIcon } from './ProjectIcon';
 import type { PendingSessionProvider, SessionProviderView } from './HostAdminModels';
+import type { WorktreeKeptRepository, WorktreeSavedCommits } from './WorktreeRemoval';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
@@ -244,6 +245,10 @@ export interface SessionWorktree {
   baseOid: string;
   state: string;
   failure?: WorktreeFailure;
+  /** The repositories the last removal left on disk, and why. */
+  kept?: WorktreeKeptRepository[];
+  /** The commits its removal left no branch for, until the host restarts; absent from older hosts. */
+  saved?: WorktreeSavedCommits[];
 }
 
 export interface SessionViewer {
@@ -310,18 +315,6 @@ export interface SideChatView {
 export interface SideChatAgent {
   agentId: string;
   name: string;
-}
-
-export type WorktreeRemoveChoice = 'branch' | 'worktree' | 'atStake';
-
-export interface WorktreeInspection {
-  exists: boolean;
-  branchExists: boolean;
-  head?: string;
-  uncommitted: number;
-  unpushed: number;
-  merged: boolean;
-  others: string[];
 }
 
 export interface GitPanelChanges {

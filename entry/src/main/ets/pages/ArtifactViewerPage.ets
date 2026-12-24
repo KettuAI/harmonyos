@@ -229,10 +229,16 @@ export struct ArtifactViewerPage {
     } else if (ev.type === 'sharing.changed') {
       void this.refreshPublished();
     } else if (ev.type === 'artifacts.changed') {
-      const updated = this.store.artifacts.find((a: ArtifactSummary): boolean => a.hostId === this.art.hostId && a.id === this.art.id);
-      if (updated !== undefined && updated.title.length > 0) {
-        this.localTitle = updated.title;
-      }
+      void this.refreshTitle();
+    }
+  }
+
+  /** The event does not say what changed, so the list is read again first. */
+  private async refreshTitle(): Promise<void> {
+    await this.store.refreshArtifacts(this.art.hostId);
+    const updated = this.store.artifacts.find((a: ArtifactSummary): boolean => a.hostId === this.art.hostId && a.id === this.art.id);
+    if (updated !== undefined && updated.title.length > 0) {
+      this.localTitle = updated.title;
     }
   }
 

@@ -22,7 +22,8 @@ import {
   PROVIDER_CONTEXT_PRESETS,
   providerEnabledModelCount,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import type { HostWireEvent } from '../state/LiveSessions';
 import {
   addModelEdit,
   addressEdit,
@@ -147,13 +148,24 @@ export struct ModelProvidersPage {
   /** The agents to turn the new provider on for; none until the user picks them. */
   @State wizardAgents: string[] = [];
 
+  private unsubEvents: HostEventUnsubscribe | null = null;
+  private rereading: boolean = false;
+  private configsChanged: boolean = false;
+
   aboutToAppear(): void {
+    this.unsubEvents = this.store.onHostEvent((hostId: string, ev: HostWireEvent): void => {
+      if (hostId !== this.hostId) return;
+      if (ev.type === 'providers.changed') void this.rereadProviders();
+      if (ev.type === 'agentProviders.changed') void this.rereadAgentConfigs();
+    });
     void this.reloadAll();
     void this.store.refreshHostAgents(this.hostId);
   }
 
   aboutToDisappear(): void {
     this.closed = true;
+    this.unsubEvents?.();
+    this.unsubEvents = null;
   }
 
   private agents(): RichAgentStatus[] {
@@ -310,6 +322,41 @@ export struct ModelProvidersPage {
     }
   }
 
+  /** Shows what was changed on the computer, and keeps what is being typed or still saved here. */
+  private async rereadProviders(): Promise<void> {
+    if (this.rereading) return;
+    this.rereading = true;
+    try {
+      await providerSaveQueue(this.hostId).run(async (): Promise<void> => {
+        this.rereading = false;
+        if (this.closed || !this.isOnline()) return;
+        this.confirmed = await listModelProviders(this.rpc());
+        this.loadError = '';
+        this.showProviders();
+        const cur = this.selectedProvider();
+        if (cur !== undefined) {
+          this.refreshAddresses(cur);
+        } else if (this.selectedId.length > 0) {
+          this.dropProvider(this.selectedId);
+        }
+      });
+    } catch {
+      // The page keeps what it shows; the next change or a pull reads it again.
+    }
+  }
+
+  private async rereadAgentConfigs(): Promise<void> {
+    if (this.closed) return;
+    // A switch being changed here shows the new choice before the computer has it.
+    this.configsChanged = this.changingAgents.length > 0;
+    if (this.configsChanged) return;
+    try {
+      await this.readAgentConfigs();
+    } catch {
+      // As above.
+    }
+  }
+
   private async readAgentConfigs(): Promise<void> {
     this.agentConfigs = await listAllAgentProviders(this.rpc());
     this.agentConfigsRead = true;
@@ -364,6 +411,7 @@ export struct ModelProvidersPage {
     this.changingAgents = this.changingAgents.filter((id: string): boolean => !ids.includes(id));
     if (failure.length > 0) this.store.showToast(failure, '', undefined, 'alert');
     void this.store.refreshAgentProviders(this.hostId);
+    if (this.configsChanged) void this.rereadAgentConfigs();
   }
 
   private hydrateDetailDrafts(p: HostModelProvider): void {

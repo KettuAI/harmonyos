@@ -33,17 +33,19 @@ import type {
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  StillRunning, UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
-  WorktreeFailure, WorktreeInspection,
+  StillRunning, UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh,
+  WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeHold, WorktreeInspection,
+  WorktreeSavedCommits,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
-  parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
+  parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
-  sessionSwarmOf, sessionWork, sessionWorkPhase, stepCheckKindOfTitle, unknownEntryMarker,
+  sessionSwarmOf, sessionWork, sessionWorkPhase, stepCheckKindOfTitle, unknownEntryMarker, worktreeExpected,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -443,6 +445,12 @@ export interface BotMemoryProposalsUpdate {
   proposals: BotMemoryProposal[];
 }
 
+/** What removing a task's worktree left: the parts still on disk, and the commits to get back. */
+export interface TaskWorktreeRemoved {
+  kept: WorktreeHold[];
+  saved: WorktreeSavedCommits[];
+}
+
 export interface LiveSessionUpdate {
   result?: unknown;
   publishes?: boolean;
@@ -571,6 +579,8 @@ export interface LiveSessionUpdate {
   sessionFind?: SessionFindResult;
   sideAgents?: SideChatAgent[];
   worktreeInspection?: WorktreeInspection;
+  taskWorktreeRemoved?: TaskWorktreeRemoved;
+  savedCommits?: WorktreeSavedCommits[];
   taskOutput?: TaskOutputResult;
   modelRequestsOverview?: ModelRequestsOverviewData | null;
   modelRequestsPage?: ModelRequestsPageData | null;
@@ -889,6 +899,10 @@ function mapSessionWorktree(value: unknown): SessionWorktree | undefined {
     if (code !== undefined) failure.exitCode = Math.round(code);
     wt.failure = failure;
   }
+  const kept = parseWorktreeKept(raw.kept);
+  if (kept.length > 0) wt.kept = kept;
+  const saved = parseWorktreeSaved(raw.saved);
+  if (saved.length > 0) wt.saved = saved;
   return wt;
 }
 
@@ -1035,27 +1049,6 @@ function mapGitPanelStatus(value: unknown): GitPanelStatus | undefined {
   const headOid = text(head?.oid);
   if (headOid.length > 0) status.headOid = headOid;
   return status;
-}
-
-function mapWorktreeInspection(value: unknown): WorktreeInspection {
-  const raw = object(value);
-  const others: string[] = [];
-  if (Array.isArray(raw.others)) {
-    for (const item of raw.others) {
-      const id = text(item);
-      if (id.length > 0) others.push(id);
-    }
-  }
-  const res: WorktreeInspection = {
-    exists: raw.exists === true,
-    branchExists: raw.branchExists === true,
-    uncommitted: Math.max(0, Math.round(number(raw.uncommitted))),
-    unpushed: Math.max(0, Math.round(number(raw.unpushed))),
-    merged: raw.merged === true,
-    others,
-  };
-  if (typeof raw.head === 'string') res.head = raw.head;
-  return res;
 }
 
 function mapGitChangedFiles(value: unknown): GitChangedFile[] {
@@ -2244,6 +2237,11 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
   return { session, entries, seq, older, plan };
 }
 
+/** An event as the pages that listen for it take it, beside what the store reads from it. */
+function wireEvent(event: WireObject): HostWireEvent {
+  return { type: text(event.type), raw: event as Object };
+}
+
 export class LiveSessions {
   private readonly hostId: string;
   private hostName: string;
@@ -2436,6 +2434,15 @@ export class LiveSessions {
   deleteTask(taskId: string): LiveSessionRequest {
     return this.request('tasks.delete', { taskId: identifier(taskId) });
   }
+  /** What removing a worktree an ended task left on disk would lose. */
+  inspectTaskWorktree(taskId: string, lane: string): LiveSessionRequest {
+    return this.request('tasks.inspectWorktree', { taskId: identifier(taskId), lane: identifier(lane) });
+  }
+  removeTaskWorktree(taskId: string, lane: string, inspected: WorktreeInspection): LiveSessionRequest {
+    return this.request('tasks.removeWorktree', {
+      taskId: identifier(taskId), lane: identifier(lane), expected: worktreeExpected(inspected),
+    });
+  }
   saveTaskWorkflow(taskId: string): LiveSessionRequest {
     return this.request('tasks.saveWorkflow', { taskId: identifier(taskId) });
   }
@@ -2627,8 +2634,14 @@ export class LiveSessions {
   cancelBotRequest(requestId: string): LiveSessionRequest {
     return this.request('bots.cancelRequest', { requestId: identifier(requestId) });
   }
-  botDeliveryAction(requestId: string, action: BotDeliveryAction): LiveSessionRequest {
-    return this.request('bots.deliveryAction', { requestId: identifier(requestId), action });
+  /**
+   * `inspected` is what the user was shown before a discard that loses work: refused with `conflict`
+   * when it changed since. Without it, a host that knows of such work keeps the worktree.
+   */
+  botDeliveryAction(requestId: string, action: BotDeliveryAction, inspected?: WorktreeInspection): LiveSessionRequest {
+    const params: WireObject = { requestId: identifier(requestId), action };
+    if (inspected !== undefined) params.expected = worktreeExpected(inspected);
+    return this.request('bots.deliveryAction', params);
   }
   moveBotRequest(requestId: string, hostId: string | null): LiveSessionRequest {
     return this.request('bots.moveRequest', { requestId: identifier(requestId), hostId });
@@ -3028,18 +3041,16 @@ export class LiveSessions {
     return this.request('worktrees.inspect', { sessionId: identifier(sessionId) });
   }
 
+  /** One session as the host has it now. */
+  sessionSummary(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.summary', { sessionId: identifier(sessionId) });
+  }
+
   removeWorktree(sessionId: string, deleteBranch: boolean, inspected: WorktreeInspection): LiveSessionRequest {
     return this.request('worktrees.remove', {
       sessionId: identifier(sessionId),
       branch: deleteBranch ? 'delete' : 'keep',
-      expected: {
-        exists: inspected.exists,
-        branchExists: inspected.branchExists,
-        head: inspected.head ?? null,
-        uncommitted: inspected.uncommitted,
-        unpushed: inspected.unpushed,
-        merged: inspected.merged,
-      },
+      expected: worktreeExpected(inspected),
     });
   }
 
@@ -4164,6 +4175,7 @@ export class LiveSessions {
         return {
           publishedMarks: publishedMarks(event.status),
           sharingStatus: parseSharingStatus(event.status),
+          hostEvent: wireEvent(event),
         };
       }
       if (event.type === 'diagnostics.changed') {
@@ -4178,7 +4190,10 @@ export class LiveSessions {
       }
       if (event.type === 'plugins.changed') {
         const list = event.plugins !== undefined ? parseInstalledPlugins(event.plugins) : undefined;
-        return list !== undefined ? { installedPlugins: list, pluginsChanged: true } : { pluginsChanged: true };
+        const hostEvent = wireEvent(event);
+        return list !== undefined
+          ? { installedPlugins: list, pluginsChanged: true, hostEvent }
+          : { pluginsChanged: true, hostEvent };
       }
       if (event.type === 'agent.status') {
         const rich = parseRichAgentStatus(event.agent ?? event.status ?? event);
@@ -4191,10 +4206,10 @@ export class LiveSessions {
         return { memoryChanged: true };
       }
       if (event.type === 'providers.changed') {
-        return { providersChanged: true };
+        return { providersChanged: true, hostEvent: wireEvent(event) };
       }
       if (event.type === 'agentProviders.changed') {
-        return { agentProvidersChanged: text(event.agentId) };
+        return { agentProvidersChanged: text(event.agentId), hostEvent: wireEvent(event) };
       }
       if (event.type === 'remote.pairing') {
         const reqObj = optionalObject(event.request ?? event);
@@ -4233,6 +4248,7 @@ export class LiveSessions {
         const update: LiveSessionUpdate = {
           settingsChanged: rawSettings as Object | null,
           hostSettings: parseHostSettings(rawSettings),
+          hostEvent: wireEvent(event),
         };
         if (cloud !== undefined && typeof cloud.enabled === 'boolean') update.cloudEnabled = cloud.enabled;
         if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
@@ -4258,7 +4274,7 @@ export class LiveSessions {
           ? mapNoProject(event.noProject) : undefined;
         return noProject !== undefined ? { projects, noProject } : { projects };
       }
-      if (event.type === 'artifacts.changed') return { artifactsChanged: true };
+      if (event.type === 'artifacts.changed') return { artifactsChanged: true, hostEvent: wireEvent(event) };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
         return sid.length > 0 ? { viewers: { sessionId: sid, viewers: mapSessionViewers(event.viewers) } } : {};
@@ -4315,7 +4331,7 @@ export class LiveSessions {
       }
       if (event.type === 'routine.changed') {
         const routineChanged = parseRoutine(event.routine, this.hostId);
-        return routineChanged !== undefined ? { routineChanged } : {};
+        return routineChanged !== undefined ? { routineChanged, hostEvent: wireEvent(event) } : {};
       }
       if (event.type === 'routine.removed') {
         const routineRemovedId = text(event.routineId);
@@ -4323,7 +4339,7 @@ export class LiveSessions {
       }
       if (event.type === 'routine.run') {
         const routineRunEvent = parseRoutineRun(event.run);
-        return routineRunEvent !== undefined ? { routineRunEvent } : {};
+        return routineRunEvent !== undefined ? { routineRunEvent, hostEvent: wireEvent(event) } : {};
       }
       if (event.type === 'task.changed') {
         const taskView = parseTaskView(event.task, this.hostId, this.hostName);
@@ -4415,7 +4431,7 @@ export class LiveSessions {
         eventType === 'artifacts.consentAsked' ||
         eventType === 'artifacts.consentSettled' ||
         eventType === 'artifacts.consentsChanged') {
-        return { hostEvent: { type: eventType, raw: event as Object } };
+        return { hostEvent: wireEvent(event) };
       }
       return null;
     } catch (cause) {
@@ -4786,6 +4802,15 @@ export class LiveSessions {
       if (taskView !== undefined) return { taskView, taskChanged: taskView.summary };
       const taskChanged = parseTaskSummary(result, this.hostId, this.hostName);
       return taskChanged !== undefined ? { taskChanged } : {};
+    }
+    if (request.method === 'tasks.removeWorktree') {
+      const raw = object(result);
+      const taskView = parseTaskView(raw.task, this.hostId, this.hostName);
+      const taskWorktreeRemoved: TaskWorktreeRemoved = {
+        kept: parseWorktreeHolds(raw.kept), saved: parseWorktreeSaved(raw.saved),
+      };
+      return taskView !== undefined
+        ? { taskView, taskChanged: taskView.summary, taskWorktreeRemoved } : { taskWorktreeRemoved };
     }
     if (request.method === 'tasks.saveWorkflow') {
       const workflowEntry = parseWorkflowEntry(result, this.hostId);
@@ -5309,8 +5334,11 @@ export class LiveSessions {
       }
       return { sideAgents };
     }
-    if (request.method === 'worktrees.inspect') {
-      return { worktreeInspection: mapWorktreeInspection(result) };
+    if (request.method === 'sessions.summary') {
+      return { savedCommits: parseSummarySavedCommits(result) };
+    }
+    if (request.method === 'worktrees.inspect' || request.method === 'tasks.inspectWorktree') {
+      return { worktreeInspection: parseWorktreeInspection(result) };
     }
     if (request.method === 'git.status') {
       const gitStatus = mapGitPanelStatus(result);

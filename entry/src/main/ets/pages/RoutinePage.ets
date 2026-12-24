@@ -133,6 +133,8 @@ export struct RoutinePage {
   @State deleting: boolean = false;
   @State errorText: string = '';
   private unsubEvents: HostEventUnsubscribe | null = null;
+  /** A run changed while the runs were being read, so the answer may be from before it. */
+  private runsChanged: boolean = false;
 
   aboutToAppear(): void {
     const rt = this.routine();
@@ -198,7 +200,11 @@ export struct RoutinePage {
   private async loadRuns(reset: boolean): Promise<void> {
     if (!this.hostOnline()) return;
     if (reset) {
-      if (this.loadingRuns) return;
+      if (this.loadingRuns) {
+        this.runsChanged = true;
+        return;
+      }
+      this.runsChanged = false;
       this.loadingRuns = true;
       try {
         const raw = await this.store.requestHost(this.hostId, 'routines.runs', buildRoutineRunsParams(this.routineId));
@@ -220,6 +226,7 @@ export struct RoutinePage {
       } finally {
         this.loadingRuns = false;
       }
+      if (this.runsChanged) await this.loadRuns(true);
       return;
     }
     if (this.loadingEarlierRuns || this.olderCursor === undefined) return;

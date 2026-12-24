@@ -888,9 +888,12 @@ test('LiveSessions parses providers.changed, agentProviders.changed, session pro
   const wire = new LiveSessions('host-1', 'Studio Mac');
 
   // Host change events.
-  assert.deepEqual(wire.receive({ type: 'providers.changed' }), { providersChanged: true });
+  assert.deepEqual(wire.receive({ type: 'providers.changed' }), {
+    providersChanged: true, hostEvent: { type: 'providers.changed', raw: { type: 'providers.changed' } },
+  });
   assert.deepEqual(wire.receive({ type: 'agentProviders.changed', agentId: 'claude-code' }), {
     agentProvidersChanged: 'claude-code',
+    hostEvent: { type: 'agentProviders.changed', raw: { type: 'agentProviders.changed', agentId: 'claude-code' } },
   });
 
   // Session summary and thread provider + pendingProvider parsing.
