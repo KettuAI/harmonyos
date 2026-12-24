@@ -24,7 +24,6 @@ import type {
   TerminalInfoFull,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { parseComputerFromSessionSnapshot } from '../state/MobileDeviceProtocol';
 import {
   getOpenedPluginPanelEntries,
   listPluginPanelEntries,
@@ -150,7 +149,6 @@ export struct SessionWorkbenchGrid {
   @State private devices: MobileDeviceInfo[] = [];
   @State private pluginEntries: PluginPanelEntry[] = [];
   @State private openedPluginEntries: PluginPanelEntry[] = [];
-  @State private computerState: SessionComputerUseState | null = null;
   @State private addPanelOpen: boolean = false;
   // How many files have changed in the folder; undefined until the computer has said.
   @State private changedFiles: number | undefined = undefined;
@@ -271,7 +269,6 @@ export struct SessionWorkbenchGrid {
         registerSwarmFullSnapshot(`${hId}/${rawSid}`, swState.snapshot);
         this.store.swarmRevision++;
       }
-      this.computerState = parseComputerFromSessionSnapshot(results[3]);
     }
     if (this.sessionId.length > 0) {
       void this.store.refreshBrowserTabs(this.sessionId).catch((): void => {});
@@ -311,7 +308,7 @@ export struct SessionWorkbenchGrid {
     // 1. Conditional Swarm tile (blue highlight border when present)
     const activeSwarm = hasSession && this.store.swarmRevision >= 0 ? this.store.swarmSnapshotFor(this.sessionId) : null;
     if (hasSession && (activeSwarm !== null || this.store.hasSwarmFor(this.sessionId))) {
-      const pending = this.store.swarmApprovalsFor(this.sessionId, c.swarmApprovalFallbackTitle);
+      const pending = this.store.swarmApprovalsFor(this.sessionId, c.swarmApprovalFallbackTitle, this.strings.language === 'zh-CN');
       const counts = countSwarmActivity(activeSwarm, pending, this.store.swarmBadgeFor(this.sessionId));
       const workingText = c.swarmHeaderWorking.replace('{count}', `${counts.workingCount}`);
       const needsText = (counts.needsYouCount === 1 ? c.swarmHeaderNeedsYouOne : c.swarmHeaderNeedsYouOther)
@@ -415,14 +412,15 @@ export struct SessionWorkbenchGrid {
 
     // 7. Computer (session-scoped)
     if (hasSession) {
-      const compAgent = this.computerState !== null && !this.computerState.heldByYou;
+      const computer: SessionComputerUseState | undefined = this.store.activeThread.computer;
+      const compAgent = computer !== undefined && !computer.heldByYou;
       out.push({
         id: 'tile:computer',
         kind: 'computer',
         icon: 'computer',
         title: c.tileComputer,
-        subtitle: this.computerState !== null
-          ? (this.computerState.app ?? fmtWb(c.subAgentUsing, [['agent', this.agentName()]]))
+        subtitle: computer !== undefined
+          ? (computer.app ?? fmtWb(c.subAgentUsing, [['agent', this.agentName()]]))
           : c.subNotInUse,
         agentRunning: compAgent,
         highlight: false,
