@@ -53,6 +53,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
@@ -67,6 +68,7 @@ import { scaledFont } from '../theme/Typography';
 import { botV2Strings } from '../theme/BotV2Strings';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ArchivedBar } from '../components/ArchivedBar';
+import { EmptyReplyNotice } from '../components/EmptyReplyNotice';
 import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
@@ -82,7 +84,7 @@ import { RoutineRunBanner } from './RoutinePage';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
 import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessionComposer';
 import { PlanStrip, planStripVisible } from '../components/PlanStrip';
-import { RemoveWorktreeSheet } from '../components/RemoveWorktreeSheet';
+import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { RequestDock } from '../components/RequestDock';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
@@ -121,7 +123,6 @@ type ActiveSheetKind =
   | 'none'
   | 'info'
   | 'sideChat'
-  | 'removeWorktree'
   | 'panel'
   | 'pr'
   | 'editFromHere'
@@ -745,6 +746,18 @@ export struct SessionDetailPage {
     animateTo({ duration: this.store.reduceMotion ? 0 : 140, curve: Curve.EaseOut }, () => {
       this.barMenu = 'none';
     });
+  }
+
+  private openRemoveWorktree(): void {
+    const summary = this.store.activeSummary;
+    if (summary === undefined) return;
+    const question = sessionWorktreeQuestion(this.store, this.sessionId, summary, this.strings.language);
+    question.onRemoved = (text: string): void => {
+      if (text.length > 0) this.showToast(text);
+    };
+    this.getUIContext().getFocusController().clearFocus();
+    this.barMenu = 'none';
+    askWorktreeRemoval(question);
   }
 
   private openSheet(kind: ActiveSheetKind): void {
@@ -1741,6 +1754,15 @@ export struct SessionDetailPage {
                     },
                   });
                 } else {
+                  if (row.entries[0]?.kind === 'turn_end') {
+                    EmptyReplyNotice({
+                      store: this.store,
+                      sessionId: this.sessionId,
+                      endId: row.entries[0].id,
+                      palette: this.palette,
+                      strings: this.strings,
+                    });
+                  }
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     isDark: this.isDark,
@@ -2273,7 +2295,7 @@ export struct SessionDetailPage {
           onCopySessionId: (rawId: string): void => {
             this.copyToClipboard(rawId, sessionStrings(this.strings.language).copiedSessionId);
           },
-          onRemoveWorktree: (): void => this.openSheet('removeWorktree'),
+          onRemoveWorktree: (): void => this.openRemoveWorktree(),
           onArchive: (): void => {
             void this.store.archiveSession(this.sessionId);
             this.onBack();
@@ -2449,16 +2471,6 @@ export struct SessionDetailPage {
         isDark: this.isDark,
         onClose: (): void => { this.sheetOpen = false; },
         onQuoteToComposer: (answer: string): void => this.quoteIntoComposer(answer),
-      });
-    } else if (this.activeSheetKind === 'removeWorktree') {
-      RemoveWorktreeSheet({
-        store: this.store,
-        sessionId: this.sessionId,
-        summary: this.store.activeSummary,
-        palette: this.palette,
-        strings: this.strings,
-        onClose: (): void => { this.sheetOpen = false; },
-        onRemoved: (message: string): void => this.showToast(message),
       });
     } else if (this.activeSheetKind === 'panel') {
       SessionPanelSheet({

@@ -159,6 +159,27 @@ export function routineRunTime(run: RoutineRun): number | undefined {
   return run.scheduledFor ?? run.startedAt;
 }
 
+/**
+ * Whether a run that ended is the one to show as the routine's last. The computer also sends runs that
+ * ended long ago again, such as when their session is deleted.
+ */
+export function replacesLastRun(last: RoutineRun | undefined, run: RoutineRun): boolean {
+  if (last === undefined || last.id === run.id) return true;
+  return (run.endedAt ?? routineRunTime(run) ?? 0) >= (last.endedAt ?? routineRunTime(last) ?? 0);
+}
+
+/**
+ * Whether the end of a run is news the device tells by itself. `active` is the run it knew to be going;
+ * any other run ended before. A run with a session is told by the end of its turn, except when it ran
+ * out of time, as its turn was then stopped and says nothing.
+ */
+export function tellsRunEnd(active: RoutineRun | undefined, run: RoutineRun): boolean {
+  if (active === undefined || active.id !== run.id) return false;
+  if (run.status === 'timed_out') return true;
+  return (run.status === 'succeeded' || run.status === 'failed') &&
+    (run.sessionId === undefined || run.sessionId.length === 0);
+}
+
 export type RoutineState = 'on' | 'off' | 'done' | 'paused' | string;
 
 export interface RoutinePause {

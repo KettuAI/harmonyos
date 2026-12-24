@@ -206,15 +206,30 @@ export interface BotAvatarCrop {
   scale: number;
 }
 
-export type BotAvatarKind = 'preset' | 'monogram' | 'image';
+export type BotAvatarKind = 'preset' | 'monogram' | 'image' | 'pack';
+
+/** Whether a pack picture stands on a colored tile or fills it. */
+export type BotAvatarPackMode = 'tinted' | 'fullBleed';
 
 export interface BotAvatar {
   kind: BotAvatarKind;
   preset?: string;
   palette?: BotAvatarPalette;
   text?: string;
+  /** Picture in the Bot's folder on its computer: the upload, or the still one of a pack avatar. */
   file?: string;
   crop?: BotAvatarCrop;
+  packId?: string;
+  avatarId?: string;
+  mode?: BotAvatarPackMode;
+}
+
+/**
+ * What a row shows of a Bot besides its state. It belongs in the key of every list of Bots: a row
+ * whose key stays the same keeps the name and avatar it was first drawn with.
+ */
+export function botFaceKey(bot: BotView): string {
+  return `${JSON.stringify(bot.avatar)}:${bot.name}`;
 }
 
 export function defaultBotAvatar(): BotAvatar {

@@ -18,7 +18,7 @@ import {
   browserTabDisplayName,
   browserTabSubtitle,
   directSubagentsOf,
-  isSessionRunning,
+  isSessionAtWork,
   pullRequestIcon,
   pullRequestStateLabel,
   rawSessionIdOf,
@@ -50,6 +50,7 @@ import { ArtifactPreview } from './ArtifactPreview';
 import { ChangesPage } from './ChangesPage';
 import { DiffBlock } from './DiffBlock';
 import { FilesPage } from './FilesPage';
+import { BackgroundDots } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
 import type { SessionSheetPanelKind } from './SessionBarMenus';
@@ -889,11 +890,15 @@ export struct SessionPanelSheet {
                   });
                 } else {
                   KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
-                  Circle()
-                    .width(8)
-                    .height(8)
-                    .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
-                      isSessionRunning(sub) ? this.palette.fox : this.palette.ok);
+                  if (sub.phase === 'background') {
+                    BackgroundDots({ palette: this.palette });
+                  } else {
+                    Circle()
+                      .width(8)
+                      .height(8)
+                      .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
+                        isSessionAtWork(sub) ? this.palette.fox : this.palette.ok);
+                  }
                 }
                 Column({ space: 2 }) {
                   Text(this.swarmMemberForSubagent(sub)?.name ?? sub.title)

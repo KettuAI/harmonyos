@@ -1,5 +1,6 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
+import type { EmptyReply } from './EmptyReply';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
@@ -44,6 +45,7 @@ import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
 import type { ProjectIcon } from './ProjectIcon';
 import type { PendingSessionProvider, SessionProviderView } from './HostAdminModels';
+import type { WorktreeKeptRepository, WorktreeSavedCommits } from './WorktreeRemoval';
 
 export type HostConnectionKind = 'direct' | 'relay' | 'offline';
 export type HostPlatform = 'darwin' | 'linux' | 'win32';
@@ -209,7 +211,8 @@ export interface GitHubStarState {
   checkedAt?: number;
 }
 
-export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
+/** `background`: it replied, or holds its turn open, and waits on background tasks. */
+export type SessionPhase = 'needs_you' | 'running' | 'background' | 'idle' | 'error';
 export type SessionStatus = 'starting' | 'auth_required' | 'ready' | 'running' | 'awaiting_permission' | 'failed' | 'closed';
 export type PermissionMode = 'default' | 'accept_edits' | 'plan' | 'auto';
 export type EffortLevel = 'low' | 'medium' | 'high' | 'max';
@@ -242,6 +245,10 @@ export interface SessionWorktree {
   baseOid: string;
   state: string;
   failure?: WorktreeFailure;
+  /** The repositories the last removal left on disk, and why. */
+  kept?: WorktreeKeptRepository[];
+  /** The commits its removal left no branch for, until the host restarts; absent from older hosts. */
+  saved?: WorktreeSavedCommits[];
 }
 
 export interface SessionViewer {
@@ -310,18 +317,6 @@ export interface SideChatAgent {
   name: string;
 }
 
-export type WorktreeRemoveChoice = 'branch' | 'worktree' | 'atStake';
-
-export interface WorktreeInspection {
-  exists: boolean;
-  branchExists: boolean;
-  head?: string;
-  uncommitted: number;
-  unpushed: number;
-  merged: boolean;
-  others: string[];
-}
-
 export interface GitPanelChanges {
   staged: number;
   unstaged: number;
@@ -388,6 +383,8 @@ export interface SessionSummary {
   waitsOnBackground?: boolean;
   /** Whether background work is running; absent from hosts too old to tell. */
   backgroundWork?: boolean;
+  /** How many background tasks it waits on, scheduled wake-ups left out; absent when it waits on none or nobody can count them. */
+  backgroundTasks?: number;
   /** A restart, an update or a crash cut its running turn off. */
   interrupted?: boolean;
   plan?: PlanProgress;
@@ -892,6 +889,8 @@ export interface SessionThread {
   suggestion?: string;
   status?: SessionStatus;
   waitingBackground?: boolean;
+  /** The turns that ended though the agent returned nothing. */
+  emptyReplies?: EmptyReply[];
   noRewind?: boolean;
   rewound?: SessionRewound;
   heldOutside?: boolean;

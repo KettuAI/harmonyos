@@ -15,8 +15,10 @@ import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   buildNotificationDeepLinkUri,
+  isQuietTurnNotice,
   parseHostSoundScenario,
   permissionRiskOf,
+  repliedText,
   resolveTurnEventSoundScenario,
   resolveWaitingItemSoundScenario,
   unifiedWaitingCount,
@@ -26,6 +28,7 @@ import type {
   NotificationDeepLinkParams,
   NotificationSoundScenario,
   PairingQueueNotificationSummary,
+  TurnNoticeKind,
 } from '@kettu/kit';
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
@@ -81,6 +84,9 @@ export interface TurnEventNoticeInput {
   agentName?: string;
   summaryText: string;
   isError: boolean;
+  notice?: TurnNoticeKind;
+  /** The background tasks left, when they can be counted. */
+  backgroundTasks?: number;
   isRoutine?: boolean;
   isSubtask?: boolean;
   isBot?: boolean;
@@ -329,7 +335,11 @@ class NotificationController {
     }
   }
 
-  /** Publishes a local notification when a turn finishes or errors while the user isn't watching. */
+  /**
+   * Publishes a local notification when a turn finishes or errors while the user isn't watching. A
+   * reply that left background tasks says so, and once they end its notification, if it is still
+   * there, says it is finished without alerting again.
+   */
   async publishTurnEvent(input: TurnEventNoticeInput, language: AppLanguage): Promise<void> {
     if (!this.enabled || !canIUse('SystemCapability.Notification.Notification')) {
       return;
@@ -342,18 +352,27 @@ class NotificationController {
     }
     const copy = systemTabletStrings(language);
     const notifId = stableNotificationId(`turn:${input.hostId}:${input.sessionId}:${input.isError ? 'err' : 'done'}`);
+    const quiet = input.notice !== undefined && isQuietTurnNotice(input.notice);
+    if (quiet && !(await this.isShown(notifId))) return;
+    if (input.notice === 'resumed') {
+      await this.cancelById(notifId);
+      return;
+    }
+    const waitsOnTasks = input.notice === 'replied' || input.notice === 'left';
     const title = this.prefs.showDetails
       ? (input.sessionTitle.length > 0 ? input.sessionTitle : input.hostName)
       : input.hostName;
     const prefix = input.isError
       ? copy.notifError
-      : (input.isRoutine === true ? copy.notifRoutineFinished : copy.notifTurnFinished);
+      : waitsOnTasks ? repliedText(input.backgroundTasks, language) : (input.isRoutine === true ? copy.notifRoutineFinished : copy.notifTurnFinished);
     const meta = input.agentName !== undefined && input.agentName.length > 0
       ? `${prefix} · ${input.hostName} · ${input.agentName}`
       : `${prefix} · ${input.hostName}`;
+    const summary = waitsOnTasks && input.summaryText.length > 0
+      ? `${prefix} · ${input.summaryText}` : input.summaryText;
     const body = this.prefs.showDetails
-      ? (input.summaryText.length > 0 ? input.summaryText : meta)
-      : copy.notifHiddenBody;
+      ? (summary.length > 0 ? summary : meta)
+      : (waitsOnTasks ? prefix : copy.notifHiddenBody);
 
     const openLink: NotificationDeepLinkParams = input.isRoutine === true
       ? { kind: 'routine', hostId: input.hostId, routineId: input.routineId, sessionId: input.sessionId, notificationId: notifId }
@@ -379,6 +398,7 @@ class NotificationController {
       notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
       groupName: GROUP_EVENTS,
       tapDismissed: true,
+      isAlertOnce: quiet,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
@@ -391,7 +411,7 @@ class NotificationController {
       actionButtons: buttons.length > 0 ? buttons : undefined,
     };
     const ok = await this.publishRequest(request);
-    if (ok) {
+    if (ok && !quiet) {
       const scenario = resolveTurnEventSoundScenario({
         isError: input.isError,
         isSubtask: input.isSubtask,
@@ -812,6 +832,16 @@ class NotificationController {
       const biz = err as BusinessError;
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'publish notification %{public}d failed code %{public}d',
         request.id ?? 0, biz.code ?? 0);
+      return false;
+    }
+  }
+
+  /** Whether a notification of this app is still in the shade. */
+  private async isShown(id: number): Promise<boolean> {
+    try {
+      const shown = await notificationManager.getActiveNotifications();
+      return shown.some((request: notificationManager.NotificationRequest): boolean => request.id === id);
+    } catch {
       return false;
     }
   }
