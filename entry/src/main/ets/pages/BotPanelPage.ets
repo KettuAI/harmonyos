@@ -143,7 +143,7 @@ export struct BotPanelPage {
               avatar: this.liveBot()!.avatar,
               avatarSize: 22,
               fallbackName: this.liveBot()!.name,
-              customImageUrl: this.store.botAvatars[`${this.hostId}/${this.liveBot()!.id}`] ?? '',
+              customImageUrl: this.store.botAvatarUrl(this.hostId, this.liveBot()!.id),
               palette: this.palette,
               isDark: this.isDark,
               quiet: true,

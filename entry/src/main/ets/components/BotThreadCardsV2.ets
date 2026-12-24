@@ -1536,7 +1536,7 @@ export struct BotWorkReadOnlyBar {
               status: this.bot()!.status,
               fallbackName: this.bot()!.name,
               ground: this.palette.card,
-              customImageUrl: this.store.botAvatars[`${this.homeHostId()}/${this.bot()!.id}`] ?? '',
+              customImageUrl: this.store.botAvatarUrl(this.homeHostId(), this.bot()!.id),
               palette: this.palette,
               isDark: this.isDark,
               quiet: true,
