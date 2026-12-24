@@ -39,6 +39,7 @@ import type {
   SessionSummary,
   SwarmPendingApproval,
   ThemeMode,
+  OverviewReviewFilter,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
@@ -290,6 +291,8 @@ interface NavRoute {
   reviewRoundId?: string;
   workflowId?: string;
   overviewRowId?: string;
+  /** On `overview` the filter picked there; on `overview_detail` the one its arrows keep to. */
+  overviewFilter?: OverviewReviewFilter;
   agentId?: string;
   recordedFrom?: number;
   recordedTo?: number;
@@ -917,8 +920,10 @@ struct Index {
     this.pushRoute({ id: this.nextRouteId(), kind: 'workflow_detail', hostId, workflowId });
   }
 
-  private openOverviewDetail(rowId: string, hostId: string): void {
-    this.pushRoute({ id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId });
+  private openOverviewDetail(rowId: string, hostId: string, filter: OverviewReviewFilter): void {
+    this.pushRoute({
+      id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId, overviewFilter: filter,
+    });
   }
 
   private openHostView(hostId: string): void {
@@ -2362,8 +2367,10 @@ struct Index {
         onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
         onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
           this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
-        onOpenDetail: (rowId: string, hId: string): void => {
-          this.openOverviewDetail(rowId, hId);
+        reviewFilter: route.overviewFilter ?? 'all',
+        onPickFilter: (filter: OverviewReviewFilter): void => { route.overviewFilter = filter; },
+        onOpenDetail: (rowId: string, hId: string, filter: OverviewReviewFilter): void => {
+          this.openOverviewDetail(rowId, hId, filter);
         },
         onOpenUsage: (): void => {
           this.popRoute();
@@ -2384,6 +2391,7 @@ struct Index {
         store: this.store,
         rowId: route.overviewRowId ?? '',
         hostId: route.hostId ?? '',
+        filter: route.overviewFilter ?? 'all',
         hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,

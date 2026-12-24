@@ -3,6 +3,7 @@
 // Memory, Agents/Harnesses/Providers, General/Sharing/OwnRelay/Plugins/Remote/Notifications,
 // and External Volume Folder Browsing.
 
+import type { RichAgentStatus } from '@kettu/kit';
 import type { AppLanguage } from './Strings';
 
 export interface HostAdminStrings {
@@ -1433,4 +1434,10 @@ const ZH: HostAdminStrings = {
 
 export function hostAdminStrings(language: AppLanguage): HostAdminStrings {
   return language === 'zh-CN' ? ZH : EN;
+}
+
+/** What the button that updates an agent says: which of the two programs it updates. */
+export function agentUpdateLabel(agent: RichAgentStatus, language: AppLanguage): string {
+  const s = hostAdminStrings(language);
+  return agent.updateRoute === 'cli' ? s.agentUpdateCliAction : s.agentUpdateAction;
 }

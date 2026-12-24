@@ -140,16 +140,13 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
   const cli: AgentCliInfo | undefined = cliObj !== undefined ? {
     found: bool(cliObj.found, cliObj.installed !== undefined && cliObj.installed !== null),
     path: optStr(cliObj.path),
-    version: optStr(cliObj.version) ?? (typeof cliObj.installed === 'string' ? cliObj.installed : undefined),
+    version: optStr(cliObj.version) ?? optStr(obj(cliObj.installed)?.version) ?? optStr(cliObj.installed),
     source: optStr(cliObj.source),
   } : undefined;
 
   const pkg: AgentPackageInfo | undefined = pkgObj !== undefined ? {
     installed: bool(pkgObj.installed, false),
     version: optStr(pkgObj.version),
-    latest: optStr(pkgObj.latest),
-    updateAvailable: typeof pkgObj.updateAvailable === 'boolean' ? pkgObj.updateAvailable : undefined,
-    skippedVersion: optStr(pkgObj.skippedVersion),
   } : undefined;
 
   const installMethods: AgentInstallMethod[] = [];
@@ -182,7 +179,7 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     status: str(taskObj.status) || str(taskObj.state) || 'running',
     message: optStr(taskObj.message) ?? optStr(taskObj.error),
     startedAt: optNum(taskObj.startedAt),
-    lines: strArray(taskObj.lines ?? taskObj.log),
+    lines: strArray(taskObj.lines ?? taskObj.log ?? taskObj.progress),
   } : undefined;
 
   const missing = stateStr === 'not-installed' || stateStr === 'node-missing' || stateStr === 'node-outdated';
@@ -190,8 +187,18 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     ? o.available
     : (!missing && o.registered !== false && (pkg?.installed !== false || cli?.found === true));
 
-  const latestVersion = optStr(o.latestVersion) ?? pkg?.latest;
-  const updateAvailable = bool(o.updateAvailable, pkg?.updateAvailable === true);
+  // The user's own program comes first: updating it brings the package along.
+  const cliUpdate = optStr(obj(cliObj?.update)?.version);
+  const pkgUpdate = obj(o.release) !== undefined || pkgObj !== undefined ? obj(o.update) : undefined;
+  const runs = cliObj !== undefined ? cli?.version : optStr(o.version);
+  const carried = optStr(pkgUpdate?.cliVersion);
+  // An update that brings no newer agent is named by the version of its package.
+  const latestVersion = cliUpdate ??
+    (obj(o.release) === undefined && carried !== undefined && carried !== runs ? carried : optStr(pkgUpdate?.adapterVersion));
+  const offered = latestVersion !== undefined;
+  // With its checks off the computer marks every update as skipped, so that says nothing about this one.
+  const checksOff = o.updateChecksOff === true;
+  const updateAvailable = offered && !checksOff && o.updateSkipped !== true;
 
   return {
     id,
@@ -216,8 +223,9 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     installMethods,
     task,
     updateAvailable,
+    updateOnOwnPage: updateAvailable || (offered && checksOff),
+    updateRoute: cliUpdate !== undefined ? 'cli' : (offered ? 'package' : undefined),
     latestVersion,
-    skippedVersion: optStr(o.skippedVersion) ?? pkg?.skippedVersion,
     supportsUninstall: bool(o.supportsUninstall, pkg?.installed === true || o.custom === true),
     supportsApiKey: bool(o.supportsApiKey, obj(o.apiKey) !== undefined),
     supportsLogout: o.canLogout === true,

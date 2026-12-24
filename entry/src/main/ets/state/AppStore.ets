@@ -10763,13 +10763,13 @@ export class AppStore {
 
   async updateHostAgent(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.updateAgent(agentId));
-    await this.refreshHostAgents(hostId).catch((): void => {});
-  }
-
-  async updateHostAgentCli(hostId: string, agentId: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.updateAgentCli(agentId));
+    const agent = this.hostRichAgents(hostId).find((a: RichAgentStatus): boolean => a.id === agentId);
+    try {
+      await client.call(agent?.updateRoute === 'cli' ? client.wire.updateAgentCli(agentId) : client.wire.updateAgent(agentId));
+    } catch (error) {
+      const reason = (error as Error).message;
+      if (reason.length > 0) this.showToast(reason, '', undefined, 'alert');
+    }
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
