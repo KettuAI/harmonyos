@@ -229,7 +229,10 @@ export struct BotAVSegmentedBar {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  /** Whether the terminals of the chat can be opened from here, on a page of their own. */
+  @Prop showTerminal: boolean = false;
   onSelect: (tab: BotPanelTab) => void = () => {};
+  onOpenTerminal: () => void = () => {};
 
   private labelFor(tab: BotPanelTab): string {
     const s = botV2Strings(this.lang);
@@ -288,6 +291,21 @@ export struct BotAVSegmentedBar {
       this.SegmentItem('tasks');
       this.SegmentItem('memory');
       this.SegmentItem('space');
+      if (this.showTerminal) {
+        Row() {
+          Text(botV2Strings(this.lang).terminalTab)
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+        .layoutWeight(1)
+        .height(34)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(10)
+        .onClick((): void => this.onOpenTerminal());
+      }
     }
     .width('100%')
     .padding(3)
@@ -1535,6 +1553,8 @@ export struct BotColumnSheet {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  /** Whether the chat has a session, and the computer lets this phone use its terminals. */
+  @Prop showTerminal: boolean = false;
 
   @State selectedTab: BotPanelTab = 'tasks';
   @State memoryEntries: MemoryEntry[] = [];
@@ -1542,6 +1562,7 @@ export struct BotColumnSheet {
   @State spaceLoaded: boolean = false;
 
   onDismiss: () => void = () => {};
+  onOpenTerminal: () => void = () => {};
   onOpenPanel: (tab: BotPanelTab) => void = () => {};
   onOpenSettings: (tab: BotSettingsTab) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -1655,7 +1676,12 @@ export struct BotColumnSheet {
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.store.textSizeIndex,
+              showTerminal: this.showTerminal,
               onSelect: (tab: BotPanelTab): void => this.selectTab(tab),
+              onOpenTerminal: (): void => {
+                this.onDismiss();
+                this.onOpenTerminal();
+              },
             });
 
             BotAVSegmentPreview({

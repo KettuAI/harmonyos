@@ -1,4 +1,5 @@
 import type {
+  AskedRequest,
   ArtifactSummary,
   BotGrantLevel,
   BoundModelProvider,
@@ -47,6 +48,9 @@ import {
   rawSessionIdOf,
   resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
+  AnswerPause,
+  askedRequestOf,
+  DockPlace,
   waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -54,6 +58,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
@@ -141,7 +146,7 @@ type ActiveSheetKind =
 @Component
 export struct SessionDetailPage {
   private editor: TextAreaController = new TextAreaController();
-  @ObjectLink @Watch('syncThreadRefs') store: AppStore;
+  @ObjectLink @Watch('onStoreChanged') store: AppStore;
   @Prop @Watch('resetScroll') sessionId: string;
   @Prop @Watch('searchChanged') searchEntryId: string = '';
   @Prop palette: ThemePalette;
@@ -150,7 +155,7 @@ export struct SessionDetailPage {
   @Prop showBackButton: boolean = true;
   @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
-  @Prop hideComposer: boolean = false;
+  @Prop @Watch('syncDockPlace') hideComposer: boolean = false;
   /** A task the Bot of this chat has running, shown on a strip above the bar. */
   @Prop botWork: BotRequest | undefined = undefined;
   @Prop botWorkCount: number = 0;
@@ -197,6 +202,12 @@ export struct SessionDetailPage {
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
   @State suppressedDockSignature: string = '';
+  /** A card was handled elsewhere and folded a moment ago, so the ones near it moved; see `AnswerPause`. */
+  @State cardsWait: boolean = false;
+  /** Tells a request that came up by itself while the composer stood there from one the user opened. */
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
+  private cardsPause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => { this.cardsWait = waits; });
   @State hasNewBelow: boolean = false;
   @State outlineEntries: OutlineEntry[] = [];
   @State editFromTargetId: string = '';
@@ -238,6 +249,7 @@ export struct SessionDetailPage {
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
+  onWriting: (writing: boolean) => void = () => {};
   onOpenBotMemory: () => void = () => {};
   onOpenBotTasks: (hostId: string, botId: string, requestId?: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
@@ -290,8 +302,31 @@ export struct SessionDetailPage {
     this.store.refreshSwarmMemberAsks(this.sessionId);
   }
 
+  onStoreChanged(): void {
+    this.syncThreadRefs();
+    this.syncDockPlace();
+    if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.cardsPause.showCards(waitingOpenRequests(
+      this.store.activeThread.entries,
+      this.store.workflowSuggestionsFor(this.sessionId),
+    ).map((r: OpenRequest): AskedRequest => askedRequestOf(this.sessionId, r)));
+  }
+
+  /** Before the change is drawn, so that the dock learns how it came up. */
+  syncDockPlace(): void {
+    if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.dockPlace.update(this.shouldShowRequestDock(), this.store.readySession === this.sessionId, this.writing);
+  }
+
   private syncThreadRefs(): void {
     this.threadRefs.sync(this.store, this.sessionId.split('/')[0], this.strings.language);
+    // The message that switched it arrived though its answer did not.
+    if (this.switchingToAgentId.length > 0 &&
+      this.switchingToAgentId === this.store.findSession(this.sessionId)?.agentId) this.chooseSwitchAgent('', false);
+  }
+
+  private unsureWords(): string {
+    return sessionStrings(this.strings.language).sendUnsure.replace('{host}', this.store.activeHost?.name ?? '');
   }
 
   /**
@@ -321,6 +356,7 @@ export struct SessionDetailPage {
   }
 
   resetScroll(): void {
+    this.cardsPause.choose();
     this.syncThreadRefs();
     this.expandedKeys = [];
     this.barMenu = 'none';
@@ -335,6 +371,8 @@ export struct SessionDetailPage {
     this.seenChangesKey = '';
     this.seenArtifactsCount = -1;
     this.suppressedDockSignature = '';
+    this.dockPlace.open();
+    this.syncDockPlace();
     this.hasNewBelow = false;
     this.outlineEntries = [];
     this.editFromTargetId = '';
@@ -369,6 +407,7 @@ export struct SessionDetailPage {
 
   aboutToDisappear(): void {
     this.threadRefs.dispose();
+    this.cardsPause.dispose();
     this.cancelSearch();
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
@@ -507,21 +546,45 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  /** Goes to the end and stays there as replies come in, until the user scrolls away. */
+  private followToEnd(): void {
+    this.cancelSearch();
+    this.followReplies = true;
+    this.hasNewBelow = false;
+    this.toBottom();
+  }
+
+  /**
+   * Only the user scrolling up stops following. An idle list also moves by itself: it gets taller
+   * when the keyboard closes, and shorter when a part of it folds.
+   */
   private didScroll(y: number, state: ScrollState): void {
-    if (this.searching) return;
-    if (state !== ScrollState.Idle) {
-      this.cancelSearch();
-      const atEnd = this.scroller.isAtEnd();
-      this.followReplies = atEnd;
-      if (atEnd) this.hasNewBelow = false;
+    if (this.searching || state === ScrollState.Idle) return;
+    this.cancelSearch();
+    if (this.scroller.isAtEnd()) {
+      this.followReplies = true;
+      this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    } else if (this.followReplies) {
+      this.toBottom();
     }
   }
 
   private isThreadRunning(): boolean {
     const status = this.store.activeThread.status;
     return status === 'running' || status === 'awaiting_permission';
+  }
+
+  /** Whether the plan shown is what the turn that runs works through. */
+  private isPlanRunning(): boolean {
+    return this.isThreadRunning() && this.store.activeThread.planOwnTurn === true;
+  }
+
+  /** When the running turn began, by this phone's clock; 0 when the computer did not say. */
+  private turnStartedAt(): number {
+    const at = this.store.activeThread.startedAt ?? 0;
+    return at > 0 ? this.store.onPhoneClock(this.sessionId.split('/')[0], at) : 0;
   }
 
   private reachedPlanLimit(): UsageLimitsWindow | null {
@@ -596,6 +659,7 @@ export struct SessionDetailPage {
   private async handleSwitchAgentSend(text: string, refs: ContentRefItem[]): Promise<boolean> {
     const targetAgent = this.switchingToAgentId;
     if (targetAgent.length === 0) return false;
+    this.followToEnd();
     const ok = await this.store.switchSessionAgent(
       this.sessionId,
       targetAgent,
@@ -925,7 +989,7 @@ export struct SessionDetailPage {
 
   private showsAlsoOpenCapsule(): boolean {
     return !this.finding &&
-      !planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) &&
+      !planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) &&
       !this.showsBotWorkHeaderPill() &&
       this.otherViewers().length > 0;
   }
@@ -1382,6 +1446,7 @@ export struct SessionDetailPage {
 
   private compactNow(): void {
     this.sheetOpen = false;
+    this.followToEnd();
     void this.store.sendMessage(this.sessionId, '/compact', 'send');
   }
 
@@ -1735,6 +1800,7 @@ export struct SessionDetailPage {
                     folder: this.resolvedFolder(),
                     running: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
                     answersInDock: this.shouldShowRequestDock(),
+                    answersWait: this.cardsWait,
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     online: this.store.readySession === this.sessionId &&
@@ -1824,7 +1890,7 @@ export struct SessionDetailPage {
               if (this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission') {
                 RunStatusLine({
                   status: this.store.activeThread.status, entries: this.store.activeThread.entries,
-                  startedAt: this.store.activeThread.startedAt ?? 0, tokens: this.store.activeThread.tokensUsed ?? 0,
+                  startedAt: this.turnStartedAt(), tokens: this.store.activeThread.tokensUsed ?? 0,
                   palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
                 });
               }
@@ -1845,7 +1911,7 @@ export struct SessionDetailPage {
               .padding({
                 left: THREAD_HORIZONTAL_INSET_VP,
                 right: THREAD_HORIZONTAL_INSET_VP,
-                top: planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) ? 52 : 16,
+                top: planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) ? 52 : 16,
                 bottom: 18,
               })
               .onAreaChange((_old: Area, next: Area): void => {
@@ -1873,7 +1939,7 @@ export struct SessionDetailPage {
             palette: this.palette,
             isDark: this.isDark,
             textSizeIndex: this.store.textSizeIndex,
-            running: this.isThreadRunning(),
+            running: this.isPlanRunning(),
             label: sessionStrings(this.strings.language).plan,
           });
 
@@ -1910,10 +1976,7 @@ export struct SessionDetailPage {
                 .border({ width: 0.5, color: this.palette.line })
                 .accessibilityText(sessionStrings(this.strings.language).bottom)
                 .onClick((): void => {
-                  this.cancelSearch();
-                  this.followReplies = true;
-                  this.hasNewBelow = false;
-                  this.toBottom();
+                  this.followToEnd();
                 });
                 if (this.hasNewBelow || this.pendingDockRequests().length > 0) {
                   Circle()
@@ -1944,8 +2007,9 @@ export struct SessionDetailPage {
         if (this.store.sessionIssue.length > 0) {
           Text(this.store.sessionIssue === 'draft' ? sessionStrings(this.strings.language).draftFailed :
             this.store.sessionIssue === 'delivery' ? sessionStrings(this.strings.language).deliveryUnknown :
+            this.store.sessionIssue === 'unsure' ? this.unsureWords() :
             this.store.sessionIssue === 'send' ? this.strings.sendFailed : sessionStrings(this.strings.language).actionFailed)
-            .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.store.sessionIssue === 'unsure' ? this.palette.warning : this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
         // In the column, so it stands above whatever the bar is: the composer or a question card of any height.
@@ -1970,6 +2034,7 @@ export struct SessionDetailPage {
             parentTitle: this.parentSessionSummary()?.title ?? '',
             thread: this.store.activeThread,
             online: this.store.isLive(this.sessionId),
+            clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
@@ -2052,7 +2117,11 @@ export struct SessionDetailPage {
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark,
               hideReplyInstead: this.isBotWorkSession(),
-              onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+              arrival: this.dockPlace.entry,
+              onReplyInstead: (): void => {
+                this.suppressedDockSignature = this.dockSignature();
+                this.syncDockPlace();
+              },
               onOpenRequest: (entryId: string): void => this.jumpToOutlineEntry(entryId),
               onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
                 this.compareDecision = decEntry;
@@ -2154,7 +2223,10 @@ export struct SessionDetailPage {
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.control)
-                .onClick((): void => { this.suppressedDockSignature = ''; });
+                .onClick((): void => {
+                  this.dockPlace.ask();
+                  this.suppressedDockSignature = '';
+                });
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 7, bottom: 7 })
@@ -2164,6 +2236,10 @@ export struct SessionDetailPage {
           ComposerBar({
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
             editor: this.editor,
+            onWriting: (writing: boolean): void => {
+              this.writing = writing;
+              this.onWriting(writing);
+            },
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
             projectIcon: this.store.activeSummary !== undefined
               ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
@@ -2211,8 +2287,10 @@ export struct SessionDetailPage {
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
             onTyped: (text: string): void => this.store.typeDraft(this.sessionId, text),
             onRefs: (refs: ContentRefItem[]): void => this.store.setDraftRefs(this.sessionId, refs),
-            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> =>
-              this.store.sendMessage(this.sessionId, text, action, refs),
+            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> => {
+              this.followToEnd();
+              return this.store.sendMessage(this.sessionId, text, action, refs);
+            },
             onSwitchAgentSend: (text: string, refs: ContentRefItem[]): Promise<boolean> =>
               this.handleSwitchAgentSend(text, refs),
             onCancelSwitchAgent: (): void => {
