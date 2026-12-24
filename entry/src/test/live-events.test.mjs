@@ -63,6 +63,7 @@ const EVENTS = {
   'bot.memoryProposals': { botId: 'b1', proposals: [] },
   'bot.channelsChanged': { channels: [] },
   'bot.targetsChanged': {},
+  'bot.groupsChanged': { pins: { b1: { pinnedAt: AT, pinScope: 'sidebar' } } },
   'sshVault.changed': { snapshot: {} },
   'ssh.leases': { leases: [] },
   'agentInbox.changed': { removedId: 'i1' },
