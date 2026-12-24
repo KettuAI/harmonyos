@@ -5,11 +5,9 @@
 
 import {
   KNOWN_MOBILE_DEVICE_PROBLEMS,
-  parseSessionBrowserTabs,
   parseSessionComputerUseState,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import type {
-  BrowserPageSizePreset,
   MobileDeviceAppearance,
   MobileDeviceChrome,
   MobileDeviceChromeImage,
@@ -22,7 +20,6 @@ import type {
   MobileDevicePlatform,
   MobileDeviceScreen,
   MobileDeviceState,
-  SessionBrowserTab,
   SessionComputerUseState,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
@@ -284,56 +281,10 @@ export function parseMobileDeviceWireEvent(type: string, raw: unknown): MobileDe
   return null;
 }
 
-// MARK: - Live Browser & Computer Control Wire Builders & Parsers (D4, `g6-live`)
-
-export function buildBrowserSessionParams(sessionId: string): Object {
-  return { sessionId };
-}
-
-export function buildBrowserTabActionParams(sessionId: string, tabId: string): Object {
-  return { sessionId, tabId };
-}
-
-export function buildBrowserHandBackParams(sessionId: string, durationMs: number = 0): Object {
-  return { sessionId, durationMs: Math.max(0, Math.round(durationMs)) };
-}
-
-export function buildBrowserNewTabParams(sessionId: string, url?: string): Object {
-  const out: WireObject = { sessionId };
-  if (url !== undefined && url.length > 0) out.url = url;
-  return out;
-}
-
-export function buildBrowserNavigateParams(sessionId: string, tabId: string, url: string): Object {
-  return { sessionId, tabId, url };
-}
-
-export function buildBrowserResizeParams(
-  sessionId: string,
-  tabId: string,
-  preset: BrowserPageSizePreset,
-): Object {
-  return { sessionId, tabId, size: preset };
-}
-
-export function buildControlAnswerAskParams(
-  sessionId: string,
-  entryId: string,
-  done: boolean,
-): Object {
-  return {
-    sessionId,
-    entryId,
-    outcome: done ? 'done' : 'skipped',
-  };
-}
+// MARK: - Computer use
 
 export function buildComputerSessionParams(sessionId: string): Object {
   return { sessionId };
-}
-
-export function buildComputerTypeParams(sessionId: string, text: string): Object {
-  return { sessionId, text };
 }
 
 export function buildComputerUseTogglePatch(enabled: boolean): Object {
@@ -346,48 +297,6 @@ export function buildComputerUseTogglePatch(enabled: boolean): Object {
   };
 }
 
-export function parseBrowserTabsRpcResult(raw: unknown): SessionBrowserTab[] {
-  const o = obj(raw);
-  if (o !== undefined && Array.isArray(o.tabs)) {
-    return parseSessionBrowserTabs(o.tabs);
-  }
-  if (Array.isArray(raw)) {
-    return parseSessionBrowserTabs(raw);
-  }
-  return [];
-}
-
-export interface BrowserTabsWireEvent {
-  sessionId: string;
-  tabs: SessionBrowserTab[];
-}
-
-export function parseBrowserTabsWireEvent(type: string, raw: unknown): BrowserTabsWireEvent | null {
-  if (type !== 'browser.tabs') return null;
-  const o = obj(raw);
-  if (o === undefined) return null;
-  const sessionId = str(o.sessionId);
-  if (sessionId.length === 0) return null;
-  return {
-    sessionId,
-    tabs: parseSessionBrowserTabs(o.tabs),
-  };
-}
-
-export interface LiveScreenshotFrame {
-  data: string;
-  mime: string;
-}
-
-export function parseLiveScreenshotFrame(raw: Object | null): LiveScreenshotFrame | null {
-  const o = obj(raw);
-  if (o === undefined) return null;
-  const data = str(o.png, str(o.data));
-  if (data.length === 0) return null;
-  const mime = str(o.mime, 'image/png');
-  return { data, mime };
-}
-
 export function parseComputerFromSessionSnapshot(raw: Object | null): SessionComputerUseState | null {
   const root = obj(raw);
   if (root === undefined) return null;
@@ -395,44 +304,21 @@ export function parseComputerFromSessionSnapshot(raw: Object | null): SessionCom
   return parseSessionComputerUseState(sess.computer);
 }
 
-export interface ComputerWireUpdate {
-  state: SessionComputerUseState | null;
+/** The session that holds the computer, and what it does there. */
+export interface ComputerHolder {
+  sessionId: string;
+  state: SessionComputerUseState;
 }
 
-export function extractComputerFromHostEvent(
-  eventType: string,
-  raw: Object | null | undefined,
-  watchRawSessionId: string,
-  watchFullSessionId: string,
-): ComputerWireUpdate | null {
-  if (eventType !== 'session.patch' && eventType !== 'session.snapshot' && eventType !== 'computer.state') {
-    return null;
+/** Looks through the sessions at work for the one that holds the computer; one that cannot be read is passed over. */
+export async function findComputerHolder(
+  sessionIds: string[],
+  read: (sessionId: string) => Promise<Object | null>,
+): Promise<ComputerHolder | undefined> {
+  for (const sessionId of sessionIds) {
+    const snapshot = await read(sessionId).catch((): Object | null => null);
+    const state = parseComputerFromSessionSnapshot(snapshot);
+    if (state !== null) return { sessionId, state };
   }
-  const o = obj(raw);
-  if (o === undefined) return null;
-  const evSid = str(o.sessionId, str(o.id));
-  if (evSid.length > 0 && evSid !== watchRawSessionId && evSid !== watchFullSessionId) {
-    return null;
-  }
-  if (eventType === 'session.patch' && Array.isArray(o.patches)) {
-    for (let i = o.patches.length - 1; i >= 0; i--) {
-      const p = obj(o.patches[i]);
-      if (p === undefined || p.op !== 'session') continue;
-      const sess = obj(p.session);
-      if (sess !== undefined && Object.prototype.hasOwnProperty.call(sess, 'computer')) {
-        return { state: parseSessionComputerUseState(sess.computer) };
-      }
-    }
-  }
-  if (Object.prototype.hasOwnProperty.call(o, 'computer')) {
-    return { state: parseSessionComputerUseState(o.computer) };
-  }
-  const patchObj = obj(o.patch);
-  if (patchObj !== undefined && Object.prototype.hasOwnProperty.call(patchObj, 'computer')) {
-    return { state: parseSessionComputerUseState(patchObj.computer) };
-  }
-  if (eventType === 'computer.state') {
-    return { state: parseSessionComputerUseState(o) };
-  }
-  return null;
+  return undefined;
 }
