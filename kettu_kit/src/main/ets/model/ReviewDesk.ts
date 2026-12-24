@@ -61,6 +61,15 @@ export async function sendAnswer<R>(sentTo: string, check: AnswerCheck | undefin
   return await send();
 }
 
+/**
+ * Where a pager stands once its list changed: still on the item shown, or, when that one is gone, on
+ * the item that took its place.
+ */
+export function pagerIndex(ids: string[], shownId: string, index: number): number {
+  const at = ids.indexOf(shownId);
+  return at >= 0 ? at : Math.max(0, Math.min(index, ids.length - 1));
+}
+
 export class ReviewDesk<T> {
   view: ReviewView<T> = { index: -1, count: 0, gone: false };
   /** The key of the item to show; empty for the first one. */
