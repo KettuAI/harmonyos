@@ -88,3 +88,10 @@ test('Update sends the request for the program it updates, and says why when it 
   assert.deepEqual(toasts, ['No newer version']);
   assert.equal(read, 3);
 });
+
+test('in the list of agents a long name is shortened, so that the badge does not cover the switch', () => {
+  const page = readFileSync(new URL('../main/ets/pages/HostAgentsPage.ets', import.meta.url), 'utf8');
+  const row = /Text\(agent\.name\)([\s\S]*?);\s*if \(agent\.updateAvailable\) \{[\s\S]*?\n {24}\}\n {22}\}([^;]*);/.exec(page);
+  assert.match(row[1], /\.textOverflow\(\{ overflow: TextOverflow\.Ellipsis \}\)[\s\S]*\.flexShrink\(1\)/);
+  assert.match(row[2], /\.width\('100%'\)/);
+});

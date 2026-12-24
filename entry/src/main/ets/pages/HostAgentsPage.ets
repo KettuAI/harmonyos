@@ -133,7 +133,9 @@ export struct HostAgentsPage {
                           .fontSize(scaledFont(15, this.store.textSizeIndex))
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink)
-                          .maxLines(1);
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .flexShrink(1);
                         if (agent.updateAvailable) {
                           Text(`${hostAdminStrings(this.strings.language).agentUpdateBadge} ${agent.latestVersion ?? ''}`)
                             .fontSize(scaledFont(10.5, this.store.textSizeIndex)).fontWeight(600)
@@ -141,6 +143,7 @@ export struct HostAgentsPage {
                             .borderRadius(8).backgroundColor(this.palette.controlTint);
                         }
                       }
+                      .width('100%');
                       Text(agent.available
                         ? (agent.account?.email ?? agent.cli?.version ?? hostAdminStrings(this.strings.language).agentInstalledBadge)
                         : hostAdminStrings(this.strings.language).agentMissingBadge)
