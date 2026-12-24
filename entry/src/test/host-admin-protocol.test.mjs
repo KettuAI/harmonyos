@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
-import { parseHostSettings, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus } from '../main/ets/state/HostAgentsProtocol.ts';
+import { encodeHostSettingsPatch, parseHostSettings, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
 import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
 import {
+  AGENT_DOT_COLORS,
   isRawOfficialEndpoint,
   pluginSettingDescription,
   pluginSettingOptionTitle,
@@ -518,4 +520,57 @@ test('Plugin settings parser supports multi-language objects on title, descripti
   const botSetting = parsePluginSetting(rawSettings[0]);
   assert.equal(pluginSettingTitle(botSetting, 'zh-CN'), '接口区域');
   assert.equal(pluginSettingDescription(botSetting, 'en'), 'Pick the closest endpoint.');
+});
+
+const agentStatus = {
+  id: 'claude-code~work', name: 'Work', harnessId: 'claude-code', harnessName: 'Claude Code', isDefault: false,
+  state: 'ready', color: 'rose', apiKey: null, canLogout: false, account: { kind: 'account', label: 'Plan', email: null },
+  binaryOverride: null, program: { command: 'claude', onPath: true },
+  providers: [
+    { id: 'one', name: 'One', methods: [{ type: 'key', label: 'API key' }], accounts: [{ id: null, label: 'Key', method: 'key' }] },
+    { id: 'two', name: 'Two', methods: [{ type: 'oauth', label: 'Browser' }], accounts: [] },
+  ],
+};
+
+test('an agent offers only what its computer takes for it', () => {
+  const added = parseRichAgentStatus(agentStatus);
+  assert.deepEqual([added.added, added.color, added.supportsApiKey, added.supportsLogout], [true, '#C0466C', false, false]);
+  assert.deepEqual([added.takesProgram, added.program, added.binary], [true, 'claude', undefined]);
+  assert.deepEqual(added.providers.map((p) => [p.takesKey, p.connected]), [[true, true], [false, false]]);
+
+  const own = parseRichAgentStatus({
+    ...agentStatus, id: 'codex', harnessId: 'codex', isDefault: true, color: undefined, program: null,
+    apiKey: { set: false, providers: false }, canLogout: true,
+  });
+  assert.deepEqual([own.added, own.color, own.takesProgram, own.supportsApiKey, own.supportsLogout], [false, undefined, false, true, true]);
+  // One a plugin brought leaves with the plugin.
+  assert.equal(parseRichAgentStatus({ ...agentStatus, plugin: { id: 'p', name: 'P', icon: null } }).added, false);
+
+  const single = parseRichAgentStatus({ ...agentStatus, id: 'gemini', harnessId: 'gemini', isDefault: true });
+  assert.deepEqual(harnessesToAddTo([added, own, single]).map((a) => a.id), ['codex']);
+});
+
+test('an agent is turned off, and its new sessions get a mode, in the settings the computer keeps', () => {
+  const settings = parseHostSettings({ disabledAgents: ['codex'], startModes: { codex: 'plan' } });
+  assert.deepEqual([settings.disabledAgents, settings.startModes], [['codex'], { codex: 'plan' }]);
+  assert.deepEqual(agentsTurnedOff(['codex'], 'gemini', false), ['codex', 'gemini']);
+  assert.deepEqual(agentsTurnedOff(['codex'], 'codex', false), ['codex']);
+  assert.deepEqual(agentsTurnedOff(['codex', 'gemini'], 'codex', true), ['gemini']);
+  assert.deepEqual(encodeHostSettingsPatch({ disabledAgents: [], startModes: { codex: null } }), { disabledAgents: [], startModes: { codex: null } });
+});
+
+test('changes to an agent have the shape the computer takes', () => {
+  const wire = new LiveSessions();
+  const sent = (request) => [request.method, request.params];
+  assert.deepEqual(sent(wire.addAgent('codex', 'Work', null)), ['settings.addAgent', { harnessId: 'codex', name: 'Work', folder: null }]);
+  assert.deepEqual(sent(wire.setAgentBinary('codex', '/opt/codex')), ['settings.setAgentBinary', { harnessId: 'codex', path: '/opt/codex' }]);
+  assert.deepEqual(sent(wire.setAgentColor('codex~work', 'teal')), ['settings.setAgentColor', { agentId: 'codex~work', color: 'teal' }]);
+  assert.deepEqual(AGENT_DOT_COLORS.map((c) => c.id), ['teal', 'violet', 'amber', 'rose', 'green', 'slate']);
+  assert.deepEqual(sent(wire.setAutoCompact('codex', null)), ['agents.setAutoCompact', { agentId: 'codex', change: { model: null, value: null } }]);
+
+  const asked = wire.autoCompactSettings('codex');
+  assert.deepEqual(sent(asked), ['agents.autoCompact', { agentId: 'codex' }]);
+  const answer = { unit: 'percent', min: 10, max: 100, all: 85, allOther: null, models: null, file: null };
+  const { autoCompactSettings } = wire.receive({ type: 'response', id: asked.id, result: answer });
+  assert.deepEqual([autoCompactSettings.unit, autoCompactSettings.all], ['percent', 85]);
 });

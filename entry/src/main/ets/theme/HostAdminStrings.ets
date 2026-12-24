@@ -316,7 +316,6 @@ export interface HostAdminStrings {
   agentDetailTitle: string;
   agentEnabledLabel: string;
   agentDefaultMode: string;
-  agentDefaultModel: string;
   agentBinaryPath: string;
   agentColorLabel: string;
   agentRenameAction: string;
@@ -351,13 +350,23 @@ export interface HostAdminStrings {
   agentCancelTask: string;
   agentAddCustom: string;
   agentCustomName: string;
-  agentCustomCommand: string;
-  agentCustomArgs: string;
   agentRemoveCustom: string;
   agentEnvironmentTitle: string;
   agentReloadEnvironment: string;
-  agentClaudeThinking: string;
   agentAutoCompact: string;
+  agentAddHarness: string;
+  agentAddFolder: string;
+  agentAddFolderNote: string;
+  agentAddOnComputer: string;
+  agentAddFailed: string;
+  agentBinaryNote: string;
+  agentCompactAuto: string;
+  agentCompactAutoLine: string;
+  agentCompactRange: string;
+  agentCompactTypeTokens: string;
+  agentCompactTypePercent: string;
+  agentCompactOwn: string;
+  changeFailed: string;
   agentCompactThreshold: string;
   agentInstalledBadge: string;
   agentMissingBadge: string;
@@ -781,8 +790,7 @@ const EN: HostAdminStrings = {
   agentDetailTitle: 'Agent',
   agentEnabledLabel: 'Enabled',
   agentDefaultMode: 'Default permission mode',
-  agentDefaultModel: 'Default model',
-  agentBinaryPath: 'Custom binary path',
+  agentBinaryPath: 'Program',
   agentColorLabel: 'Badge color',
   agentRenameAction: 'Display name',
   agentRenamed: 'Renamed',
@@ -814,15 +822,25 @@ const EN: HostAdminStrings = {
   agentViewTaskLog: 'View install log',
   agentTaskLogTitle: 'Harness task log',
   agentCancelTask: 'Cancel task',
-  agentAddCustom: 'Add custom agent',
+  agentAddCustom: 'Add agent',
   agentCustomName: 'Name',
-  agentCustomCommand: 'Command',
-  agentCustomArgs: 'Arguments (space-separated)',
-  agentRemoveCustom: 'Remove custom agent',
+  agentRemoveCustom: 'Remove agent',
   agentEnvironmentTitle: 'Host environment',
   agentReloadEnvironment: 'Reload shell PATH',
-  agentClaudeThinking: 'Always enable extended thinking',
   agentAutoCompact: 'Auto-compact context',
+  agentAddHarness: 'Harness',
+  agentAddFolder: 'Folder on the computer (optional)',
+  agentAddFolderNote: 'Its settings and sign-in are kept in this folder. Leave it empty for a new one.',
+  agentAddOnComputer: 'To add an agent, open Settings on the computer.',
+  agentAddFailed: "Couldn't add the agent.",
+  agentBinaryNote: 'Every {harness} agent uses it. To go back to the default, change it on the computer.',
+  agentCompactAuto: 'Auto',
+  agentCompactAutoLine: '{harness} decides when to compact.',
+  agentCompactRange: 'Enter a value from {min} to {max}.',
+  agentCompactTypeTokens: 'Such as 272K',
+  agentCompactTypePercent: 'Such as 85%',
+  agentCompactOwn: '{count} models have a value of their own. Change those on the computer.',
+  changeFailed: "Couldn't save the change.",
   agentCompactThreshold: 'Threshold (%)',
   agentInstalledBadge: 'Installed',
   agentMissingBadge: 'Not installed',
@@ -1244,8 +1262,7 @@ const ZH: HostAdminStrings = {
   agentDetailTitle: '智能体设置',
   agentEnabledLabel: '启用',
   agentDefaultMode: '默认权限模式',
-  agentDefaultModel: '默认模型',
-  agentBinaryPath: '自定义可执行路径',
+  agentBinaryPath: '程序',
   agentColorLabel: '标识颜色',
   agentRenameAction: '显示名称',
   agentRenamed: '已重命名',
@@ -1277,15 +1294,25 @@ const ZH: HostAdminStrings = {
   agentViewTaskLog: '查看安装日志',
   agentTaskLogTitle: '运行时任务日志',
   agentCancelTask: '取消任务',
-  agentAddCustom: '添加自定义智能体',
+  agentAddCustom: '添加智能体',
   agentCustomName: '名称',
-  agentCustomCommand: '启动命令',
-  agentCustomArgs: '命令参数（空格分隔）',
-  agentRemoveCustom: '删除自定义智能体',
+  agentRemoveCustom: '删除智能体',
   agentEnvironmentTitle: '主机环境',
   agentReloadEnvironment: '重载 Shell PATH',
-  agentClaudeThinking: '始终启用扩展思考',
   agentAutoCompact: '自动压缩上下文',
+  agentAddHarness: 'Harness',
+  agentAddFolder: '电脑上的文件夹（可不填）',
+  agentAddFolderNote: '它的设置和登录保存在这个文件夹里。不填就新建一个。',
+  agentAddOnComputer: '要添加智能体，请在电脑的设置里操作。',
+  agentAddFailed: '没能添加智能体。',
+  agentBinaryNote: '{harness} 的所有智能体都用它。要恢复默认，请在电脑上改。',
+  agentCompactAuto: '自动',
+  agentCompactAutoLine: '由 {harness} 决定什么时候压缩。',
+  agentCompactRange: '请输入 {min} 到 {max} 之间的数值。',
+  agentCompactTypeTokens: '如 272K',
+  agentCompactTypePercent: '如 85%',
+  agentCompactOwn: '{count} 个模型另设了数值，请在电脑上改。',
+  changeFailed: '没能保存改动。',
   agentCompactThreshold: '触发阈值（%）',
   agentInstalledBadge: '已安装',
   agentMissingBadge: '未安装',
