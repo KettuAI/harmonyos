@@ -2,36 +2,79 @@
 // BotNeedsApprovalCard (BotsListView.swift), BotWorkApprovalDock & BotLiveWorkStrip (BotChatView.swift).
 
 import {
+  AnswerPause,
   dockAllowStep,
   isExternalBotSource,
   mayAllowPermission,
+  pagerIndex,
   permissionOpenKey,
   targetInSight,
 } from '@kettu/kit';
-import type { AllowStep, BotRequest, PermissionRequest } from '@kettu/kit';
+import type { AllowStep, AskedRequest, BotRequest, DockEntry, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
+import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 
+/** What the card of `item` asks; `ask` is read from the computer after the item is listed. */
+function askedOfBotWork(item: WaitingBotWorkItem | undefined, ask: PendingBotAsk | undefined): AskedRequest | undefined {
+  if (item === undefined) return undefined;
+  if (ask === undefined) return { key: item.id, answers: [], loading: true };
+  return {
+    key: `${item.id}\n${ask.requestId}`,
+    // A change to a Bot is answered by its entry, anything else by the request's own id.
+    answers: [ask.requestId, `${ask.sessionId}\n${ask.requestId}`],
+  };
+}
+
 @Component
 export struct BotNeedsApprovalCard {
-  @ObjectLink store: AppStore;
-  @Prop items: WaitingBotWorkItem[] = [];
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
+  @Prop @Watch('onItemsChanged') items: WaitingBotWorkItem[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private shownId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    if (waits) {
+      showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
+
+  aboutToAppear(): void {
+    this.onItemsChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  /** Stays on the item shown while the list around it changes. */
+  onItemsChanged(): void {
+    this.selectedIndex = pagerIndex(
+      this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
+    this.shownId = this.current()?.id ?? '';
+    this.pause.show(askedOfBotWork(this.current(), this.currentAsk()));
+  }
 
   private current(): WaitingBotWorkItem | undefined {
     if (this.items.length === 0) return undefined;
@@ -52,6 +95,9 @@ export struct BotNeedsApprovalCard {
   private step(delta: number): void {
     if (this.items.length <= 1) return;
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
+    this.shownId = this.current()?.id ?? '';
+    this.pause.choose();
+    this.onItemsChanged();
   }
 
   private isOpen(permission: PermissionRequest): boolean {
@@ -82,12 +128,17 @@ export struct BotNeedsApprovalCard {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy || (approve && !this.canDirectApprove(ask))) return;
+    if (this.busy || this.answersWait || (approve && !this.canDirectApprove(ask))) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
     } catch { /* ignore */ }
     this.busy = false;
+  }
+
+  /** Differs whenever the buttons answer something else. */
+  private pauseKey(): string {
+    return askedOfBotWork(this.current(), this.currentAsk())?.key ?? '';
   }
 
   build() {
@@ -157,12 +208,14 @@ export struct BotNeedsApprovalCard {
                   onOpenChange: (open: boolean): void => this.setOpen(open),
                 });
               }
+              .opacity(this.titleOpacity)
               .width('100%')
               .constraintSize({ maxHeight: 260 })
               .align(Alignment.Top)
               .scrollBar(BarState.Auto);
             } else {
               Text(this.currentAsk()!.headline)
+                .opacity(this.titleOpacity)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink)
@@ -192,6 +245,22 @@ export struct BotNeedsApprovalCard {
         .borderRadius(12)
         .border({ width: 0.5, color: this.palette.line });
 
+        // Built anew for each request, so a finger already down on the last one's button answers nothing.
+        ForEach([this.pauseKey()], (_key: string) => {
+          this.AnswerButtons();
+        }, (key: string): string => key);
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor(this.palette.card)
+      .borderRadius(20)
+      .border({ width: 1, color: this.palette.attRing })
+      .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#0D000000', offsetY: 3 });
+    }
+  }
+
+  @Builder
+  private AnswerButtons() {
         Row({ space: 8 }) {
           if (this.currentAsk() !== undefined && this.canDirectApprove(this.currentAsk()!)) {
             Row({ space: 5 }) {
@@ -208,7 +277,9 @@ export struct BotNeedsApprovalCard {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(10)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -247,7 +318,9 @@ export struct BotNeedsApprovalCard {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.subtle)
             .borderRadius(10)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -271,29 +344,62 @@ export struct BotNeedsApprovalCard {
           }
         }
         .width('100%');
-      }
-      .width('100%')
-      .padding(14)
-      .backgroundColor(this.palette.card)
-      .borderRadius(20)
-      .border({ width: 1, color: this.palette.attRing })
-      .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#0D000000', offsetY: 3 });
-    }
   }
 }
 
 @Component
 export struct BotWorkApprovalDock {
-  @ObjectLink store: AppStore;
-  @Prop items: WaitingBotWorkItem[] = [];
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
+  @Prop @Watch('onItemsChanged') items: WaitingBotWorkItem[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  /** How these requests came to stand here; read once, when the dock comes up. */
+  arrival: DockEntry = 'asked';
+  private shownId: string = '';
+  private shownBot: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    if (waits) {
+      showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
   onReplyInstead: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.pause.comeUp(this.arrival, this.keyboardUp);
+    this.onItemsChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) this.pause.keyboardGone();
+  }
+
+  /** Stays on the item shown while the list around it changes. */
+  onItemsChanged(): void {
+    const first = this.items[0];
+    const bot = first === undefined ? '' : `${first.homeHostId}/${first.botId}`;
+    // The chat of another Bot was opened in place of this one.
+    if (this.shownBot.length > 0 && bot.length > 0 && bot !== this.shownBot) this.pause.choose();
+    this.shownBot = bot;
+    this.selectedIndex = pagerIndex(
+      this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
+    this.shownId = this.current()?.id ?? '';
+    this.pause.show(askedOfBotWork(this.current(), this.currentAsk()));
+  }
 
   private current(): WaitingBotWorkItem | undefined {
     if (this.items.length === 0) return undefined;
@@ -315,8 +421,12 @@ export struct BotWorkApprovalDock {
   }
 
   private step(delta: number): void {
-    if (this.items.length <= 1) return;
+    // While requests come up by themselves, a tap on the arrows was meant for the message too.
+    if (this.items.length <= 1 || this.pause.comesUp) return;
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
+    this.shownId = this.current()?.id ?? '';
+    this.pause.choose();
+    this.onItemsChanged();
   }
 
   private isOpen(permission: PermissionRequest): boolean {
@@ -352,7 +462,7 @@ export struct BotWorkApprovalDock {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy || (approve && !this.canDirectApprove(ask))) return;
+    if (this.busy || this.answersWait || (approve && !this.canDirectApprove(ask))) return;
     if (approve && this.allowStep(ask) === 'open') {
       this.setOpen(true);
       return;
@@ -362,6 +472,11 @@ export struct BotWorkApprovalDock {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
     } catch { /* ignore */ }
     this.busy = false;
+  }
+
+  /** Differs whenever the buttons answer something else. */
+  private pauseKey(): string {
+    return askedOfBotWork(this.current(), this.currentAsk())?.key ?? '';
   }
 
   build() {
@@ -431,12 +546,14 @@ export struct BotWorkApprovalDock {
                   onOpenChange: (open: boolean): void => this.setOpen(open),
                 });
               }
+              .opacity(this.titleOpacity)
               .width('100%')
               .constraintSize({ maxHeight: 260 })
               .align(Alignment.Top)
               .scrollBar(BarState.Auto);
             } else {
               Text(this.currentAsk()!.headline)
+                .opacity(this.titleOpacity)
                 .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink)
@@ -466,115 +583,15 @@ export struct BotWorkApprovalDock {
         .borderRadius(13)
         .border({ width: 0.5, color: this.palette.line });
 
-        if (this.currentAsk() !== undefined && this.canDirectApprove(this.currentAsk()!)) {
-          Row({ space: 6 }) {
-            KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.primaryInk });
-            Text(this.approveButtonLabel(this.currentAsk()!))
-              .fontSize(scaledFont(15, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.primaryInk)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+        // Built anew for each request, so a finger already down on the last one's button answers nothing.
+        ForEach([this.pauseKey()], (_key: string) => {
+          Column({ space: 10 }) {
+            this.AnswerButtons();
           }
           .width('100%')
-          .height(48)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(this.palette.primaryBg)
-          .borderRadius(14)
-          .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
-          .onClick((): void => {
-            const ask = this.currentAsk();
-            if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
-              void this.answer(ask, true);
-            }
-          });
-
-          if (this.currentAsk()!.botMcpOptionId !== undefined) {
-            Row({ space: 6 }) {
-              KettuIcon({ icon: 'mcp', iconSize: 15, tint: this.palette.control });
-              Text(botV2Strings(this.lang).alwaysAllowForBot)
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.control)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-            }
-            .width('100%')
-            .height(42)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.controlTint)
-            .borderRadius(12)
-            .border({ width: 0.5, color: this.palette.control })
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
-            .onClick((): void => {
-              const ask = this.currentAsk();
-              if (ask !== undefined && ask.botMcpOptionId !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
-                void this.answer(ask, true, ask.botMcpOptionId);
-              }
-            });
-          }
-        } else if (this.current()!.fullSessionId !== undefined) {
-          Row({ space: 6 }) {
-            KettuIcon({ icon: 'external', iconSize: 16, tint: this.palette.primaryInk });
-            Text(botStrings(this.lang).reviewAndApprove)
-              .fontSize(scaledFont(15, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.primaryInk);
-          }
-          .width('100%')
-          .height(48)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(this.palette.primaryBg)
-          .borderRadius(14)
-          .onClick((): void => {
-            const fid = this.current()?.fullSessionId;
-            if (fid !== undefined) this.onOpenSession(fid);
-          });
-        }
-
-        Row({ space: 8 }) {
-          if (this.currentAsk() !== undefined && this.canDirectDecline(this.currentAsk()!)) {
-            Row({ space: 5 }) {
-              KettuIcon({ icon: 'close', iconSize: 14, tint: this.palette.ink });
-              Text(botStrings(this.lang).decline)
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink);
-            }
-            .layoutWeight(1)
-            .height(40)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(12)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
-            .onClick((): void => {
-              const ask = this.currentAsk();
-              if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
-                void this.answer(ask, false);
-              }
-            });
-          }
-
-          if (this.current()!.fullSessionId !== undefined) {
-            Row({ space: 5 }) {
-              KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.ink2 });
-              Text(botStrings(this.lang).openSession)
-                .fontSize(scaledFont(14, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink2);
-            }
-            .layoutWeight(1)
-            .height(40)
-            .justifyContent(FlexAlign.Center)
-            .backgroundColor(this.palette.subtle)
-            .borderRadius(12)
-            .onClick((): void => {
-              const fid = this.current()?.fullSessionId;
-              if (fid !== undefined) this.onOpenSession(fid);
-            });
-          }
-        }
-        .width('100%');
+          .enabled(!this.answersWait)
+          .onAreaChange((): void => this.pause.buttonsMoved());
+        }, (key: string): string => key);
 
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
 
@@ -604,6 +621,127 @@ export struct BotWorkApprovalDock {
       .border({ width: 1, color: this.palette.attRing })
       .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#14000000', offsetY: 4 });
     }
+  }
+
+  @Builder
+  private AnswerButtons() {
+        if (this.currentAsk() !== undefined && this.canDirectApprove(this.currentAsk()!)) {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.primaryInk });
+            Text(this.approveButtonLabel(this.currentAsk()!))
+              .fontSize(scaledFont(15, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .width('100%')
+          .height(48)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette.primaryBg)
+          .borderRadius(14)
+          .enabled(!this.answersWait)
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+            : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
+          .onClick((): void => {
+            const ask = this.currentAsk();
+            if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
+              void this.answer(ask, true);
+            }
+          });
+
+          if (this.currentAsk()!.botMcpOptionId !== undefined) {
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'mcp', iconSize: 15, tint: this.palette.control });
+              Text(botV2Strings(this.lang).alwaysAllowForBot)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+            .width('100%')
+            .height(42)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.controlTint)
+            .borderRadius(12)
+            .border({ width: 0.5, color: this.palette.control })
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
+            .onClick((): void => {
+              const ask = this.currentAsk();
+              if (ask !== undefined && ask.botMcpOptionId !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
+                void this.answer(ask, true, ask.botMcpOptionId);
+              }
+            });
+          }
+        } else if (this.current()!.fullSessionId !== undefined) {
+          Row({ space: 6 }) {
+            KettuIcon({ icon: 'external', iconSize: 16, tint: this.palette.primaryInk });
+            Text(botStrings(this.lang).reviewAndApprove)
+              .fontSize(scaledFont(15, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk);
+          }
+          .width('100%')
+          .height(48)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(this.palette.primaryBg)
+          .borderRadius(14)
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+          .onClick((): void => {
+            const fid = this.current()?.fullSessionId;
+            if (fid !== undefined) this.onOpenSession(fid);
+          });
+        }
+
+        Row({ space: 8 }) {
+          if (this.currentAsk() !== undefined && this.canDirectDecline(this.currentAsk()!)) {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'close', iconSize: 14, tint: this.palette.ink });
+              Text(botStrings(this.lang).decline)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink);
+            }
+            .layoutWeight(1)
+            .height(40)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(12)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
+            .onClick((): void => {
+              const ask = this.currentAsk();
+              if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
+                void this.answer(ask, false);
+              }
+            });
+          }
+
+          if (this.current()!.fullSessionId !== undefined) {
+            Row({ space: 5 }) {
+              KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.ink2 });
+              Text(botStrings(this.lang).openSession)
+                .fontSize(scaledFont(14, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink2);
+            }
+            .layoutWeight(1)
+            .height(40)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor(this.palette.subtle)
+            .borderRadius(12)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+            .onClick((): void => {
+              const fid = this.current()?.fullSessionId;
+              if (fid !== undefined) this.onOpenSession(fid);
+            });
+          }
+        }
+        .width('100%');
   }
 }
 
