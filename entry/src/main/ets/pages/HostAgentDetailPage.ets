@@ -20,7 +20,7 @@ import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
-import { hostAdminStrings } from '../theme/HostAdminStrings';
+import { agentUpdateLabel, hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentKeySheet, HarnessLogSheet } from '../components/AgentKeySheet';
 import { KettuIcon } from '../components/KettuIcon';
@@ -662,14 +662,14 @@ export struct HostAgentDetailPage {
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(600)
                   .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                   .onClick((): void => { void this.store.installHostAgentMethod(this.hostId, this.agentId); });
-              } else if (this.agent()!.updateAvailable) {
+              } else if (this.agent()!.updateOnOwnPage) {
                 Row({ space: 8 }) {
-                  Button(hostAdminStrings(this.strings.language).agentUpdateAction)
+                  Button(`${agentUpdateLabel(this.agent()!, this.strings.language)} ${this.agent()!.latestVersion ?? ''}`)
                     .height(40).borderRadius(12).layoutWeight(1)
                     .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
                     .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                     .onClick((): void => { void this.store.updateHostAgent(this.hostId, this.agentId); });
-                  if (this.agent()!.latestVersion !== undefined) {
+                  if (this.agent()!.updateAvailable) {
                     Button(hostAdminStrings(this.strings.language).agentSkipUpdate)
                       .height(40).padding({ left: 12, right: 12 }).borderRadius(12)
                       .fontSize(scaledFont(13, this.store.textSizeIndex))

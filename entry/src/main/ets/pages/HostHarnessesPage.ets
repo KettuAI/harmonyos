@@ -6,7 +6,7 @@ import type { AgentInstallMethod, HostEnvironmentInfo, RichAgentStatus } from '@
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { hostAdminStrings } from '../theme/HostAdminStrings';
+import { agentUpdateLabel, hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { HarnessLogSheet } from '../components/AgentKeySheet';
 import { HostIcon } from '../components/HostIcon';
@@ -171,7 +171,7 @@ export struct HostHarnessesPage {
                   Text([
                     agent.cli?.version ? `CLI ${agent.cli.version}` : '',
                     agent.pkg?.version ? `Pkg ${agent.pkg.version}` : '',
-                    agent.latestVersion ? `→ ${agent.latestVersion}` : '',
+                    agent.updateAvailable ? `→ ${agent.latestVersion ?? ''}` : '',
                   ].filter((p: string): boolean => p.length > 0).join(' · ') ||
                     (agent.available ? hostAdminStrings(this.strings.language).agentInstalledBadge : hostAdminStrings(this.strings.language).agentMissingBadge))
                     .fontSize(scaledFont(12, this.store.textSizeIndex)).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink3);
@@ -207,18 +207,11 @@ export struct HostHarnessesPage {
                     .onClick((): void => { void this.store.installHostAgentMethod(this.hostId, agent.id); });
                 } else {
                   if (agent.updateAvailable) {
-                    Button(hostAdminStrings(this.strings.language).agentUpdateAction)
+                    Button(agentUpdateLabel(agent, this.strings.language))
                       .height(32).padding({ left: 12, right: 12 }).borderRadius(12)
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
                       .fontColor('#FFFFFF').backgroundColor(this.palette.control)
                       .onClick((): void => { void this.store.updateHostAgent(this.hostId, agent.id); });
-                  }
-                  if (agent.cli?.found) {
-                    Button(hostAdminStrings(this.strings.language).agentUpdateCliAction)
-                      .height(32).padding({ left: 10, right: 10 }).borderRadius(12)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
-                      .onClick((): void => { void this.store.updateHostAgentCli(this.hostId, agent.id); });
                   }
                   Button(hostAdminStrings(this.strings.language).agentReinstallAction)
                     .height(32).padding({ left: 10, right: 10 }).borderRadius(12)
@@ -237,7 +230,7 @@ export struct HostHarnessesPage {
             }
             .padding(14).borderRadius(14).backgroundColor(this.palette.card)
             .border({ width: 0.5, color: this.palette.line }).width('100%');
-          }, (agent: RichAgentStatus): string => `${agent.id}:${agent.available}:${agent.updateAvailable}:${agent.task?.status ?? ''}`);
+          }, (agent: RichAgentStatus): string => `${agent.id}:${agent.available}:${agent.updateAvailable}:${agent.latestVersion ?? ''}:${agent.task?.status ?? ''}`);
         }
         .padding({ left: 16, right: 16, top: 12, bottom: 32 + this.bottomInset })
         .width('100%');

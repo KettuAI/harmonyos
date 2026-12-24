@@ -820,9 +820,6 @@ export interface AgentCliInfo {
 export interface AgentPackageInfo {
   installed: boolean;
   version?: string;
-  latest?: string;
-  updateAvailable?: boolean;
-  skippedVersion?: string;
 }
 
 export interface AgentApiKeyInfo {
@@ -906,9 +903,13 @@ export interface RichAgentStatus {
   providers: AgentProviderInfo[];
   installMethods: AgentInstallMethod[];
   task?: AgentTaskInfo;
+  /** A newer version to show everywhere: found, not skipped, and the computer looks for updates by itself. */
   updateAvailable: boolean;
+  /** A newer version to show on the agent's own page, also one that was checked for by hand. */
+  updateOnOwnPage: boolean;
+  /** What installs it: the program the user installed themselves, or the package Kettu runs. */
+  updateRoute?: 'cli' | 'package';
   latestVersion?: string;
-  skippedVersion?: string;
   supportsUninstall: boolean;
   supportsApiKey: boolean;
   supportsLogout: boolean;
