@@ -33,6 +33,7 @@ import {
   planFeedbackOption,
   preferredPlanOptionId,
   projectMcpIsWhole,
+  replyStandsBelow,
 } from '@kettu/kit';
 import type {
   AllowStep,
@@ -1027,6 +1028,10 @@ export struct RequestDock {
     return this.showsPermissionLine() && perm !== undefined && permissionFitsLine(perm, this.folder);
   }
 
+  private replyBelow(): boolean {
+    return replyStandsBelow(this.requests.length, (this.current()?.expiresAt ?? 0) > 0, this.lineFits(), this.textSizeIndex);
+  }
+
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
     return this.standardActions(req).find((a: DockActionSpec): boolean => a.role === 'main');
   }
@@ -1137,7 +1142,7 @@ export struct RequestDock {
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
           });
-        } else if (!this.hideReplyInstead) {
+        } else if (!this.hideReplyInstead && !this.replyBelow()) {
           Row({ space: 4 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
             Text(requestStrings(this.lang).replyInstead)
@@ -1760,7 +1765,7 @@ export struct RequestDock {
         }
 
         // Secondary Reply instead pill when pager or countdown took the top-right slot
-        if (!this.hideReplyInstead && (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0)) {
+        if (!this.hideReplyInstead && this.replyBelow()) {
           Row({ space: 5 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
             Text(requestStrings(this.lang).replyInstead)

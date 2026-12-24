@@ -187,6 +187,14 @@ export function isBatchSafePermission(req: OpenRequest): boolean {
   return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 
+/** From this step of the text size on, a line that wraps needs the room of the button beside it. */
+const LARGE_TEXT_INDEX: number = 4;
+
+/** Whether "Reply instead" stands below the buttons of a session rather than beside the line above them. */
+export function replyStandsBelow(requests: number, expires: boolean, lineWraps: boolean, textSizeIndex: number): boolean {
+  return requests > 1 || expires || (lineWraps && textSizeIndex >= LARGE_TEXT_INDEX);
+}
+
 export function relativeDisplayPath(path: string, folder?: string): string {
   const trimmed = path.trim();
   if (trimmed.length === 0) return '';
