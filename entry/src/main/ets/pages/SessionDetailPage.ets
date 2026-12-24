@@ -286,6 +286,13 @@ export struct SessionDetailPage {
 
   private syncThreadRefs(): void {
     this.threadRefs.sync(this.store, this.sessionId.split('/')[0], this.strings.language);
+    // The message that switched it arrived though its answer did not.
+    if (this.switchingToAgentId.length > 0 &&
+      this.switchingToAgentId === this.store.findSession(this.sessionId)?.agentId) this.chooseSwitchAgent('', false);
+  }
+
+  private unsureWords(): string {
+    return sessionStrings(this.strings.language).sendUnsure.replace('{host}', this.store.activeHost?.name ?? '');
   }
 
   /**
@@ -1949,8 +1956,9 @@ export struct SessionDetailPage {
         if (this.store.sessionIssue.length > 0) {
           Text(this.store.sessionIssue === 'draft' ? sessionStrings(this.strings.language).draftFailed :
             this.store.sessionIssue === 'delivery' ? sessionStrings(this.strings.language).deliveryUnknown :
+            this.store.sessionIssue === 'unsure' ? this.unsureWords() :
             this.store.sessionIssue === 'send' ? this.strings.sendFailed : sessionStrings(this.strings.language).actionFailed)
-            .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.store.sessionIssue === 'unsure' ? this.palette.warning : this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
         if (!this.hideComposer && this.isSubAgentSession()) {

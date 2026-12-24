@@ -4,8 +4,8 @@ import test from 'node:test';
 
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import {
-  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter, pagerIndex,
-  requestTakes, sendAnswer,
+  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, SECOND_TAP_MS, SecondTap, activeReviewFilter,
+  pagerIndex, requestTakes, sendAnswer,
 } from '../main/ets/index.ts';
 
 const item = (key, ask = key) => ({ key, ask });
@@ -329,4 +329,30 @@ test('the panel of waiting requests draws one item as a whole and checks every a
   assert.match(sheet, /check: this\.compareCheck,/);
   const delivery = source('components/BotThreadCardsV2.ets');
   assert.match(delivery, /botDeliveryAction\(this\.hostId, this\.entry\.requestId, action, undefined, this\.check\)/);
+});
+
+test('the second tap of a double tap does not answer the request that came up in between', () => {
+  const tap = new SecondTap();
+  tap.choose('a');
+  assert.ok(!tap.drops('a', 1000), 'the first request is answered at once');
+  tap.show('b', 1100);
+  assert.ok(tap.drops('b', 1100) && tap.drops('b', 1100 + SECOND_TAP_MS - 1));
+  assert.ok(!tap.drops('b', 1100 + SECOND_TAP_MS));
+  tap.show('b', 5000);
+  assert.ok(!tap.drops('b', 5000), 'the same request shown again does not wait again');
+  assert.ok(tap.drops('c', 6000), 'also when nobody said that another one shows');
+  tap.choose('d');
+  assert.ok(!tap.drops('d', 6001), 'one the user went to is answered at once');
+});
+
+test('the panel and the bottom of a session drop the second tap where an answer is sent', () => {
+  const sheet = source('components/RequestSheet.ets');
+  const check = sheet.slice(sheet.indexOf('private checkFor('), sheet.indexOf('private async answerOnCard('));
+  assert.match(check, /if \(this\.secondTap\.drops\(id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);\s*return;/);
+  assert.match(sheet, /this\.shownId = id;\s*this\.secondTap\.show\(this\.shownAnswerId\(\), Date\.now\(\)\);/);
+  assert.match(sheet, /this\.shownId = this\.items\(\)\[next\]\.id;\s*this\.secondTap\.choose\(this\.shownAnswerId\(\)\);/);
+  const dock = source('components/RequestDock.ets');
+  assert.match(dock, /if \(this\.secondTap\.drops\(req\.id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);/);
+  assert.match(dock, /this\.lastRequestId = req\.id;\s*this\.secondTap\.show\(req\.id, Date\.now\(\)\);/);
+  assert.match(dock, /this\.syncActiveRequestState\(\);\s*this\.secondTap\.choose\(this\.lastRequestId\);/);
 });

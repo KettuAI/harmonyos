@@ -178,12 +178,13 @@ export struct ComputerScopeCapsule {
           .fontColor(this.palette.ink)
           .maxLines(1);
       } else {
+        // A theme change draws these again without checking the `if` first, so the computer may be gone.
         HostIcon({
-          platform: this.selectedHost()!.platform,
+          platform: this.selectedHost()?.platform ?? '',
           iconSize: 13,
           tint: this.palette.ink2,
         });
-        Text(this.selectedHost()!.name)
+        Text(this.selectedHost()?.name ?? '')
           .fontSize(scaledFont(13.5, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
