@@ -1038,6 +1038,7 @@ export struct LocalFilePreviewSheet {
             .alignItems(HorizontalAlign.Start)
             .padding(16);
           }
+          .align(Alignment.Top)
           .layoutWeight(1)
           .width('100%');
         } else {

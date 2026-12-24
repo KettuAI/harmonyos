@@ -95,6 +95,8 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow, BackStep } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -834,11 +836,7 @@ export struct BotSettingsPage {
   private IdentityEditorModal() {
     if (this.identitySheetOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.savingIdentity) this.identitySheetOpen = false; });
+        Scrim({ tint: '#55000000', onBack: (): void => { if (!this.savingIdentity) this.identitySheetOpen = false; } });
 
         Column({ space: 12 }) {
           Column().width(36).height(4).borderRadius(2).backgroundColor(this.palette.faint).margin({ top: 10 });
@@ -949,6 +947,7 @@ export struct BotSettingsPage {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 16, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.roleEditorOpen = false; } });
           }
           .width(36)
           .height(36)
@@ -1056,6 +1055,7 @@ export struct BotSettingsPage {
             .borderRadius(16)
             .border({ width: 0.5, color: this.palette.line });
           }
+          .align(Alignment.Top)
           .layoutWeight(1)
           .width('100%')
           .padding({ left: 14, right: 14, bottom: 12 })
@@ -1072,11 +1072,7 @@ export struct BotSettingsPage {
   private QuickAddMemoryModal() {
     if (this.addMemoryOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.savingMemory) this.addMemoryOpen = false; });
+        Scrim({ tint: '#55000000', onBack: (): void => { if (!this.savingMemory) this.addMemoryOpen = false; } });
 
         Column({ space: 10 }) {
           Column().width(36).height(4).borderRadius(2).backgroundColor(this.palette.faint).margin({ top: 10 });
@@ -2329,7 +2325,7 @@ export struct BotSettingsPage {
                 colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                 inactiveColor: this.palette.card,
               });
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+            BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .width(38)
           .height(38)

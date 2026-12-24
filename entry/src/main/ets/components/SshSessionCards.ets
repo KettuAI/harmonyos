@@ -218,6 +218,7 @@ struct SshCommandBox {
           .lineHeight(scaledFont(this.compact ? 17 : 18.5, this.textSizeIndex))
           .width('100%');
       }
+      .align(Alignment.Top)
       .scrollable(ScrollDirection.Vertical)
       .scrollBar(BarState.Auto)
       .constraintSize({ maxHeight: this.compact ? 72 : 136 })

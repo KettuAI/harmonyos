@@ -61,6 +61,7 @@ import { KettuIcon } from './KettuIcon';
 import { PluginPanelMark } from './PluginPanelMark';
 import { SessionPanelSheet } from './SessionPanelSheets';
 import { TurnDots } from './TurnDots';
+import { BackArrow } from './BackStep';
 
 export type WorkbenchPanelKind =
   | 'files'
@@ -746,6 +747,7 @@ export struct SessionWorkbenchGrid {
       .width('100%')
       .padding({ left: 14, right: 14, top: 12, bottom: 24 });
     }
+    .align(Alignment.Top)
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk)
@@ -917,6 +919,7 @@ export struct SessionWorkbenchPanelContent {
           .width('100%')
           .padding(14);
         }
+        .align(Alignment.Top)
         .width('100%')
         .height('100%')
         .backgroundColor(this.palette.desk);
@@ -995,7 +998,7 @@ export struct SessionWorkbenchSheet {
       // Sheet navigation bar
       Row({ space: 10 }) {
         if (this.activeTarget !== null) {
-          Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+          Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.activeTarget = null; } }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
             .onClick((): void => { this.activeTarget = null; });

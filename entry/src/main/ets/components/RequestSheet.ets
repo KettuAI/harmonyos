@@ -36,6 +36,7 @@ import { needItemSummary } from './RequestCopy';
 import { RequestDock } from './RequestDock';
 import { TurnDots } from './TurnDots';
 import { GenUiCard } from './WorkflowGenUiCards';
+import { Scrim } from './Scrim';
 
 function formatShortRelativeClock(ts: number, lang: AppLanguage): string {
   if (ts <= 0) return '';
@@ -462,11 +463,7 @@ export struct RequestSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       if (this.current() === undefined) {
         Column({ space: 10 }) {

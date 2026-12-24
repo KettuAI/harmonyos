@@ -57,6 +57,8 @@ import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 let botHubScreenSeq: number = 0;
 
@@ -717,11 +719,7 @@ export struct BotPage {
   private RenameModal() {
     if (this.renamingChat !== null) {
       Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { this.renamingChat = null; });
+        Scrim({ tint: '#55000000', onBack: (): void => { this.renamingChat = null; } });
 
         Column({ space: 12 }) {
           Text(botV2Strings(this.lang()).renameChat)
@@ -815,7 +813,7 @@ export struct BotPage {
                   colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
                   inactiveColor: this.palette.card,
                 });
-              KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+              BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
             }
             .width(38)
             .height(38)

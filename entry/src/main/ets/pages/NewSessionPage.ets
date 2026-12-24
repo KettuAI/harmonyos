@@ -83,6 +83,8 @@ import { TaskStepsCard, WorkflowSheet } from '../components/WorkflowSheet';
 import { resolveNewWorktree } from '../components/WorktreeSheet';
 import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 type NewSessionModeTab = 'session' | 'workflow';
 
@@ -980,7 +982,7 @@ export struct NewSessionPage {
             colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
             inactiveColor: this.palette.card,
           });
-        KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+        BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
       }
       .width(38)
       .height(38)
@@ -1555,11 +1557,7 @@ export struct NewSessionPage {
       // Inline Artifact preview overlay when parent does not wire onOpenArtifact
       if (this.previewArtifact !== null) {
         Stack({ alignContent: Alignment.Bottom }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#55000000')
-            .onClick((): void => { this.previewArtifact = null; });
+          Scrim({ tint: '#55000000', onBack: (): void => { this.previewArtifact = null; } });
           Column({ space: 10 }) {
             Row() {
               Text(this.previewArtifact.title)
