@@ -19,6 +19,7 @@ import {
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
+  sessionFolderOf,
   utf8Encode,
 } from '@kettu/kit';
 import type {
@@ -67,6 +68,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
 import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
+import { SurfacesPage } from './SurfacesPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
@@ -105,6 +107,8 @@ export struct BotChatPage {
   @State switcherOpen: boolean = false;
   @State archivedOpen: boolean = false;
   @State columnOpen: boolean = false;
+  /** The session whose terminals are shown over the chat; empty for none. */
+  @State terminalOf: string = '';
   @State renameOpen: boolean = false;
   @State renameDraft: string = '';
   @State busyAction: boolean = false;
@@ -163,6 +167,7 @@ export struct BotChatPage {
 
   private resetForChatSwitch(): void {
     this.closeFirstDraft();
+    this.terminalOf = '';
     this.sendError = '';
     this.messageInstead = false;
     this.activeSessionId = '';
@@ -319,6 +324,29 @@ export struct BotChatPage {
   private liveSessionSummary(): SessionSummary | undefined {
     const full = this.resolvedFullSessionId();
     return full.length > 0 ? this.store.findSession(full) : undefined;
+  }
+
+  /**
+   * Whether the overview offers the terminals of this chat. A chat that has not started has none,
+   * and a computer that keeps them from this phone, or is too old to say, does not allow them.
+   */
+  private canOpenTerminal(): boolean {
+    return this.rawSessionId().length > 0 && this.store.hostById(this.hostId)?.terminalAllowed === true;
+  }
+
+  /** The folder a new terminal of the chat opens in. */
+  private terminalFolder(): string {
+    return this.store.activeSessionId === this.terminalOf
+      ? sessionFolderOf(this.store.activeSummary, this.store.activeThread)
+      : sessionFolderOf(this.store.findSession(this.terminalOf));
+  }
+
+  /** Adds what the terminals page refers to to the message being written, and goes back to it. */
+  private referInMessage(snippet: string): void {
+    const full = this.terminalOf;
+    this.terminalOf = '';
+    const current = this.store.draftText(full);
+    this.store.setDraft(full, current.length > 0 ? `${current}\n${snippet}` : snippet);
   }
 
   private seedDefaultsFromBot(): void {
@@ -1522,7 +1550,9 @@ export struct BotChatPage {
           palette: this.palette,
           lang: this.lang(),
           isDark: this.isDark,
+          showTerminal: this.canOpenTerminal(),
           onDismiss: (): void => { this.columnOpen = false; },
+          onOpenTerminal: (): void => { this.terminalOf = this.resolvedFullSessionId(); },
           onOpenPanel: (tab: BotPanelTab): void => this.onOpenPanel(this.hostId, this.botId, tab),
           onOpenSettings: (tab: BotSettingsTab): void => this.onOpenSettings(this.hostId, this.botId, tab),
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
@@ -1530,6 +1560,28 @@ export struct BotChatPage {
           onQuickDispatch: (): void => { this.quickDispatchOpen = true; },
           onOpenPausedCalls: (): void => { this.pausedCallsOpen = true; },
         });
+      }
+
+      if (this.terminalOf.length > 0) {
+        Column() {
+          SurfacesPage({
+            store: this.store,
+            hostId: this.hostId,
+            sessionId: this.terminalOf,
+            projectPath: this.terminalFolder(),
+            initialFocus: 'terminal',
+            palette: this.palette,
+            language: this.lang(),
+            isDark: this.isDark,
+            botChat: true,
+            onClose: (): void => { this.terminalOf = ''; },
+            onReferenceInConversation: (snippet: string): void => this.referInMessage(snippet),
+          });
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.topInset, bottom: this.bottomInset })
+        .backgroundColor(this.palette.app);
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {
