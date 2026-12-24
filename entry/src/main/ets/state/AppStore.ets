@@ -338,6 +338,7 @@ import {
   SessionViewer,
   SideChatAgent,
   TaskStartInput,
+  TaskStepSummary,
   TaskSummary,
   TaskViewSummary,
   ToolTimes,
@@ -580,6 +581,7 @@ import {
   pendingAskReadKey,
 } from './RequestStore';
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
+import type { WaitingPlace } from './PublishedNotices';
 import { showAppToast } from '../components/ToastOverlay';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
@@ -1182,6 +1184,9 @@ export class AppStore {
   failedListHosts: string[] = [];
   // The current list request, or zero after a successful full read.
   private listRequests: Map<string, number> = new Map();
+  /** `<host>/<list>` of each list read since the app started. */
+  private listsRead: Set<string> = new Set();
+  private pairedHostsRead: boolean = false;
   activeThread: SessionThread = { sessionId: '', entries: [], queuedMessages: [] };
   conversation: ConversationRow[] = [];
   toolTimes: ToolTimes = new ToolTimes();
@@ -1589,6 +1594,35 @@ export class AppStore {
   rollbackDeleteTask(hostId: string, taskId: string): void {
     this.dustHeldTaskIds.delete(`${hostId}/task/${taskId}`);
     this.syncDustHiddenLists();
+  }
+
+  private markListRead(hostId: string, list: 'tasks' | 'routines' | 'bots'): void {
+    this.listsRead.add(`${hostId}/${list}`);
+    this.scheduleNotificationSync();
+  }
+
+  /**
+   * Whether this phone knows by now what waits where a notification points: each computer that tells is
+   * connected and has been read, or is no longer paired. `items` is what waits as far as it is known.
+   */
+  waitsKnown(place: WaitingPlace, items: NeedItem[]): boolean {
+    if (!this.pairedHostsRead || this.pendingAskNeedsDrain) return false;
+    for (const hostId of place.hostIds) {
+      if (this.unreadableHostIds.includes(hostId)) return false;
+      if (!this.savedHosts.has(hostId)) continue;
+      if (!this.hostOnline(hostId) || this.listRequests.get(hostId) !== 0) return false;
+      for (const list of ['tasks', 'routines', 'bots']) {
+        if (!this.listsRead.has(`${hostId}/${list}`)) return false;
+      }
+    }
+    if (place.sessionId.length === 0) return true;
+    // The sessions of a task's steps are read one task at a time.
+    const listed = this.findSession(place.sessionId) !== undefined;
+    if (!listed && this.tasks.some((task: TaskSummary): boolean => task.steps.some((step: TaskStepSummary): boolean =>
+      `${task.hostId}/${step.sessionId ?? ''}` === place.sessionId))) return false;
+    if (!items.some((item: NeedItem): boolean => item.sessionId === place.sessionId)) return true;
+    const asks = this.pendingAsksBySession[place.sessionId];
+    return asks !== undefined && !asks.loading && asks.failure === undefined;
   }
 
   /** App-wide RequestStore: every pending request across all (or specified) paired hosts. */
@@ -2621,10 +2655,10 @@ export class AppStore {
         this.tasks = this.tasks.filter((t: TaskSummary): boolean => t.hostId !== hostId).concat(update.tasks);
         this.saveListsToCache(hostId);
         this.prefetchTasksMeta(hostId, update.tasks);
-        this.scheduleNotificationSync();
+        this.markListRead(hostId, 'tasks');
       }
     } catch (error) {
-      if (this.isMethodUnavailable(error)) return;
+      if (this.isMethodUnavailable(error)) this.markListRead(hostId, 'tasks');
     }
   }
 
@@ -2699,6 +2733,7 @@ export class AppStore {
       // Older hosts or deleted tasks simply omit step session metadata.
     } finally {
       this.taskSessionsInFlight.delete(key);
+      this.scheduleNotificationSync();
     }
   }
 
@@ -2876,10 +2911,12 @@ export class AppStore {
         this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
         this.routinesErrorByHost = recordDropKey(this.routinesErrorByHost, hostId);
         this.refreshPendingAsks();
+        this.markListRead(hostId, 'routines');
       }
     } catch (error) {
       if (this.isMethodUnavailable(error)) {
         this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
+        this.markListRead(hostId, 'routines');
         return;
       }
       const msg = error instanceof Error ? error.message : 'Failed to load routines';
@@ -4188,11 +4225,14 @@ export class AppStore {
               .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
             this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== id).concat(list.channels);
             this.saveListsToCache(id);
+            this.markListRead(id, 'bots');
             this.botAvatarReads.forget(`${id}/`);
             void this.loadBotAvatars(id, normalizedBots.map((b: BotView): string => b.id));
           } catch (error) {
             if (!this.isMethodUnavailable(error as Error)) {
               console.warn('bots.list failed:', (error as Error).message);
+            } else {
+              this.markListRead(id, 'bots');
             }
           }
         })(),
@@ -7242,6 +7282,8 @@ export class AppStore {
     this.preferSent.clear();
     this.legacyBotAvatarHosts.clear();
     this.listRequests.clear();
+    this.listsRead.clear();
+    this.pairedHostsRead = false;
     this.failedListHosts = [];
     this.hostStorageError = false;
     this.hostsUnread = false;
@@ -8447,6 +8489,7 @@ export class AppStore {
       }
       if (this.clients.get(id) !== client || this.listRequests.get(id) !== request.id) return;
       this.listRequests.set(id, 0);
+      this.scheduleNotificationSync();
       if (this.failedListHosts.includes(id)) this.failedListHosts = this.failedListHosts.filter(host => host !== id);
       return;
     }
@@ -9511,6 +9554,8 @@ export class AppStore {
         this.restoreCachedLists(host.id);
         void this.reconnect(host.id);
       }
+      this.pairedHostsRead = true;
+      this.scheduleNotificationSync();
       // Clear persisted host filter if that computer is no longer paired.
       if (this.selectedHostId !== null && !this.savedHosts.has(this.selectedHostId)) {
         this.selectedHostId = null;
@@ -9689,6 +9734,7 @@ export class AppStore {
     this.agentInboxUnsupportedHosts.delete(hostId);
     this.agentInboxRevision++;
     this.listRequests.delete(hostId);
+    for (const list of ['tasks', 'routines', 'bots']) this.listsRead.delete(`${hostId}/${list}`);
     this.clearLegacyBotAvatarHost(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);

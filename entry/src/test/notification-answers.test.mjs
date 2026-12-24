@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
+import { PublishedNotices } from '../main/ets/state/PublishedNotices.ts';
 import * as lockRules from '../main/ets/state/SecurityLockModel.ts';
 
 const at = (path) => new URL(`../main/ets/${path}`, import.meta.url);
@@ -62,7 +63,7 @@ function phone() {
     const AppStorage = { setOrCreate: (key, value) => pending.set(key, value) };
     const hilog = { info: (...args) => logged.push(args), warn: (...args) => logged.push(args) };
     const controller = run(strip(read('state/NotificationController.ets')), {
-      ...kit, ...answers, AppStorage, hilog, notificationManager: manager, canIUse: () => true,
+      ...kit, ...answers, PublishedNotices, AppStorage, hilog, notificationManager: manager, canIUse: () => true,
       util: { generateRandomUUID: () => randomUUID() },
       preferences: { getPreferencesSync: () => ({
         getSync: (key, fallback) => stored.get(key) ?? fallback,
@@ -89,6 +90,9 @@ function phone() {
     const items = [...waiting];
     const store = {
       online: true,
+      known: false,
+      waitsKnown: () => store.known,
+      showToast: (text) => done.push(['toast', text]),
       globalNeedItems: () => items,
       isHostConnected: () => store.online,
       resolvePermission: async (...args) => { done.push(['permission', ...args]); },
@@ -97,9 +101,13 @@ function phone() {
       setSessionMuted: async (id, muted) => { if (store.online) done.push(['mute', id, muted]); return store.online; },
       draftText: (id) => drafts.get(id) ?? '', setDraft: (id, text) => drafts.set(id, text),
     };
-    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', { ...kit, ...answers });
+    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', {
+      ...kit, ...answers, NOTICE_ANSWER_MS: 60000, resolveLanguage: () => 'en',
+      systemTabletStrings: () => ({ notifRequestGone: 'gone' }),
+    });
     const page = Object.assign(new Page(), {
       store, security: { locked: false }, pendingDeepLink: '', pendingNotificationAction: '',
+      noticeSessionId: '', noticeRequestId: '', noticeAt: 0,
       strings: () => ({ language: 'en' }), nextRouteId: () => 1, pushRoute: (route) => done.push(['page', route.kind]),
       openSessionWithExternalPlan: (id, entry) => done.push(['open', id, entry]),
     });
@@ -164,6 +172,19 @@ test('a reply goes to no other question of the session, and its words are kept',
   await app.press(reply, 'the dev branch');
   assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
   assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
+});
+
+test('a button whose request is gone says so once that is known', async () => {
+  const on = phone();
+  const app = on.start([permission()]);
+  await app.post(app.items);
+  app.items.length = 0;
+  await app.press(on.button('notifActionAllowOnce'));
+  assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-req-1']], 'nothing has been read yet');
+  app.store.known = true;
+  app.page.tellGoneRequest();
+  app.page.tellGoneRequest();
+  assert.deepEqual(app.done.slice(1), [['toast', 'gone']]);
 });
 
 test('a reply the computer did not take opens the session with its words', async () => {

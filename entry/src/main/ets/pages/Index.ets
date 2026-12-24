@@ -78,6 +78,7 @@ import type { NeedItem } from '../state/RequestStore';
 import { noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { systemColorMode } from '../state/SystemColorMode';
+import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, resolveProtectedPalette, ThemePalette } from '../theme/Palette';
@@ -314,6 +315,9 @@ interface DockTab {
 const DOCK_HEIGHT: number = BOTTOM_DOCK_HEIGHT;
 const TAB_TOP_BAR_HEIGHT: number = 54;
 
+/** Later than this after a tap on a notification, nobody expects an answer to it any more. */
+const NOTICE_ANSWER_MS: number = 60000;
+
 @Entry
 @Component
 struct Index {
@@ -334,6 +338,10 @@ struct Index {
   @StorageLink(HOST_NETWORK_KEY) @Watch('syncHostNetwork') hostNetwork: string = '';
   @StorageLink(PENDING_PAIRING_LINK_KEY) @Watch('consumePairingLink') pendingPairingLink: string = '';
   @StorageLink(PENDING_DEEP_LINK_KEY) @Watch('consumeDeepLink') pendingDeepLink: string = '';
+  /** The request a button of a notification was for, until it is known whether it still waits. */
+  private noticeSessionId: string = '';
+  private noticeRequestId: string = '';
+  private noticeAt: number = 0;
   @StorageLink(PENDING_NOTIFICATION_ACTION_KEY) @Watch('consumeNotificationAction') pendingNotificationAction: string = '';
   @StorageLink(DEMO_LAUNCH_KEY) @Watch('applyDemoLaunch') demoLaunchJson: string = '';
   @StorageLink(SECURITY_LOCK_STATE_KEY) @Watch('onSecurityChange') security: SecurityLockSnapshot = emptySecuritySnapshot();
@@ -1366,7 +1374,9 @@ struct Index {
       activeSessionId: string | null,
     ): void => {
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
-      void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId);
+      void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId,
+        (notice: PublishedNotice): boolean => this.store.waitsKnown(notice, items));
+      this.tellGoneRequest();
       void notificationController.syncPairingRequestNotification(pairingSummary, foreground, lang);
     };
     this.store.onTurnCompleted = (
@@ -1763,6 +1773,7 @@ struct Index {
       return;
     }
     const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
+    if (target === undefined) this.tellIfGone(sessionId, press.requestId);
     const entry = target?.hostOnline === true ? target.request?.entry : undefined;
     if (press.action === 'allow' || press.action === 'deny') {
       const perm = entry?.permission;
@@ -1787,6 +1798,31 @@ struct Index {
       const draft = this.store.draftText(sessionId);
       this.store.setDraft(sessionId, draft.length > 0 ? `${draft}\n${press.replyText}` : press.replyText);
     }
+  }
+
+  /** A button of a notification found its request gone, or the app has only just started and does not know yet. */
+  private tellIfGone(sessionId: string, requestId: string): void {
+    if (requestId.length === 0) return;
+    this.noticeSessionId = sessionId;
+    this.noticeRequestId = requestId;
+    this.noticeAt = Date.now();
+    this.tellGoneRequest();
+  }
+
+  private tellGoneRequest(): void {
+    if (this.noticeRequestId.length === 0) return;
+    const items = this.store.globalNeedItems();
+    const waits = noticedRequest(items, this.noticeSessionId, this.noticeRequestId) !== undefined;
+    if (!waits && Date.now() - this.noticeAt < NOTICE_ANSWER_MS) {
+      const place: WaitingPlace = {
+        hostIds: [this.noticeSessionId.substring(0, this.noticeSessionId.indexOf('/'))],
+        sessionId: this.noticeSessionId,
+      };
+      if (!this.store.waitsKnown(place, items)) return;
+      const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
+      this.store.showToast(systemTabletStrings(lang).notifRequestGone, '', undefined, 'alert');
+    }
+    this.noticeRequestId = '';
   }
 
   private stepAdjacentSession(delta: number): void {
