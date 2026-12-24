@@ -50,6 +50,7 @@ import {
   SurfaceTabPill,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
+import { BackArrow } from '../components/BackStep';
 
 function rawIdFromFullSession(fullSessionId: string): string {
   const idx = fullSessionId.indexOf('/');
@@ -474,7 +475,7 @@ export struct BrowserLivePage {
           Text(this.copy().allTabsHint)
             .fontSize(12).fontColor(this.palette.ink3).width('100%').padding({ top: 4 });
         }.width('100%');
-      }.layoutWeight(1).width('100%');
+      }.align(Alignment.Top).layoutWeight(1).width('100%');
     }
     .padding(18)
     .width('100%')
@@ -488,7 +489,7 @@ export struct BrowserLivePage {
       if (!this.embedded) {
         Row({ space: 10 }) {
           if (this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.onClose?.(); } }); }
               .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
               .justifyContent(FlexAlign.Center)
               .onClick((): void => { this.onClose?.(); });

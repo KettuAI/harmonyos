@@ -428,6 +428,8 @@ export class DemoHostResponder {
         return {
           isRepo: true,
           branch: 'feat/harmony-full-hifi-sync',
+          head: { branch: 'feat/harmony-full-hifi-sync', oid: null, detached: false },
+          changes: { staged: 3, unstaged: 2, untracked: 1, conflicted: 0, changed: 6 },
           ahead: 2,
           behind: 0,
           staged: 3,

@@ -1525,6 +1525,8 @@ export interface HostModelProvider {
   enabled: boolean;
   hasKey: boolean;
   keyHint?: string;
+  /** The addresses changed since the key was saved, so the computer does not use it for now. */
+  keyUnconfirmed?: boolean;
   endpoints: ProviderEndpoints;
   models: ProviderModel[];
   followPresetUpdates?: boolean;

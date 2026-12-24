@@ -287,7 +287,7 @@ export struct ArtifactCommentsSheet {
                 .onClick((): void => { void this.submitComment(); });
             }.width('100%').margin({ top: 6 });
           }.padding(16);
-        }.layoutWeight(1).width('100%');
+        }.align(Alignment.Top).layoutWeight(1).width('100%');
 
         if (this.pendingUnsentThreads().length > 0 && this.sendTargets().length > 0) {
           Divider().color(this.palette.lineSubtle);
@@ -433,7 +433,7 @@ export struct ArtifactVersionsSheet {
               .onClick((): void => this.onSelectVersion(v.version));
             }, (v: ArtifactVersionSummary): string => `ver-${v.version}`);
           }.padding(14);
-        }.layoutWeight(1).width('100%');
+        }.align(Alignment.Top).layoutWeight(1).width('100%');
 
         Divider().color(this.palette.lineSubtle);
         Column({ space: 8 }) {
@@ -639,7 +639,7 @@ export struct ArtifactShareSheet {
               }.width('100%');
             }
           }.padding(16);
-        }.layoutWeight(1).width('100%');
+        }.align(Alignment.Top).layoutWeight(1).width('100%');
       }
     }
     .width('100%').height('100%').backgroundColor(this.palette.card);

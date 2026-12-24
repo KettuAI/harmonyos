@@ -410,7 +410,7 @@ export struct McpAddSheet {
           agents: 'all',
         });
       }
-      await this.store.addMcp(this.hostId, this.inputText.trim(), choices);
+      await this.store.addMcp(this.hostId, choices);
       this.onAdded();
       this.onClose();
     } catch (err) {
@@ -501,6 +501,7 @@ export struct McpAddSheet {
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 16 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
 
@@ -717,6 +718,7 @@ export struct McpKeysSheet {
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 16 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
 

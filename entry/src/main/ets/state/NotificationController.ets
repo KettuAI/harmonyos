@@ -15,8 +15,12 @@ import { notificationManager } from '@kit.NotificationKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import {
   buildNotificationDeepLinkUri,
+  isQuietTurnNotice,
   parseHostSoundScenario,
+  permissionHeadline,
+  permissionNotice,
   permissionRiskOf,
+  repliedText,
   resolveTurnEventSoundScenario,
   resolveWaitingItemSoundScenario,
   unifiedWaitingCount,
@@ -26,6 +30,7 @@ import type {
   NotificationDeepLinkParams,
   NotificationSoundScenario,
   PairingQueueNotificationSummary,
+  TurnNoticeKind,
 } from '@kettu/kit';
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
@@ -81,6 +86,9 @@ export interface TurnEventNoticeInput {
   agentName?: string;
   summaryText: string;
   isError: boolean;
+  notice?: TurnNoticeKind;
+  /** The background tasks left, when they can be counted. */
+  backgroundTasks?: number;
   isRoutine?: boolean;
   isSubtask?: boolean;
   isBot?: boolean;
@@ -316,20 +324,24 @@ class NotificationController {
         if (isForeground && activeSessionId !== null && item.sessionId === activeSessionId) {
           continue;
         }
-        await this.publishWaitingItem(item, copy);
+        await this.publishWaitingItem(item, copy, language === 'zh-CN');
       }
     }
 
     // Live summary notification groups waiting counts in the shade when >= 2 items wait (or liveUpdates enabled).
     if (this.prefs.liveUpdates && totalWaiting > 0 && !isForeground) {
-      await this.publishWaitingSummary(items, totalWaiting, copy);
+      await this.publishWaitingSummary(items, totalWaiting, copy, language === 'zh-CN');
     } else if (this.summaryPublished && (totalWaiting === 0 || isForeground || !this.prefs.liveUpdates)) {
       this.summaryPublished = false;
       await this.cancelById(SUMMARY_NOTIFICATION_ID);
     }
   }
 
-  /** Publishes a local notification when a turn finishes or errors while the user isn't watching. */
+  /**
+   * Publishes a local notification when a turn finishes or errors while the user isn't watching. A
+   * reply that left background tasks says so, and once they end its notification, if it is still
+   * there, says it is finished without alerting again.
+   */
   async publishTurnEvent(input: TurnEventNoticeInput, language: AppLanguage): Promise<void> {
     if (!this.enabled || !canIUse('SystemCapability.Notification.Notification')) {
       return;
@@ -342,18 +354,27 @@ class NotificationController {
     }
     const copy = systemTabletStrings(language);
     const notifId = stableNotificationId(`turn:${input.hostId}:${input.sessionId}:${input.isError ? 'err' : 'done'}`);
+    const quiet = input.notice !== undefined && isQuietTurnNotice(input.notice);
+    if (quiet && !(await this.isShown(notifId))) return;
+    if (input.notice === 'resumed') {
+      await this.cancelById(notifId);
+      return;
+    }
+    const waitsOnTasks = input.notice === 'replied' || input.notice === 'left';
     const title = this.prefs.showDetails
       ? (input.sessionTitle.length > 0 ? input.sessionTitle : input.hostName)
       : input.hostName;
     const prefix = input.isError
       ? copy.notifError
-      : (input.isRoutine === true ? copy.notifRoutineFinished : copy.notifTurnFinished);
+      : waitsOnTasks ? repliedText(input.backgroundTasks, language) : (input.isRoutine === true ? copy.notifRoutineFinished : copy.notifTurnFinished);
     const meta = input.agentName !== undefined && input.agentName.length > 0
       ? `${prefix} · ${input.hostName} · ${input.agentName}`
       : `${prefix} · ${input.hostName}`;
+    const summary = waitsOnTasks && input.summaryText.length > 0
+      ? `${prefix} · ${input.summaryText}` : input.summaryText;
     const body = this.prefs.showDetails
-      ? (input.summaryText.length > 0 ? input.summaryText : meta)
-      : copy.notifHiddenBody;
+      ? (summary.length > 0 ? summary : meta)
+      : (waitsOnTasks ? prefix : copy.notifHiddenBody);
 
     const openLink: NotificationDeepLinkParams = input.isRoutine === true
       ? { kind: 'routine', hostId: input.hostId, routineId: input.routineId, sessionId: input.sessionId, notificationId: notifId }
@@ -379,6 +400,7 @@ class NotificationController {
       notificationSlotType: notificationManager.SlotType.SERVICE_INFORMATION,
       groupName: GROUP_EVENTS,
       tapDismissed: true,
+      isAlertOnce: quiet,
       content: {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_BASIC_TEXT,
         normal: {
@@ -391,7 +413,7 @@ class NotificationController {
       actionButtons: buttons.length > 0 ? buttons : undefined,
     };
     const ok = await this.publishRequest(request);
-    if (ok) {
+    if (ok && !quiet) {
       const scenario = resolveTurnEventSoundScenario({
         isError: input.isError,
         isSubtask: input.isSubtask,
@@ -510,7 +532,7 @@ class NotificationController {
 
   // ---------- Private Helpers ----------
 
-  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings): Promise<void> {
+  private async publishWaitingItem(item: NeedItem, copy: SystemTabletStrings, zh: boolean): Promise<void> {
     const notifId = stableNotificationId(`need:${item.id}`);
     const openReq = item.request;
     const permission = openReq?.entry?.permission;
@@ -528,13 +550,13 @@ class NotificationController {
 
     let bodyText = copy.notifHiddenBody;
     let expandedText = copy.notifHiddenBody;
+    let allowsOnce = true;
     if (showDetails) {
       if (isPermission && permission !== undefined) {
-        const cmd = (permission.command ?? permission.summary ?? permission.title).trim();
-        bodyText = cmd.length > 0 ? copy.notifWantsToRun.replace('{cmd}', cmd) : permission.title;
-        expandedText = permission.description !== undefined && permission.description.length > 0
-          ? `${bodyText}\n${permission.description}`
-          : bodyText;
+        const notice = permissionNotice(permission, item.folder, zh);
+        bodyText = notice.body;
+        expandedText = notice.expanded;
+        allowsOnce = notice.allowOnce;
       } else if (isQuestion && question !== undefined) {
         const prompt = question.prompt.trim();
         bodyText = prompt.length > 0 ? copy.notifAsksPrefix.replace('{q}', prompt) : copy.notifQuestion;
@@ -573,7 +595,8 @@ class NotificationController {
       }
 
       // Destructive commands, redacted notifications, or auth-before-allow omit Allow once.
-      const canAllowFromShade = showDetails && !isDestructive && !this.prefs.requireAuthBeforeAllow;
+      // The app posts this one from the request itself, so its command decides, as it does on the computer.
+      const canAllowFromShade = showDetails && allowsOnce && !isDestructive && !this.prefs.requireAuthBeforeAllow;
       if (canAllowFromShade) {
         const allowAgent = await this.createWantAgent({
           kind: 'notification_action',
@@ -639,7 +662,7 @@ class NotificationController {
       actionButtons.push({ title: copy.notifActionOpen, wantAgent: tapAgent });
     }
 
-    const useLongText = expandedText.length > bodyText.length || bodyText.length > 72;
+    const useLongText = expandedText.includes('\n') || expandedText.length > bodyText.length || bodyText.length > 72;
     const content: notificationManager.NotificationContent = useLongText
       ? {
         notificationContentType: notificationManager.ContentType.NOTIFICATION_CONTENT_LONG_TEXT,
@@ -692,12 +715,16 @@ class NotificationController {
     items: NeedItem[],
     totalWaiting: number,
     copy: SystemTabletStrings,
+    zh: boolean,
   ): Promise<void> {
     const title = copy.notifNeedYouCount.replace('{n}', String(totalWaiting));
     let body = copy.notifHiddenSummary.replace('{n}', String(totalWaiting));
     if (this.prefs.showDetails && items.length > 0) {
       const first = items[0];
-      const permCmd = first.request?.entry?.permission?.command ?? first.request?.entry?.question?.prompt ?? '';
+      const firstPermission = first.request?.kind === 'permission' ? first.request.entry?.permission : undefined;
+      const permCmd = firstPermission !== undefined
+        ? permissionHeadline(firstPermission, first.folder, zh)
+        : first.request?.entry?.question?.prompt ?? '';
       body = permCmd.length > 0 ? `${first.title} · ${permCmd}` : `${first.title} · ${first.hostName}`;
     }
     const overviewAgent = await this.createWantAgent({
@@ -812,6 +839,16 @@ class NotificationController {
       const biz = err as BusinessError;
       hilog.warn(LOG_DOMAIN, LOG_TAG, 'publish notification %{public}d failed code %{public}d',
         request.id ?? 0, biz.code ?? 0);
+      return false;
+    }
+  }
+
+  /** Whether a notification of this app is still in the shade. */
+  private async isShown(id: number): Promise<boolean> {
+    try {
+      const shown = await notificationManager.getActiveNotifications();
+      return shown.some((request: notificationManager.NotificationRequest): boolean => request.id === id);
+    } catch {
       return false;
     }
   }

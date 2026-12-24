@@ -83,11 +83,13 @@ import { TaskStepsCard, WorkflowSheet } from '../components/WorkflowSheet';
 import { resolveNewWorktree } from '../components/WorktreeSheet';
 import type { WorktreeDraftChoice } from '../components/WorktreeSheet';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 type NewSessionModeTab = 'session' | 'workflow';
 
 interface GitStatusWireParams {
-  path: string;
+  projectPath: string;
 }
 
 interface RawGitStatusChanges {
@@ -95,11 +97,16 @@ interface RawGitStatusChanges {
   unstaged?: number;
   untracked?: number;
   conflicted?: number;
+  /** Each changed file once; absent on older computers. */
+  changed?: number;
+}
+
+interface RawGitStatusHead {
+  branch?: string | null;
 }
 
 interface RawGitStatusPayload {
-  branch?: string;
-  changeCount?: number;
+  head?: RawGitStatusHead;
   changes?: RawGitStatusChanges;
 }
 
@@ -604,18 +611,16 @@ export struct NewSessionPage {
     if (this.host() === undefined || proj === undefined || !this.canPickWorktree()) return;
     const currentHost = this.hostId;
     const currentPath = proj.path;
-    const params: GitStatusWireParams = { path: currentPath };
+    const params: GitStatusWireParams = { projectPath: currentPath };
     try {
       const raw = await this.store.requestHost(currentHost, 'git.status', params);
       if (!this.visible || this.hostId !== currentHost || this.project()?.path !== currentPath) return;
       if (raw !== null && typeof raw === 'object') {
         const data = raw as RawGitStatusPayload;
-        this.gitBranch = typeof data.branch === 'string' ? data.branch : '';
-        if (typeof data.changeCount === 'number') {
-          this.gitChangeCount = data.changeCount;
-        } else if (data.changes !== undefined) {
+        this.gitBranch = data.head?.branch ?? '';
+        if (data.changes !== undefined) {
           const c = data.changes;
-          this.gitChangeCount = (c.staged ?? 0) + (c.unstaged ?? 0) + (c.untracked ?? 0) + (c.conflicted ?? 0);
+          this.gitChangeCount = c.changed ?? (c.staged ?? 0) + (c.unstaged ?? 0) + (c.untracked ?? 0) + (c.conflicted ?? 0);
         }
       }
     } catch {
@@ -980,7 +985,7 @@ export struct NewSessionPage {
             colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
             inactiveColor: this.palette.card,
           });
-        KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+        BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
       }
       .width(38)
       .height(38)
@@ -1555,11 +1560,7 @@ export struct NewSessionPage {
       // Inline Artifact preview overlay when parent does not wire onOpenArtifact
       if (this.previewArtifact !== null) {
         Stack({ alignContent: Alignment.Bottom }) {
-          Column()
-            .width('100%')
-            .height('100%')
-            .backgroundColor('#55000000')
-            .onClick((): void => { this.previewArtifact = null; });
+          Scrim({ tint: '#55000000', onBack: (): void => { this.previewArtifact = null; } });
           Column({ space: 10 }) {
             Row() {
               Text(this.previewArtifact.title)

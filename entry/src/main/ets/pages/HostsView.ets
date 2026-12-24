@@ -52,6 +52,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from '../components/Scrim';
 
 interface HostRowStats {
   running: number;
@@ -1355,13 +1356,9 @@ export struct HostsView {
   @Builder
   private RemoveConfirmDialog() {
     Stack() {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick(() => {
+      Scrim({ tint: this.palette.scrim, onBack: () => {
           this.confirmRemoveId = '';
-        });
+        } });
 
       Column({ space: 10 }) {
         Text(this.strings.hostsRemoveConfirmTitle.replace('%s', this.confirmRemoveName))

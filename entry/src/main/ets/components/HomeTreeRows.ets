@@ -10,6 +10,7 @@ import {
   rawSessionIdOf,
   resumeCommandOf,
   startedTaskSteps,
+  waitingOnBackgroundText,
   workflowLocaleName,
   workflowStepName,
 } from '@kettu/kit';
@@ -26,6 +27,7 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { BackgroundWait } from './BackgroundWait';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -37,6 +39,7 @@ import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 // Tree layout metrics (vp) aligned with iOS TreeMetrics and HarmonyOS row padding.
 const PARENT_LEAD_PAD: number = 22;
@@ -142,7 +145,7 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
 }
 
 interface ChildRenderState {
-  kind: 'asks' | 'running' | 'done' | 'failed' | 'waiting' | 'needs_you';
+  kind: 'asks' | 'running' | 'background' | 'done' | 'failed' | 'waiting' | 'needs_you';
   since?: number;
   tookMs?: number;
   needLabel?: string;
@@ -164,6 +167,9 @@ function resolveChildState(
     }
     if (s.phase === 'running') {
       return { kind: 'running', since: s.startedAt ?? (s.origin === 'subagent' ? s.createdAt : undefined) };
+    }
+    if (s.phase === 'background') {
+      return { kind: 'background' };
     }
     const took = s.createdAt !== undefined && s.updatedAt >= s.createdAt ? s.updatedAt - s.createdAt : undefined;
     return { kind: 'done', tookMs: took };
@@ -439,6 +445,13 @@ export struct HomeTreeChildRow {
             .fontColor(this.palette.ink3)
             .maxLines(1);
         }
+      } else if (resolveChildState(this.child, this.node, this.taskView(), this.strings).kind === 'background') {
+        BackgroundWait({
+          palette: this.palette,
+          language: this.strings.language,
+          textSize: scaledFont(13, this.store.textSizeIndex),
+          brief: true,
+        });
       } else if (resolveChildState(this.child, this.node, this.taskView(), this.strings).kind === 'done') {
         if (this.child.startedHere && this.child.session !== undefined) {
           Text(formatClockTime(this.child.session.updatedAt, this.strings))
@@ -689,7 +702,7 @@ export struct HomeTaskNodeCard {
                       iconSize: 13,
                       tint: prColor(this.endedPullRequest()!, this.palette),
                     });
-                    Text(`#${this.endedPullRequest()!.number}`)
+                    Text(`#${this.endedPullRequest()?.number ?? ''}`)
                       .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink)
                       .maxLines(1);
@@ -1005,6 +1018,13 @@ export struct HomeSessionNodeCard {
                       .fontColor(this.palette.ink3)
                       .maxLines(1)
                       .flexShrink(0);
+                  } else if (this.session().phase === 'background') {
+                    BackgroundWait({
+                      palette: this.palette,
+                      language: this.strings.language,
+                      textSize: scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex),
+                    })
+                      .flexShrink(0);
                   } else if (this.session().branch !== undefined && this.session().branch!.length > 0) {
                     Row({ space: 3 }) {
                       KettuIcon({ icon: 'branch', iconSize: 13, tint: this.palette.ink3 });
@@ -1020,10 +1040,10 @@ export struct HomeSessionNodeCard {
 
                   if (this.session().diffStat !== undefined) {
                     Row({ space: 3 }) {
-                      Text(`+${this.session().diffStat!.added}`)
+                      Text(`+${this.session().diffStat?.added ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.added);
-                      Text(`-${this.session().diffStat!.removed}`)
+                      Text(`-${this.session().diffStat?.removed ?? 0}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.removed);
                     }
@@ -1275,13 +1295,9 @@ export struct RenameSessionModal {
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.saving) this.onDismiss();
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang).renameSessionTitle)
@@ -1398,6 +1414,9 @@ export struct ArchiveWithChildrenSheet {
     if (kid.phase === 'running' || (w !== undefined && w.turn)) {
       return hs.runningSimple;
     }
+    if (kid.phase === 'background') {
+      return waitingOnBackgroundText(this.lang());
+    }
     if (Date.now() - kid.updatedAt < 60000) {
       return hs.idleSimple;
     }
@@ -1411,13 +1430,9 @@ export struct ArchiveWithChildrenSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.busy) this.onDismiss();
-        });
+        } });
 
       Column({ space: 0 }) {
         Column()

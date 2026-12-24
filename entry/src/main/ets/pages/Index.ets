@@ -11,6 +11,9 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import {
   AccountViewState,
   initialAccountState,
+  isDestructivePermission,
+  isQuietTurnNotice,
+  permissionNotice,
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
@@ -122,11 +125,15 @@ import { TabTopBar } from '../components/TabTopBar';
 import { ThemeBackgroundLayer } from '../components/ThemeBackgroundLayer';
 import { ToastOverlay } from '../components/ToastOverlay';
 import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
+import { WorktreeRemovalHost } from '../components/WorktreeRemovalSheet';
 import { AppLockOverlay, PrivacyBlurVeil } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { appUpdateStore } from '../state/AppUpdateStore';
+import { SettingsScroll } from '../state/SettingsScroll';
+import { settingsBack } from '../state/SettingsTrail';
+import { backSteps } from '../state/BackSteps';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -186,6 +193,7 @@ import { WelcomeView } from './WelcomeView';
 import { WorkflowDetailPage } from './WorkflowDetailPage';
 import { WorkflowLibraryPage } from './WorkflowLibraryPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { BackArrow } from '../components/BackStep';
 
 type NavRouteKind =
   | 'project'
@@ -350,12 +358,17 @@ struct Index {
   @State overviewDetailHostId: string = '';
   @State showingShortcuts: boolean = false;
   @State sessionActionSignal: string = '';
+  private lastPairingRequest: PendingPairingCard | null = null;
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
+  @State settingsTrail: YouSubPage[] = [];
+  @State settingsNotifHostId: string = '';
+  private readonly settingsScroll: SettingsScroll<YouSubPage> = new SettingsScroll<YouSubPage>();
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
-  private routeSeq: number = 1;
+  // When the workbench opened, in the order of `backSteps`: what opened inside it since closes before it does.
+  private workbenchOpened: number = 0;
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
@@ -451,7 +464,8 @@ struct Index {
       return this.showsDockedSidebarNow() &&
         this.settingsSubPage !== 'themeLibrary' &&
         this.settingsSubPage !== 'report' &&
-        this.settingsSubPage !== 'appIcon';
+        this.settingsSubPage !== 'hostNotifications' &&
+        settingsBack<YouSubPage>(this.settingsTrail, true) === undefined;
     }
     return false;
   }
@@ -550,11 +564,13 @@ struct Index {
       if (target === null && this.workbenchOpen && this.workbenchTarget === null) {
         this.workbenchOpen = false;
       } else {
+        if (!this.workbenchOpen) this.workbenchOpened = backSteps.tick();
         this.workbenchTarget = target;
         this.workbenchOpen = true;
       }
       return;
     }
+    if (!this.phoneWorkbenchOpen) this.workbenchOpened = backSteps.tick();
     this.phoneWorkbenchTarget = target;
     this.phoneWorkbenchOpen = true;
   }
@@ -595,6 +611,7 @@ struct Index {
 
   private switchToTab(index: number): void {
     this.currentTab = index;
+    backSteps.tab = index;
     this.tabScrolled = false;
     if (index === 1) {
       this.store.showArtifactLibrary(true);
@@ -612,7 +629,7 @@ struct Index {
   }
 
   private nextRouteId(): number {
-    return this.routeSeq++;
+    return backSteps.tick();
   }
 
   private pushRoute(route: NavRoute): void {
@@ -629,6 +646,7 @@ struct Index {
     this.activeBotHostId = '';
     this.activeBotId = '';
     this.settingsSubPage = 'none';
+    this.settingsTrail = [];
     this.hostsRemoteAccessHostId = '';
     this.phoneWorkbenchOpen = false;
     this.phoneWorkbenchTarget = null;
@@ -663,6 +681,7 @@ struct Index {
       this.store.closeSession();
     } else if (popped.kind === 'settings') {
       this.settingsSubPage = 'none';
+      this.settingsTrail = [];
     } else if (popped.kind === 'hosts') {
       this.hostsRemoteAccessHostId = '';
     }
@@ -691,7 +710,7 @@ struct Index {
       return true;
     }
     if (this.phoneWorkbenchOpen) {
-      this.phoneWorkbenchOpen = false;
+      if (!backSteps.back(this.workbenchOpened)) this.phoneWorkbenchOpen = false;
       return true;
     }
     if (this.store.requestSheetOpen) {
@@ -710,6 +729,7 @@ struct Index {
       this.store.closePairingSheet();
       return true;
     }
+    if (this.store.showsOnboarding && backSteps.back()) return true;
     if (this.store.showsOnboarding && this.store.onboardingStep === 'pair') {
       this.store.onboardingStep = 'welcome';
       return true;
@@ -719,21 +739,23 @@ struct Index {
       return true;
     }
     if (this.isSplitLayout() && !this.layoutMetrics().canDockSidebar && this.workbenchOpen) {
-      this.workbenchOpen = false;
+      if (!backSteps.back(this.workbenchOpened)) this.workbenchOpen = false;
       return true;
     }
+    // The arrow of the page that shows, or what opened inside that page: back does what a tap on it does.
+    if (backSteps.back(this.topRoute()?.id)) return true;
     const top = this.topRoute();
     if (top?.kind === 'hosts' && this.hostsRemoteAccessHostId.length > 0) {
       this.hostsRemoteAccessHostId = '';
       return true;
     }
-    if (top?.kind === 'settings' && this.settingsSubPage !== 'none') {
-      if (this.settingsSubPage === 'themeLibrary' || this.settingsSubPage === 'appIcon') {
-        this.settingsSubPage = 'appearance';
-      } else {
-        this.settingsSubPage = 'none';
+    if (top?.kind === 'settings') {
+      const place = settingsBack<YouSubPage>(this.settingsTrail, this.showsDockedSidebarNow());
+      if (place !== undefined) {
+        this.settingsTrail = place.trail;
+        this.settingsSubPage = place.page;
+        return true;
       }
-      return true;
     }
     if (this.popRoute()) {
       return true;
@@ -775,6 +797,8 @@ struct Index {
 
   private openSettings(subPage: YouSubPage = 'none'): void {
     this.settingsSubPage = subPage;
+    this.settingsTrail = [];
+    this.settingsScroll.clear();
     this.pushRoute({ id: this.nextRouteId(), kind: 'settings' });
   }
 
@@ -986,6 +1010,7 @@ struct Index {
     if (this.isSplitLayout()) {
       this.navStack = [];
       this.currentTab = 0;
+      backSteps.tab = 0;
     } else {
       this.pushRoute({ id: this.nextRouteId(), kind: 'bot_hub', hostId, botId });
     }
@@ -1103,6 +1128,7 @@ struct Index {
     if (this.isSplitLayout() && this.topRoute()?.kind !== 'subSessions') {
       this.navStack = [];
       this.currentTab = 0;
+      backSteps.tab = 0;
     } else {
       this.pushRoute({ id: this.nextRouteId(), kind: 'session', sessionId: fullSessionId, entryId });
     }
@@ -1333,7 +1359,8 @@ struct Index {
       foreground: boolean,
       activeSessionId: string | null,
     ): void => {
-      if (foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
+      const quiet = ev.notice !== undefined && isQuietTurnNotice(ev.notice);
+      if (!quiet && foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
         return;
       }
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
@@ -1345,6 +1372,8 @@ struct Index {
         agentName: ev.agentName,
         summaryText: ev.summaryText,
         isError: ev.isError,
+        notice: ev.notice,
+        backgroundTasks: ev.backgroundTasks,
         isRoutine: ev.isRoutine,
         isSubtask: ev.isSubtask,
         isBot: ev.isBot,
@@ -1704,7 +1733,11 @@ struct Index {
         it.sessionId === fullSessionId &&
         (link.requestId === undefined || it.request?.id === link.requestId || it.request?.entry?.permission?.requestId === link.requestId));
       const perm = targetItem?.request?.entry?.permission;
-      if (perm !== undefined) {
+      // The request may have changed since the notification was posted, so the same rule decides again.
+      const mayAnswer = perm !== undefined && (action === 'deny' ||
+        (link.requestId !== undefined && !isDestructivePermission(perm) &&
+          permissionNotice(perm, targetItem?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
+      if (perm !== undefined && mayAnswer) {
         const chosen = this.pickNotificationPermissionOption(perm.options, action === 'allow');
         if (chosen !== undefined) {
           await this.store.resolvePermission(fullSessionId, perm.requestId, chosen.optionId);
@@ -2327,7 +2360,7 @@ struct Index {
       Column() {
         Row({ space: 10 }) {
           Stack({ alignContent: Alignment.Center }) {
-            KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette().ink });
+            BackArrow({ iconSize: 18, tint: this.palette().ink, onBack: (): void => { this.popRoute(); } });
           }
           .width(36)
           .height(36)
@@ -2471,6 +2504,9 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
+        notifHostId: $settingsNotifHostId,
+        scroll: this.settingsScroll,
         splitRole: this.showsDockedSidebarNow() ? 'detail' : 'full',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => this.openHosts(),
@@ -2718,7 +2754,10 @@ struct Index {
               }
             },
             onDismissDrawerSidebar: (): void => { this.sidebarOpenCompact = false; },
-            onToggleWorkbench: (): void => { this.workbenchOpen = !this.workbenchOpen; },
+            onToggleWorkbench: (): void => {
+              this.workbenchOpen = !this.workbenchOpen;
+              if (this.workbenchOpen) this.workbenchOpened = backSteps.tick();
+            },
             onSelectTab: (idx: number): void => {
               if (this.navStack.length > 0 && idx !== this.currentTab) {
                 this.navStack = [];
@@ -2878,6 +2917,12 @@ struct Index {
           bottomOffset: this.toastBottomOffset(),
         });
 
+        WorktreeRemovalHost({
+          store: this.store,
+          palette: this.protectedPalette(),
+          lang: this.strings().language,
+        });
+
         LinkConfirmationOverlay({
           palette: this.protectedPalette(),
           language: this.strings().language,
@@ -2904,7 +2949,7 @@ struct Index {
       InlineMathHost();
 
       if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
-        this.PairingRequestOverlay(this.store.frontPairingRequest);
+        this.PairingRequestOverlay();
       }
 
       // Multitasking privacy blur veil while inactive/backgrounded (protected surface)
@@ -2965,6 +3010,9 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         subPage: $settingsSubPage,
+        trail: $settingsTrail,
+        notifHostId: $settingsNotifHostId,
+        scroll: this.settingsScroll,
         splitRole: 'sidebar',
         onBack: (): void => { this.popRoute(); },
         onOpenHosts: (): void => { this.openHosts(); },
@@ -3585,8 +3633,18 @@ struct Index {
     }
   }
 
+  /**
+   * The request the sheet shows, or the last one once none waits: a theme change draws the sheet again
+   * before the `if` around it is checked (#267).
+   */
+  private shownPairingRequest(): PendingPairingCard {
+    if (this.store.frontPairingRequest !== null) this.lastPairingRequest = this.store.frontPairingRequest;
+    return this.lastPairingRequest!;
+  }
+
+  /** Reads the request itself: handed over, it would stay the first one after that was answered. */
   @Builder
-  private PairingRequestOverlay(request: PendingPairingCard) {
+  private PairingRequestOverlay() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
         .width('100%')
@@ -3598,7 +3656,7 @@ struct Index {
 
       PairingRequestSheet({
         store: this.store,
-        request: request,
+        request: this.shownPairingRequest(),
         palette: this.protectedPalette(),
         strings: this.strings(),
         bottomInset: this.bottomInset,
@@ -3730,6 +3788,7 @@ struct Index {
           .animationDuration(0)
           .onChange((index: number) => {
             this.currentTab = index;
+            backSteps.tab = index;
             this.tabScrolled = false;
           })
           .width('100%')

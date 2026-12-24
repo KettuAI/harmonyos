@@ -13,6 +13,7 @@ import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 @Component
 export struct ProjectBotsAtWorkSheet {
@@ -44,11 +45,7 @@ export struct ProjectBotsAtWorkSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -94,7 +91,7 @@ export struct ProjectBotsAtWorkSheet {
                       avatarSize: 34,
                       status: s.phase === 'needs_you' ? 'needs_you' : 'running',
                       fallbackName: this.resolveBot(s)!.name,
-                      customImageUrl: this.store.botAvatars[`${this.resolveHomeHostId(s)}/${this.resolveBot(s)!.id}`] ?? '',
+                      customImageUrl: this.store.botAvatarUrl(this.resolveHomeHostId(s), this.resolveBot(s)!.id),
                       palette: this.palette,
                       isDark: this.isDark,
                       reduceMotion: this.store.reduceMotion,

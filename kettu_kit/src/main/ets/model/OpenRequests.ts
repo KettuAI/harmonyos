@@ -3,6 +3,7 @@
 
 import type { PermissionOption, PermissionRequest, PermissionRisk, ThreadEntry, ToolKind } from './DomainModels';
 import { botDeliveryAwaitsAction, botWorkRequestWaits } from './BotModelsV2';
+import { permissionFitsLine, permissionTarget } from './PermissionTarget';
 import {
   decisionByEntryId,
   isFileAccessWaiting,
@@ -150,6 +151,10 @@ export function permissionRiskOf(permission: PermissionRequest): PermissionRisk 
   if (isRiskyPermission(permission.toolKind, permission.command ?? permission.rawInput)) {
     return 'risky';
   }
+  // Nobody can judge a command that did not arrive.
+  if (permission.toolKind === 'execute' && permissionTarget(permission).missing) {
+    return 'risky';
+  }
   return 'safe';
 }
 
@@ -177,7 +182,8 @@ export function isBatchSafePermission(req: OpenRequest): boolean {
   if (req.kind !== 'permission') return false;
   const perm = req.entry?.permission;
   if (perm === undefined || perm.plan !== undefined || perm.elicitation !== undefined) return false;
-  if (permissionRiskOf(perm) !== 'safe') return false;
+  // A row of the list shows one line, so only a request that fits it whole is answered from there.
+  if (permissionRiskOf(perm) !== 'safe' || !permissionFitsLine(perm)) return false;
   return batchAllowOnceOption(perm) !== undefined && batchDenyOption(perm) !== undefined;
 }
 
@@ -193,25 +199,25 @@ export function relativeDisplayPath(path: string, folder?: string): string {
   return trimmed;
 }
 
-export function permissionSubject(permission: PermissionRequest, folder?: string): string {
-  if (permission.command !== undefined && permission.command.trim().length > 0) {
-    return permission.command.trim();
-  }
-  if (permission.filePath !== undefined && permission.filePath.trim().length > 0) {
-    return relativeDisplayPath(permission.filePath, folder);
-  }
-  if (permission.diff !== undefined && permission.diff.path.trim().length > 0) {
-    return relativeDisplayPath(permission.diff.path, folder);
-  }
-  if (permission.rawInput !== undefined && permission.rawInput.trim().length > 0) {
-    return permission.rawInput.trim();
-  }
-  return permission.title;
-}
-
 export function permissionAllows(kind?: string): boolean {
   if (kind === undefined) return false;
   return kind === 'allow_once' || kind === 'allow_always';
+}
+
+/** How a request ended. An answer of a kind this app does not know is `unknown`, never `allowed`. */
+export type RequestVerdict = 'allowed' | 'denied' | 'cancelled' | 'withdrawn' | 'unknown';
+
+/**
+ * How an answered request ended, by the kind the computer sends with the answer. It sends no options any
+ * more by then; one that is still here is asked only when the answer came without its kind.
+ */
+export function requestVerdict(request: PermissionRequest): RequestVerdict {
+  const kind = request.resultKind ??
+    request.options.find((opt: PermissionOption): boolean => opt.optionId === request.resolvedOptionId)?.kind;
+  if (permissionAllows(kind)) return 'allowed';
+  if (kind === 'reject_once' || kind === 'reject_always') return 'denied';
+  if (kind === 'cancelled' || kind === 'withdrawn') return kind;
+  return 'unknown';
 }
 
 export function isBypassModeOption(option: PermissionOption): boolean {
@@ -681,4 +687,14 @@ export function threadHasGrantedSshLease(entries: ThreadEntry[]): boolean {
     }
   }
   return false;
+}
+
+/** Whether `sentTo`, the id an answer is sent with, belongs to this request. */
+export function requestTakes(request: OpenRequest, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const entry = request.entry;
+  return [
+    request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
+    entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId, entry?.botDelivery?.requestId,
+  ].includes(sentTo);
 }

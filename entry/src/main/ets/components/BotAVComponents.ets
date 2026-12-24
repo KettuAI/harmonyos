@@ -56,6 +56,7 @@ import {
 } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BackgroundDots } from './BackgroundWait';
 import { BotAvatarView } from './BotAvatarView';
 import {
   BotSourceBadge,
@@ -68,6 +69,7 @@ import { MemorySourcePill, memoryStateSuffix } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 const BOT_COLUMN_LAST_SEGMENT_KEY: string = 'botColumnLastSegment';
 
@@ -139,7 +141,7 @@ export struct BotAVProfileHeader {
             status: this.waitingCount() > 0 ? 'needs_you' : this.bot.status,
             fallbackName: this.bot.name,
             ground: this.palette.desk,
-            customImageUrl: this.store.botAvatars[`${this.hostId}/${this.bot.id}`] ?? '',
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.bot.id),
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
@@ -1014,11 +1016,7 @@ export struct BotArchivedChatsView {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1231,6 +1229,8 @@ export struct BotChatSwitcherSheet {
             dotGridSize: 12,
             reduceMotion: this.store.reduceMotion,
           });
+        } else if (this.sessionFor(chat)?.phase === 'background') {
+          BackgroundDots({ palette: this.palette });
         } else if (this.sessionFor(chat)?.phase === 'needs_you' || (this.sessionFor(chat)?.pendingRequestCount ?? 0) > 0) {
           Column().width(8).height(8).borderRadius(4).backgroundColor(this.palette.attDot);
         } else if (chat.kind === 'channel') {
@@ -1301,11 +1301,7 @@ export struct BotChatSwitcherSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1580,11 +1576,7 @@ export struct BotColumnSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
