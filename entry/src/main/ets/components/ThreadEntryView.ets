@@ -907,6 +907,7 @@ export struct StoreThreadEntryView {
           store: this.store,
           hostId: this.hostId,
           entry: this.row.entries[0].botWorkRequest,
+          inThread: true,
           palette: this.palette,
           lang: this.strings.language,
           onOpenSession: (fid: string): void => this.onOpenSession(fid),

@@ -15,23 +15,89 @@ export interface ReviewView<T> {
   gone: boolean;
 }
 
+/**
+ * Which item is drawn. The title of the item says so itself, from the values it draws, so this stays
+ * behind with the title when ArkUI leaves an old one on the page while the buttons are new.
+ */
+export class DrawnItem {
+  /** What `ReviewDesk.idOf` gives for the item; undefined while none is drawn. */
+  id: string | undefined = undefined;
+  private title: number = 0;
+  private titles: number = 0;
+
+  /** A title appeared; the returned number names it in the calls below. */
+  enter(id: string): number {
+    this.titles += 1;
+    this.title = this.titles;
+    this.id = id;
+    return this.title;
+  }
+
+  /** The title draws another item now. */
+  change(title: number, id: string): void {
+    if (title === this.title) this.id = id;
+  }
+
+  /** The title is gone. The next one may have appeared before. */
+  leave(title: number): void {
+    if (title === this.title) this.id = undefined;
+  }
+}
+
+/** Nothing was sent: the item on the screen is not the one the answer goes to. */
+export class AnswerNotShown extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AnswerNotShown';
+  }
+}
+
+/** Throws `AnswerNotShown` unless the item on the screen is the one `sentTo`, a request, belongs to. */
+export type AnswerCheck = (sentTo: string) => void;
+
+/** The last step of an answer: checks it, then sends it at once, with nothing in between. */
+export async function sendAnswer<R>(sentTo: string, check: AnswerCheck | undefined, send: () => Promise<R>): Promise<R> {
+  if (check !== undefined) check(sentTo);
+  return await send();
+}
+
+/**
+ * Where a pager stands once its list changed: still on the item shown, or, when that one is gone, on
+ * the item that took its place.
+ */
+export function pagerIndex(ids: string[], shownId: string, index: number): number {
+  const at = ids.indexOf(shownId);
+  return at >= 0 ? at : Math.max(0, Math.min(index, ids.length - 1));
+}
+
 export class ReviewDesk<T> {
   view: ReviewView<T> = { index: -1, count: 0, gone: false };
   /** The key of the item to show; empty for the first one. */
   key: string = '';
   private readonly keyOf: (item: T) => string;
   private readonly answerIdOf: (item: T) => string;
+  private readonly takes: (item: T, sentTo: string) => boolean;
   /** The queue when it last held the item shown. */
   private order: string[] = [];
   private lastIndex: number = 0;
 
   /**
    * `answerIdOf` names what an answer on the item goes to; it differs once the computer asks
-   * something else under the same key.
+   * something else under the same key. `takes` tells whether a request is the one of the item.
    */
-  constructor(keyOf: (item: T) => string, answerIdOf: (item: T) => string) {
+  constructor(
+    keyOf: (item: T) => string,
+    answerIdOf: (item: T) => string,
+    takes: (item: T, sentTo: string) => boolean,
+  ) {
     this.keyOf = keyOf;
     this.answerIdOf = answerIdOf;
+    this.takes = takes;
+  }
+
+  /** Names the item together with what it asks; the title drawn for it carries this. */
+  idOf(item: T): string {
+    return `${this.keyOf(item)}\u0001${this.answerIdOf(item)}`;
   }
 
   /** Shows the item with this key. */
@@ -110,16 +176,22 @@ export class ReviewDesk<T> {
   }
 
   /**
-   * Whether an answer from the buttons of `tapped` may be sent: the page still shows that item,
-   * and in `live`, the queue read just now, it still asks the same.
+   * Whether the buttons of `tapped` may answer: `drawn`, the item on the screen, is that item, and in
+   * `live`, the queue read just now, it still asks the same.
    */
-  mayAnswer(tapped: T, live: T[]): boolean {
+  mayAnswer(tapped: T, drawn: string | undefined, live: T[]): boolean {
+    const id = this.idOf(tapped);
+    return this.isShown(id, drawn) && live.some((item: T): boolean => this.idOf(item) === id);
+  }
+
+  /** Whether an answer of `tapped` may go to the request `sentTo`; asked in the moment it is sent. */
+  maySend(tapped: T, drawn: string | undefined, sentTo: string): boolean {
+    return this.isShown(this.idOf(tapped), drawn) && this.takes(tapped, sentTo);
+  }
+
+  private isShown(id: string, drawn: string | undefined): boolean {
     const shown = this.view.item;
-    if (shown === undefined) return false;
-    const key = this.keyOf(tapped);
-    const answerId = this.answerIdOf(tapped);
-    if (this.keyOf(shown) !== key || this.answerIdOf(shown) !== answerId) return false;
-    return live.some((item: T): boolean => this.keyOf(item) === key && this.answerIdOf(item) === answerId);
+    return shown !== undefined && this.idOf(shown) === id && drawn === id;
   }
 }
 
