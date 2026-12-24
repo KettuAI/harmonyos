@@ -294,7 +294,7 @@ export struct McpTerminalSheet {
         Text(about)
           .fontSize(scaledFont(12, this.textSizeIndex))
           .fontColor(this.palette.ink3)
-          .wordBreak(WordBreak.BREAK_ALL);
+          .wordBreak(WordBreak.BREAK_WORD);
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1);
