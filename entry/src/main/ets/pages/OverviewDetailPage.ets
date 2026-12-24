@@ -320,11 +320,15 @@ export struct OverviewDetailPage {
     option: PermissionOption,
   ): Promise<void> {
     if (this.submitting || need.sessionId === undefined) return;
-    if (option.optionId !== batchDenyOption(perm)?.optionId && !this.mayAllow(perm)) return;
     this.submitting = true;
     const s = overviewStrings(this.lang);
     const note = this.noteText.trim();
     const isDeny = option.tone === 'danger' || option.kind === 'reject_once' || option.kind === 'reject_always';
+    if (option.optionId !== batchDenyOption(perm)?.optionId && !this.mayAllow(perm)) {
+      this.submitting = false;
+      this.openedKey = permissionOpenKey(perm);
+      return;
+    }
     try {
       const err = await this.store.resolvePermissionWithReason(
         need.sessionId,
