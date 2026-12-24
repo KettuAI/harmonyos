@@ -11,14 +11,16 @@
 import {
   botFaceKey,
   botTotalWaitingCount,
+  buildPinMenuModel,
   homeBotOrderId,
   isBotIdleEligible,
   orderHomeBots,
 } from '@kettu/kit';
-import type { BotChannelView, BotView, HostSummary, Routine } from '@kettu/kit';
+import type { BotChannelView, BotView, HostSummary, PinMenuModel, Routine } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { pinStrings } from '../theme/PinStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -33,6 +35,8 @@ export struct HomeBotsStrip {
   @ObjectLink store: AppStore;
   @Prop collapsed: boolean = false;
   @Prop several: boolean = false;
+  @Prop useFilteredBots: boolean = false;
+  @Prop filteredBots: BotView[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -41,6 +45,7 @@ export struct HomeBotsStrip {
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotAction: (hostId: string, botId: string, action: 'new_chat' | 'tasks' | 'settings') => void = () => {};
   onCreateBot: (hostId: string) => void = () => {};
+  onPinBot: (bot: BotView) => void = () => {};
   onToggleCollapse: () => void = () => {};
 
   private scopedHosts(): HostSummary[] {
@@ -54,11 +59,37 @@ export struct HomeBotsStrip {
   }
 
   private scopedBots(): BotView[] {
+    if (this.useFilteredBots) {
+      return orderHomeBots(this.filteredBots, this.store.homeBotOrder);
+    }
     const scope = this.store.selectedHostId;
     const filtered = scope === null
       ? this.store.bots
       : this.store.bots.filter((b: BotView): boolean => b.hostId === scope);
     return orderHomeBots(filtered, this.store.homeBotOrder);
+  }
+
+  private botPinMenuModel(bot: BotView): PinMenuModel {
+    return buildPinMenuModel({
+      kind: 'bot',
+      currentScope: this.store.effectiveBotPinScope(bot.hostId, bot.id),
+      showComputerPlace: this.store.showsComputerPinPlace(),
+      supportsSidebarPins: this.store.hostSupportsSidebarPins(bot.hostId),
+      hostName: this.store.hostById(bot.hostId)?.name ?? bot.hostId,
+      pinnable: true,
+    });
+  }
+
+  private botPinMenuOpensPlaces(bot: BotView): boolean {
+    const m = this.botPinMenuModel(bot);
+    return !m.singlePlace || (!m.showUnpin && m.options.length === 1 && m.options[0].disabled);
+  }
+
+  private botPinSig(bot: BotView): string {
+    const pin = this.store.botPinOf(bot.hostId, bot.id);
+    const sp = this.store.hostSupportsSidebarPins(bot.hostId) ? 1 : 0;
+    const comp = this.store.showsComputerPinPlace() ? 1 : 0;
+    return `${pin !== null ? `${pin.scope}:${pin.pinnedAt}:${pin.localOnly ? 1 : 0}` : 'none'}:${sp}:${comp}`;
   }
 
   private visibleKeys(): string[] {
@@ -175,6 +206,17 @@ export struct HomeBotsStrip {
           .onClick((): void => this.onOpenBotAction(bot.hostId, bot.id, 'tasks'));
       }
       MenuItemGroup() {
+        if (this.botPinMenuOpensPlaces(bot)) {
+          MenuItem({ content: pinStrings(this.lang).pinAction, labelInfo: '›' })
+            .onClick((): void => this.onPinBot(bot));
+        } else {
+          MenuItem({
+            content: this.botPinMenuModel(bot).showUnpin
+              ? pinStrings(this.lang).unpinAction
+              : pinStrings(this.lang).pinAction,
+          })
+            .onClick((): void => this.onPinBot(bot));
+        }
         MenuItem({ content: bot.paused ? projectStrings(this.lang).resume : projectStrings(this.lang).pause })
           .enabled(this.store.isHostConnected(bot.hostId))
           .onClick((): void => {
@@ -395,7 +437,7 @@ export struct HomeBotsStrip {
                     this.BotTile(bot);
                   }
                 }, (bot: BotView): string =>
-                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${botFaceKey(bot)}`)
+                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${this.botPinSig(bot)}:${botFaceKey(bot)}`)
                   .onMove((from: number, to: number): void => {
                     this.store.moveHomeBotByIndex(from, to, this.visibleKeys());
                   });
@@ -405,7 +447,7 @@ export struct HomeBotsStrip {
                     this.BotTile(bot);
                   }
                 }, (bot: BotView): string =>
-                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${botFaceKey(bot)}`);
+                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${this.botPinSig(bot)}:${botFaceKey(bot)}`);
               }
             }
             .listDirection(Axis.Horizontal)

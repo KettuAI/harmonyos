@@ -4,11 +4,11 @@ import type {
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
-  BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
-  BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
+  BotDraft, BotExportResult, BotGrantLevel, BotGroupsState, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
+  BotNewChatResult, BotPairingCode, BotPinEntry, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
   BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
-  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
+  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice, ContainerPinScope,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
@@ -19,7 +19,7 @@ import type {
   McpToolRef, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
   MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
-  PendingPairingRequest, PendingSessionProvider, PermissionOption,
+  PendingPairingRequest, PendingSessionProvider, PermissionOption, PinScope,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
   QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, RelayRoutingMode, ReportContext,
@@ -41,7 +41,8 @@ import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
-  parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
+  parseAgentInboxItemResult, parseAgentInboxListResult, parseBotGroupsState, parseContainerPinScope,
+  parsePermissionRisk, parseProjectIcon, parseSessionPinScope,
   permissionCommandOf,
   parseQuestionEnd, parseSessionBrowserTabs, parseSessionComputerUseState, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
@@ -537,6 +538,7 @@ export interface LiveSessionUpdate {
   botChannelTest?: BotChannelTestResult;
   botPairingCode?: BotPairingCode;
   botAvatarDataUrl?: string | null;
+  botGroups?: BotGroupsState;
   // A project registered on the host, from projects.list / projects.changed.
   folderListing?: HostFolderListing;
   driveRoots?: string[];
@@ -660,6 +662,7 @@ export interface ProjectUpdatePatch {
 export interface TaskUpdatePatch {
   title?: string;
   pinned?: boolean;
+  pinScope?: PinScope;
   archived?: boolean;
   unread?: boolean;
 }
@@ -2480,6 +2483,7 @@ export class LiveSessions {
     const params: WireObject = { taskId: identifier(taskId) };
     if (patch.title !== undefined) params.title = patch.title;
     if (patch.pinned !== undefined) params.pinned = patch.pinned;
+    if (patch.pinned === true && patch.pinScope !== undefined) params.pinScope = patch.pinScope;
     if (patch.archived !== undefined) params.archived = patch.archived;
     if (patch.unread !== undefined) params.unread = patch.unread;
     return this.request('tasks.update', params);
@@ -2537,6 +2541,12 @@ export class LiveSessions {
     return this.request('workflows.setSettings', params);
   }
   listBots(): LiveSessionRequest { return this.request('bots.list'); }
+  getBotGroups(): LiveSessionRequest { return this.request('bots.groups'); }
+  pinBot(botId: string, pinned: boolean, scope?: ContainerPinScope): LiveSessionRequest {
+    const params: WireObject = { botId: identifier(botId), pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('bots.pin', params);
+  }
   getBot(botId: string): LiveSessionRequest { return this.request('bots.get', { botId: identifier(botId) }); }
   showBot(botId: string | null, chatSessionId?: string): LiveSessionRequest {
     const params: WireObject = { botId };
@@ -3031,8 +3041,10 @@ export class LiveSessions {
     return this.request('sessions.rename', { sessionId: identifier(sessionId), title });
   }
 
-  pinSession(sessionId: string, pinned: boolean): LiveSessionRequest {
-    return this.request('sessions.pin', { sessionId: identifier(sessionId), pinned });
+  pinSession(sessionId: string, pinned: boolean, scope?: PinScope): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('sessions.pin', params);
   }
 
   archiveSession(sessionId: string, subSessions: boolean = true): LiveSessionRequest {
@@ -3285,6 +3297,12 @@ export class LiveSessions {
 
   moveProject(path: string, before: string | null): LiveSessionRequest {
     return this.request('projects.move', { path, before });
+  }
+
+  pinProject(path: string | null, pinned: boolean, scope?: ContainerPinScope): LiveSessionRequest {
+    const params: WireObject = { path, pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('projects.pin', params);
   }
 
   noProject(): LiveSessionRequest {
@@ -4294,6 +4312,9 @@ export class LiveSessions {
       if (event.type === 'bot.targetsChanged') {
         return { botTargetsChanged: true };
       }
+      if (event.type === 'bot.groupsChanged') {
+        return { botGroups: parseBotGroupsState(event) };
+      }
       if (event.type === 'bot.hostOnline') return {};
       if (event.type === 'sshVault.changed') {
         return { sshVaultSnapshot: parseSshVaultSnapshot(event.snapshot ?? event.vault ?? event) };
@@ -4845,6 +4866,16 @@ export class LiveSessions {
     }
     if (request.method === 'bots.list') {
       return { botList: parseBotList(result, this.hostId) };
+    }
+    if (request.method === 'bots.groups') {
+      return { botGroups: parseBotGroupsState(result) };
+    }
+    if (request.method === 'bots.pin') {
+      const raw = optionalObject(result);
+      if (raw !== undefined && (raw.pins !== undefined || raw.state !== undefined || raw.botGroups !== undefined)) {
+        return { botGroups: parseBotGroupsState(raw) };
+      }
+      return {};
     }
     if (request.method === 'bots.get' || request.method === 'bots.create' || request.method === 'bots.update' ||
         request.method === 'bots.resetMain' || request.method === 'bots.setPaused' ||
@@ -5414,6 +5445,38 @@ export class LiveSessions {
       const parsed = mapProject(result);
       return parsed !== undefined ? { updatedProject: parsed } : {};
     }
+    if (request.method === 'projects.pin') {
+      if (Array.isArray(result)) {
+        const projects: LiveProject[] = [];
+        for (const value of result) {
+          const parsed = mapProject(value);
+          if (parsed !== undefined) projects.push(parsed);
+        }
+        return { projects };
+      }
+      const raw = optionalObject(result);
+      if (raw !== undefined) {
+        const out: LiveSessionUpdate = {};
+        if (Array.isArray(raw.projects)) {
+          const projects: LiveProject[] = [];
+          for (const value of raw.projects) {
+            const parsed = mapProject(value);
+            if (parsed !== undefined) projects.push(parsed);
+          }
+          out.projects = projects;
+        }
+        if (raw.noProject !== undefined && raw.noProject !== null) {
+          const np = mapNoProject(raw.noProject);
+          if (np !== undefined) out.noProject = np;
+        }
+        if (out.projects === undefined && out.noProject === undefined) {
+          const single = mapProject(raw);
+          if (single !== undefined) out.updatedProject = single;
+        }
+        return out;
+      }
+      return {};
+    }
     if (request.method === 'projects.noProject') {
       const noProject = mapNoProject(result);
       return noProject !== undefined ? { noProject } : {};
@@ -5758,6 +5821,7 @@ export class LiveSessions {
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
     const pinnedAt = optionalNumber(raw.pinnedAt);
+    const pinScope = pinnedAt !== undefined ? parseSessionPinScope(raw.pinScope) : undefined;
     const rawAttention = text(raw.attention);
     const attention = rawAttention === 'none' || rawAttention === 'permission' || rawAttention === 'unread' || rawAttention === 'error'
       ? rawAttention : undefined;
@@ -5842,7 +5906,7 @@ export class LiveSessions {
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
-      unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
+      unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt, pinScope,
       parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
       waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
       backgroundWork: still === undefined ? undefined : work.kind === 'background',
@@ -5890,6 +5954,7 @@ function mapProject(value: unknown): Project | undefined {
   const missing = project.missing === true;
   const lastOpenedAt = optionalNumber(project.lastOpenedAt) ?? 0;
   const pinnedAt = optionalNumber(project.pinnedAt);
+  const pinScope = pinnedAt !== undefined ? parseContainerPinScope(project.pinScope) : undefined;
   const archivedAt = optionalNumber(project.archivedAt);
   const order = optionalNumber(project.order);
   const movable = project.movable === true || Object.prototype.hasOwnProperty.call(project, 'order') || order !== undefined;
@@ -5929,6 +5994,7 @@ function mapProject(value: unknown): Project | undefined {
   if (icon !== undefined) out.icon = icon;
   if (folders !== undefined) out.folders = folders;
   if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  if (pinScope !== undefined) out.pinScope = pinScope;
   if (archivedAt !== undefined) out.archivedAt = archivedAt;
   if (order !== undefined) out.order = order;
   if (sessionSort !== undefined) out.sessionSort = sessionSort;
@@ -5943,6 +6009,9 @@ function mapNoProject(value: unknown): NoProject | undefined {
   const out: NoProject = {};
   const pinnedAt = optionalNumber(obj.pinnedAt);
   if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  const pinScope = pinnedAt !== undefined ? parseContainerPinScope(obj.pinScope) : undefined;
+  if (pinScope !== undefined) out.pinScope = pinScope;
+  if (obj.sidebarPins === true) out.sidebarPins = true;
   const sessionSort = parseSessionSort(obj.sessionSort);
   if (sessionSort !== undefined) out.sessionSort = sessionSort;
   if (Array.isArray(obj.sessionOrder)) {
@@ -5955,6 +6024,12 @@ function mapNoProject(value: unknown): NoProject | undefined {
   }
   if (Array.isArray(obj.pinnedProjectOrder)) {
     out.pinnedProjectOrder = obj.pinnedProjectOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (Array.isArray(obj.pinnedBotOrder)) {
+    out.pinnedBotOrder = obj.pinnedBotOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (obj.pinnedProjectSort === 'custom' || obj.pinnedProjectSort === 'activity' || obj.pinnedProjectSort === 'name') {
+    out.pinnedProjectSort = obj.pinnedProjectSort;
   }
   return out;
 }

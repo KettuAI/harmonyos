@@ -76,6 +76,7 @@ export * from './model/SessionMenuModel';
 export * from './model/PairingRequestQueue';
 export * from './model/ConnectionUiModel';
 export * from './model/ProjectIcon';
+export * from './model/PinModels';
 export * from './model/ProjectSessionOrder';
 export * from './model/HomeDisplay';
 export * from './model/ArchivedSessionsModel';
