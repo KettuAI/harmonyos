@@ -5,6 +5,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import {
   computeStepDurationMs,
+  effectiveSessionPinScope,
   latestStepNeed,
   latestStepRound,
   rawSessionIdOf,
@@ -35,6 +36,7 @@ import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { archiveSessionWithPinUndo } from './PinPlaceSheet';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
@@ -138,10 +140,10 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
   if (node.kind === 'task' && node.task !== undefined) {
     const t = node.task;
     const viewSig = view !== undefined ? `${view.rounds.length}:${view.needs.length}:${view.workflow !== undefined ? 1 : 0}` : '';
-    return `${node.id}|${t.updatedAt}|${t.status}|${t.unread ? 1 : 0}|${t.pinnedAt ?? 0}|${stepStatesKey(t.steps)}|${viewSig}|${childParts.join(',')}`;
+    return `${node.id}|${t.updatedAt}|${t.status}|${t.unread ? 1 : 0}|${t.pinnedAt ?? 0}|${t.pinScope ?? ''}|${stepStatesKey(t.steps)}|${viewSig}|${childParts.join(',')}`;
   }
   const s = node.session;
-  return `${node.id}|${s?.updatedAt ?? 0}|${s?.phase ?? ''}|${s?.unread ? 1 : 0}|${s?.pinnedAt ?? 0}|${s?.lastTurnReason ?? ''}|${node.subagents.length}|${childParts.join(',')}`;
+  return `${node.id}|${s?.updatedAt ?? 0}|${s?.phase ?? ''}|${s?.unread ? 1 : 0}|${s?.pinnedAt ?? 0}|${s?.pinScope ?? ''}|${s?.lastTurnReason ?? ''}|${node.subagents.length}|${childParts.join(',')}`;
 }
 
 interface ChildRenderState {
@@ -645,7 +647,7 @@ export struct HomeTaskNodeCard {
                 .wordBreak(WordBreak.BREAK_ALL)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1);
-              if (this.task().pinnedAt !== undefined) {
+              if (effectiveSessionPinScope(this.task().pinnedAt, this.task().pinScope) === 'project') {
                 KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
               }
               if (this.task().unread) {
@@ -959,7 +961,7 @@ export struct HomeSessionNodeCard {
               if (this.store.isSessionMuted(this.session().id)) {
                 KettuIcon({ icon: 'bell-off', iconSize: 12.5, tint: this.palette.faint });
               }
-              if (this.session().pinned === true) {
+              if (effectiveSessionPinScope(this.session().pinnedAt, this.session().pinScope) === 'project') {
                 KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
               }
               if (this.session().unread) {
@@ -1244,18 +1246,7 @@ export function userSubSessionsOf(store: AppStore, parentFullId: string): Sessio
 
 /** Archives only this session while leaving sub-sessions in the list (`sessions.archive` with `subSessions: false`). */
 export async function archiveSessionOnly(store: AppStore, fullSessionId: string): Promise<boolean> {
-  const slash = fullSessionId.indexOf('/');
-  if (slash <= 0) return store.archiveSession(fullSessionId);
-  const hostId = fullSessionId.slice(0, slash);
-  const rawId = fullSessionId.slice(slash + 1);
-  if (!store.isHostConnected(hostId)) return false;
-  const params: ArchiveOnlyWireParams = { sessionId: rawId, subSessions: false };
-  try {
-    await store.requestHost(hostId, 'sessions.archive', params);
-    return true;
-  } catch {
-    return store.archiveSession(fullSessionId);
-  }
+  return store.archiveSession(fullSessionId, false);
 }
 
 export interface ArchiveChildrenAsk {
@@ -1553,7 +1544,7 @@ export struct ArchiveWithChildrenSheet {
             .enabled(!this.busy)
             .onClick((): void => {
               this.busy = true;
-              void archiveSessionOnly(this.store, this.ask.summary.id).finally((): void => {
+              void archiveSessionWithPinUndo(this.store, this.ask.summary.id, this.lang(), false).finally((): void => {
                 this.busy = false;
                 this.onDismiss();
               });
@@ -1570,7 +1561,7 @@ export struct ArchiveWithChildrenSheet {
             .enabled(!this.busy)
             .onClick((): void => {
               this.busy = true;
-              void this.store.archiveSession(this.ask.summary.id).finally((): void => {
+              void archiveSessionWithPinUndo(this.store, this.ask.summary.id, this.lang(), true).finally((): void => {
                 this.busy = false;
                 this.onDismiss();
               });
