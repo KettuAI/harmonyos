@@ -151,3 +151,17 @@ test('the Overview pages draw from their state, not from values handed to the ro
     assert.doesNotMatch(root, /buildUnifiedReviewItems|queueItems/);
   }
 });
+
+// A Flex that may wrap leaves a gap after its last button, so the row ends short of the dock's
+// edge. Only the line that needs a second row may wrap.
+test('the dock buttons reach both edges unless they need a second row', () => {
+  const row = readFileSync(
+    new URL('../../../entry/src/main/ets/components/DockActionRow.ets', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(row, /Flex\(\{\s*wrap: FlexWrap\.Wrap/);
+  assert.match(
+    row,
+    /line === 'other' && !this\.fitsOneRow\(this\.otherActions\(\)\) \? FlexWrap\.Wrap : FlexWrap\.NoWrap/,
+  );
+});

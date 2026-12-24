@@ -38,11 +38,12 @@ export struct DockActionRow {
   @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   onAction: (id: string) => void = () => {};
 
-  private fitsOneRow(): boolean {
+  /** Whether every label of these buttons can be read in full with all of them in one row. */
+  private fitsOneRow(actions: DockAction[]): boolean {
     if (this.rowWidth <= 0 || this.systemFontScale <= 0) return false;
     const ui = this.getUIContext();
-    let needed = BUTTON_GAP * (this.actions.length - 1);
-    for (const action of this.actions) {
+    let needed = BUTTON_GAP * (actions.length - 1);
+    for (const action of actions) {
       const size = ui.getMeasureUtils().measureTextSize({
         textContent: action.label,
         fontSize: scaledFont(BUTTON_FONT, this.textSizeIndex),
@@ -102,9 +103,17 @@ export struct DockActionRow {
     return line !== 'all' || isMain(action) || this.mainActions().length === 0 ? 1 : 0;
   }
 
+  /**
+   * A Flex that may wrap keeps a gap after its last button too, which leaves the row short of the
+   * dock's edge. So only buttons that need a second row may wrap.
+   */
+  private wrapOf(line: DockLine): FlexWrap {
+    return line === 'other' && !this.fitsOneRow(this.otherActions()) ? FlexWrap.Wrap : FlexWrap.NoWrap;
+  }
+
   @Builder
   private ButtonLine(line: DockLine) {
-    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(BUTTON_GAP), cross: LengthMetrics.vp(BUTTON_GAP) } }) {
+    Flex({ wrap: this.wrapOf(line), space: { main: LengthMetrics.vp(BUTTON_GAP), cross: LengthMetrics.vp(BUTTON_GAP) } }) {
       ForEach(
         this.lineActions(line),
         (action: DockAction) => { this.ActionButton(action, this.growOf(line, action)); },
@@ -117,7 +126,7 @@ export struct DockActionRow {
 
   build() {
     Column({ space: BUTTON_GAP }) {
-      if (this.fitsOneRow()) {
+      if (this.fitsOneRow(this.actions)) {
         this.ButtonLine('all');
       } else {
         if (this.mainActions().length > 0) {
