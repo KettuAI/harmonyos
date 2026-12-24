@@ -43,7 +43,7 @@ import {
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
   permissionCommandOf,
-  parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseQuestionEnd, parseSessionBrowserTabs, parseSessionComputerUseState, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
   registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
@@ -3704,16 +3704,12 @@ export class LiveSessions {
     return this.request('computer.status', null);
   }
 
-  computerHandBack(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.handBack', params);
+  computerHandBack(sessionId: string): LiveSessionRequest {
+    return this.request('computer.handBack', { sessionId: identifier(sessionId) });
   }
 
-  computerStop(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.stop', params);
+  computerStop(sessionId: string): LiveSessionRequest {
+    return this.request('computer.stop', { sessionId: identifier(sessionId) });
   }
 
   // Host Updates / Fleet Update (iOS PR #46)
@@ -4738,7 +4734,7 @@ export class LiveSessions {
       return { pluginMentions: parsePluginMentionSearch(result) };
     }
     if (request.method === 'browser.tabs') {
-      return { browserTabs: parseSessionBrowserTabs(result) };
+      return { browserTabs: parseSessionBrowserTabs(optionalObject(result)?.tabs) };
     }
     if (request.method === 'host.report') {
       const raw = optionalObject(result);
@@ -5587,6 +5583,7 @@ export class LiveSessions {
       title: threadTitle, agentId: threadAgentId, projectPath: threadProjectPath,
       sideChat: mapSideChatView(raw.session.sideChat),
       background: mapBackgroundTasks(raw.session.background),
+      computer: parseSessionComputerUseState(raw.session.computer) ?? undefined,
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       waitingBackground: raw.session.waitingBackground === true ? true : undefined,

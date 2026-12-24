@@ -641,7 +641,7 @@ const EN: HostAdminStrings = {
   reportOpenForm: 'Report a problem',
 
   computerUseTitle: 'Computer Use',
-  computerUseReadOnlyFootnote: 'Computer Use settings and OS permissions are managed directly on this computer for security.',
+  computerUseReadOnlyFootnote: 'Computer Use can be turned on or off here. The rest, and the system permissions, are changed on the computer.',
   computerUseEnabledRow: 'Computer Use',
   computerUsePauseOnUseRow: 'Pause when you move mouse or type',
   computerUseStopShortcutRow: 'Emergency stop shortcut',
@@ -1113,7 +1113,7 @@ const ZH: HostAdminStrings = {
   reportOpenForm: '反馈问题',
 
   computerUseTitle: '控制电脑',
-  computerUseReadOnlyFootnote: '出于安全考虑，控制电脑的开关与系统权限只能在电脑本机直接修改。',
+  computerUseReadOnlyFootnote: '可以在这里打开或关闭控制电脑；其余设置和系统权限只能在电脑上修改。',
   computerUseEnabledRow: '控制电脑',
   computerUsePauseOnUseRow: '键鼠操作时自动暂停',
   computerUseStopShortcutRow: '紧急停止快捷键',
