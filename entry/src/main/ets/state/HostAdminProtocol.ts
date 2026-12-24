@@ -248,6 +248,8 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       effort: strMap(har.effort),
     },
     addedAgents,
+    disabledAgents: strArray(o.disabledAgents),
+    startModes: strMap(o.startModes),
     proxy: {
       mode: str(proxy.mode) || 'system',
       url: str(proxy.url),
@@ -393,6 +395,8 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.remote.inboxRequireConfirm !== undefined) r.inbox = { requireConfirm: patch.remote.inboxRequireConfirm };
     out.remote = r;
   }
+  if (patch.disabledAgents !== undefined) out.disabledAgents = patch.disabledAgents;
+  if (patch.startModes !== undefined) out.startModes = patch.startModes;
   if (patch.idleSessions !== undefined) {
     const idle: WireObject = {};
     if (patch.idleSessions.enabled !== undefined) idle.enabled = patch.idleSessions.enabled;

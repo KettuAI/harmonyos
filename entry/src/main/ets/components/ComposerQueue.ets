@@ -122,12 +122,20 @@ export struct ComposerQueue {
   private HeldRow(item: HeldMessage) {
     Row({ space: 8 }) {
       KettuIcon({ icon: 'clock', iconSize: 14, tint: this.palette.attDot });
-      Text(this.heldText(item))
-        .fontColor(this.palette.ink2)
-        .fontSize(scaledFont(13, this.textSizeIndex))
-        .maxLines(2)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
+      Column({ space: 2 }) {
+        Text(this.heldText(item))
+          .fontColor(this.palette.ink2)
+          .fontSize(scaledFont(13, this.textSizeIndex))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (item.send?.unsure === true) {
+          Text(sessionStrings(this.language).notSureArrived)
+            .fontColor(this.palette.warning)
+            .fontSize(scaledFont(12, this.textSizeIndex));
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
       Button() {
         KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink3 });
       }
@@ -285,7 +293,7 @@ export struct ComposerQueue {
 
               ForEach(this.heldMessages, (item: HeldMessage) => {
                 this.HeldRow(item);
-              }, (item: HeldMessage): string => item.id);
+              }, (item: HeldMessage): string => `${item.id}:${item.send?.unsure === true}`);
             }
             .width('100%');
           }
