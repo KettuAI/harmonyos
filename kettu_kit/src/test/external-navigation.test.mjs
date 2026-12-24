@@ -1,5 +1,5 @@
 // Core state-machine unit tests for ExternalNavigationPlan:
-// contextual back-stack synthesis (g13-system backstack), deep-link & notification-action
+// contextual back-stack synthesis (g13-system backstack), deep-link
 // URI parsing/round-tripping (harmonyos#64), unified waiting counts, and fold/tablet tier planning.
 
 import test from 'node:test';
@@ -148,41 +148,7 @@ test('backfillExternalSession and planExternalTask preserve context cleanly', ()
   assert.equal(unifiedWaitingCount(-2, -1), 0);
 });
 
-test('buildNotificationDeepLinkUri and parseExternalDeepLink round-trip notification actions, inline replies, and deep links', () => {
-  const allowUri = buildNotificationDeepLinkUri({
-    kind: 'notification_action',
-    action: 'allow',
-    hostId: 'mac-pro',
-    sessionId: 'mac-pro/sess-9',
-    requestId: 'req-42',
-    notificationId: 1007,
-  });
-  const parsedAllow = parseExternalDeepLink(allowUri);
-  assert.deepEqual(parsedAllow, {
-    kind: 'notification_action',
-    action: 'allow',
-    rawUri: allowUri,
-    hostId: 'mac-pro',
-    sessionId: 'mac-pro/sess-9',
-    requestId: 'req-42',
-    notificationId: 1007,
-  });
-
-  // Inline reply text delivered via Want parameters merges with URI metadata.
-  const replyUri = buildNotificationDeepLinkUri({
-    kind: 'notification_action',
-    action: 'reply',
-    hostId: 'mac-pro',
-    sessionId: 'mac-pro/sess-9',
-    requestId: 'req-99',
-    notificationId: 1009,
-  });
-  const parsedReply = parseExternalDeepLink(replyUri, { kettuReplyText: 'Use Monday morning' });
-  assert.equal(parsedReply?.kind, 'notification_action');
-  assert.equal(parsedReply?.action, 'reply');
-  assert.equal(parsedReply?.replyText, 'Use Monday morning');
-  assert.equal(parsedReply?.requestId, 'req-99');
-
+test('buildNotificationDeepLinkUri and parseExternalDeepLink round-trip the page to open', () => {
   // Session, routine, usage, overview, and pairing links parse deterministically.
   const sessUri = buildNotificationDeepLinkUri({
     kind: 'session',
@@ -205,6 +171,13 @@ test('buildNotificationDeepLinkUri and parseExternalDeepLink round-trip notifica
   assert.equal(parseExternalDeepLink('sh.kettu.harmonyos://usage?hostId=h1')?.hostId, 'h1');
   assert.equal(parseExternalDeepLink('sh.kettu.harmonyos://pairing-requests')?.kind, 'pairing_requests');
   assert.equal(parseExternalDeepLink('https://example.com/unrelated'), null);
+
+  // A button opens its page too, also one an earlier version of the app posted.
+  const page = { kind: 'session', rawUri: sessUri, hostId: 'h1', sessionId: 'h1/s1', entryId: 'e-3' };
+  assert.deepEqual(parseExternalDeepLink(sessUri, { kettuNotifAction: 'mute', kettuReplyText: 'yes' }), page);
+  const earlier = sessUri.replace('://session', '://notification-action');
+  assert.deepEqual(parseExternalDeepLink(earlier), { ...page, rawUri: earlier });
+  assert.equal(parseExternalDeepLink(earlier.split('?')[0])?.kind, 'overview');
 });
 
 test('resolveAdaptiveLayout and planTierNavigationTransition cover phone, foldable Mate X8, and MatePad Pro 13 tiers', () => {
