@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
+import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 import { HostCallError, HostSessions } from '../main/ets/state/HostSessions.ts';
 import { AttachmentDraft, restoredTile } from '../main/ets/state/AttachmentDraft.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
@@ -19,7 +20,7 @@ function createAppStoreClass() {
     'HostCallError', 'HostSessions', 'AttachmentDraft', 'restoredTile', 'withSessionChanges', 'withThread',
     'buildGlobalNeedItems', 'isSessionPending', 'pendingAskReadKey', 'showAppToast', 'askLinkConfirmation',
     'writeAppearancePref', 'APPEARANCE_KEY_HOST_FILTER', 'APPEARANCE_KEY_HOME_BOT_ORDER',
-    'util', 'readDraft', 'writeDraft',
+    'util', ...Object.keys(drafts), 'PreferencesDraftStorage',
     'accountSession', 'relayRegions',
     source + '\nreturn AppStore;',
   );
@@ -28,7 +29,7 @@ function createAppStoreClass() {
     HostCallError, HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, () => {}, () => true,
     () => {}, 'hostFilter', 'homeBotOrder',
-    { generateRandomUUID: randomUUID }, () => ({ text: '', held: [] }), async () => {},
+    { generateRandomUUID: randomUUID }, ...Object.values(drafts), class { read() { return ''; } async write() {} },
     { state: { status: 'signedOut' } }, { officialPinOf: () => null },
   );
 }

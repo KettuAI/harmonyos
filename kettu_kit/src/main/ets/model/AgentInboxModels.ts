@@ -1438,7 +1438,8 @@ export function selectPendingBotWorktreeDeliveries(
   for (let i = 0; i < requests.length; i++) {
     const req = requests[i];
     if (!isPendingBotWorktreeDelivery(req)) continue;
-    const reqHost = req.targetHostId !== undefined && req.targetHostId.length > 0 ? req.targetHostId : req.hostId;
+    const target = req.targetHostId ?? '';
+    const reqHost = target.length > 0 ? target : req.hostId;
     if (hostId !== undefined && hostId !== null && reqHost !== hostId) continue;
     out.push(req);
   }

@@ -1,7 +1,7 @@
 // The sessions and Bot requests the replies of one thread can name: what the app already lists of
 // every paired computer. It never asks a computer about an id.
 
-import { threadRefMark, ThreadRefIndex } from '@kettu/kit';
+import { ownHostIdOf, threadRefMark, ThreadRefIndex } from '@kettu/kit';
 import type {
   BotRequest,
   HostSummary,
@@ -31,6 +31,7 @@ export class ThreadRefDirectory implements ThreadRefLookup {
   private sessionLists: SessionSummary[][] = [];
   private requests: BotRequest[] = [];
   private hosts: HostSummary[] = [];
+  private hostKeys: string = '';
   private threadHostId: string = '';
   private language: AppLanguage = 'en';
   private sessionsStale: boolean = true;
@@ -38,6 +39,7 @@ export class ThreadRefDirectory implements ThreadRefLookup {
   private views: Map<string, ThreadRefView | null> = new Map();
   private listeners: Set<() => void> = new Set();
   private timer: number = -1;
+  private disposed: boolean = false;
 
   /** Takes the store's lists. Called on every change of the store, so it only compares them. */
   sync(store: AppStore, threadHostId: string, language: AppLanguage): void {
@@ -62,6 +64,27 @@ export class ThreadRefDirectory implements ThreadRefLookup {
     this.hosts = store.hosts;
     this.threadHostId = threadHostId;
     this.language = language;
+    void this.nameHosts();
+    this.changed();
+  }
+
+  /** Learns what each paired computer calls itself, once for each list of computers. */
+  private async nameHosts(): Promise<void> {
+    const ids = this.hosts.map((h: HostSummary): string => h.id);
+    const keys = ids.join(' ');
+    if (keys === this.hostKeys) return;
+    this.hostKeys = keys;
+    const byOwnId: Map<string, string> = new Map();
+    for (const id of ids) {
+      const own = await ownHostIdOf(id);
+      if (own !== null) byOwnId.set(own, id);
+    }
+    if (keys !== this.hostKeys || this.disposed) return;
+    this.index.setHostIds(byOwnId);
+    this.changed();
+  }
+
+  private changed(): void {
     this.views.clear();
     if (this.listeners.size === 0 || this.timer !== -1) return;
     this.timer = setTimeout((): void => {
@@ -71,6 +94,7 @@ export class ThreadRefDirectory implements ThreadRefLookup {
   }
 
   dispose(): void {
+    this.disposed = true;
     clearTimeout(this.timer);
     this.timer = -1;
   }
