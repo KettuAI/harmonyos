@@ -11,6 +11,7 @@ import {
   botFaceKey,
   buildHomeGroups,
   groupProjectSessions,
+  hasOpenTurn,
   homeNodeMatchesQuery,
   homeNodeTitle,
   resumeCommandOf,
@@ -453,7 +454,8 @@ export struct ProjectPage {
       await this.store.updateTask(node.hostId, node.task.id, { archived: true });
     } else if (node.session !== undefined) {
       const kids = userSubSessionsOf(this.store, node.session.id);
-      const hasRunningKid = kids.some((k: SessionSummary): boolean => k.phase === 'running' || k.phase === 'needs_you');
+      const hasRunningKid = kids.some((k: SessionSummary): boolean => 
+      k.phase === 'running' || k.phase === 'background' || k.phase === 'needs_you');
       if (kids.length > 0 && hasRunningKid) {
         this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
         return;
@@ -586,7 +588,7 @@ export struct ProjectPage {
   @Builder
   private NodeContextMenu(node: HomeNode) {
     Menu() {
-      if (node.session !== undefined && node.session.phase === 'running') {
+      if (node.session !== undefined && hasOpenTurn(node.session)) {
         MenuItemGroup() {
           MenuItem({ content: homeNewSessionStrings(this.lang()).stopAction })
             .onClick((): void => {

@@ -18,6 +18,7 @@ import {
   composerControls,
   extractComposerLinkChips,
   filterSlashCommands,
+  hasOpenTurn,
   isBooleanOption,
   mentionQueryAt,
   previewSuggestionText,
@@ -206,7 +207,7 @@ export struct ComposerBar {
   }
 
   private status(): SessionStatus {
-    return this.thread.status ?? (this.session.phase === 'running' ? 'running' :
+    return this.thread.status ?? (hasOpenTurn(this.session) ? 'running' :
       this.session.phase === 'needs_you' ? 'awaiting_permission' : 'ready');
   }
 

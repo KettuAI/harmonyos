@@ -17,6 +17,7 @@ import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
+import { BackgroundWait } from './BackgroundWait';
 import { TaskRing } from './TaskRing';
 import { TurnDots } from './TurnDots';
 
@@ -686,6 +687,20 @@ export struct HomeTreeSessionRow {
               .maxLines(1);
           }
           .alignItems(VerticalAlign.Center);
+        } else if (this.node.session?.phase === 'background') {
+          BackgroundWait({
+            palette: this.palette,
+            language: this.lang(),
+            textSize: scaledFont(12.5, this.store.textSizeIndex),
+            brief: true,
+          });
+          if (this.isUnread()) {
+            Column()
+              .width(6.5)
+              .height(6.5)
+              .borderRadius(3.25)
+              .backgroundColor(this.palette.control);
+          }
         } else if (this.isUnread()) {
           Row({ space: 5 }) {
             Column()
