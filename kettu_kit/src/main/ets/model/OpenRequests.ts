@@ -204,6 +204,22 @@ export function permissionAllows(kind?: string): boolean {
   return kind === 'allow_once' || kind === 'allow_always';
 }
 
+/** How a request ended. An answer of a kind this app does not know is `unknown`, never `allowed`. */
+export type RequestVerdict = 'allowed' | 'denied' | 'cancelled' | 'withdrawn' | 'unknown';
+
+/**
+ * How an answered request ended, by the kind the computer sends with the answer. It sends no options any
+ * more by then; one that is still here is asked only when the answer came without its kind.
+ */
+export function requestVerdict(request: PermissionRequest): RequestVerdict {
+  const kind = request.resultKind ??
+    request.options.find((opt: PermissionOption): boolean => opt.optionId === request.resolvedOptionId)?.kind;
+  if (permissionAllows(kind)) return 'allowed';
+  if (kind === 'reject_once' || kind === 'reject_always') return 'denied';
+  if (kind === 'cancelled' || kind === 'withdrawn') return kind;
+  return 'unknown';
+}
+
 export function isBypassModeOption(option: PermissionOption): boolean {
   const idLower = option.optionId.toLowerCase();
   const labelLower = option.label.toLowerCase();
