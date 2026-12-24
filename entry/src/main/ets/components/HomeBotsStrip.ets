@@ -82,7 +82,7 @@ export struct HomeBotsStrip {
   }
 
   private botAvatarUrl(bot: BotView): string {
-    return this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '';
+    return this.store.botAvatarUrl(bot.hostId, bot.id);
   }
 
   private botDimmed(bot: BotView): boolean {
