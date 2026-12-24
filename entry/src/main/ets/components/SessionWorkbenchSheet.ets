@@ -15,6 +15,7 @@ import {
   sessionNeedsAnswer,
 } from '@kettu/kit';
 import type {
+  GitPanelStatus,
   ArtifactSummary,
   MobileDeviceInfo,
   SessionBrowserTab,
@@ -157,12 +158,13 @@ export struct SessionWorkbenchGrid {
   private changesRead: number = 0;
   private changesOf: string = '';
   private online: boolean = false;
+  // The git status the last count goes with.
+  private statusSeen: GitPanelStatus | undefined = undefined;
   private unsub: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
     this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       if (hId !== this.resolvedHostId()) return;
-      if (ev.type === 'git.changed') void this.readChanges();
       const rawSid = this.rawSessionId();
       if (rawSid.length > 0) {
         const sw = extractSwarmFromHostEvent(ev.type, ev.raw, rawSid);
@@ -186,9 +188,17 @@ export struct SessionWorkbenchGrid {
     const online = this.store.hostOnline(this.resolvedHostId());
     // The folder of a session that is still being opened comes later.
     const folderCame = this.changesOf.endsWith('\n') && this.resolvedFolder().length > 0;
-    if (online === this.online && !folderCame) return;
+    if (online === this.online && !folderCame) {
+      if (this.gitStatus() !== this.statusSeen) void this.readChanges();
+      return;
+    }
     this.online = online;
     if (online) void this.readChanges();
+  }
+
+  /** What the computer last said of the folder, which the session's page has it watch. */
+  private gitStatus(): GitPanelStatus | undefined {
+    return this.store.gitStatusByKey[this.changesOf];
   }
 
   async readChanges(): Promise<void> {
@@ -201,6 +211,7 @@ export struct SessionWorkbenchGrid {
       this.changesOf = key;
       this.changedFiles = undefined;
     }
+    this.statusSeen = this.gitStatus();
     if (hostId.length === 0 || folder.length === 0) return;
     let count: number | undefined = undefined;
     try {
