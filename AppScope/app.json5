@@ -5,6 +5,7 @@
     "versionCode": 24,
     "versionName": "0.1.22",
     "icon": "$media:app_icon",
-    "label": "$string:app_name"
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration"
   }
 }
