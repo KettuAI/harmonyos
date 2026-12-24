@@ -1152,6 +1152,14 @@ export class AppStore {
   emptyRetryRevision: number = 0;
   readySession: string | null = null;
   hostStorageError: boolean = false;
+  /** Computers whose stored record could not be read; it stays until they are paired again or removed. */
+  unreadableHostIds: string[] = [];
+  /** Those of them a copy was stored of. Only these can be removed. */
+  removableHostIds: string[] = [];
+  /** Why there is no copy of the others; empty when there is one of each. */
+  hostCopyProblem: string = '';
+  /** The store of paired computers could not be read at all. */
+  hostsUnread: boolean = false;
   failedListHosts: string[] = [];
   // The current list request, or zero after a successful full read.
   private listRequests: Map<string, number> = new Map();
@@ -1348,7 +1356,8 @@ export class AppStore {
   }
 
   get showsOnboarding(): boolean {
-    return !this.onboardingFinished && !this.hasWorkspace;
+    // What could not be read is said on the tabs, also when no computer could be.
+    return !this.onboardingFinished && !this.hasWorkspace && !this.hostsUnread && this.unreadableHostIds.length === 0;
   }
 
   finishOnboarding(): void {
@@ -6867,6 +6876,8 @@ export class AppStore {
     }
     for (const link of this.connections.values()) link.setForeground(foreground);
     if (returning) {
+      // The store may be readable by now.
+      if (this.hostsUnread) void this.restoreHosts();
       for (const id of this.failedListHosts) {
         const client = this.clients.get(id);
         if (client && !this.listRequests.has(id) && this.hostOnline(id)) void this.loadHostList(id, client);
@@ -6950,6 +6961,10 @@ export class AppStore {
     this.listRequests.clear();
     this.failedListHosts = [];
     this.hostStorageError = false;
+    this.hostsUnread = false;
+    this.unreadableHostIds = [];
+    this.removableHostIds = [];
+    this.hostCopyProblem = '';
   }
 
   // Only lists the host sent are saved, never restored copies with events on top. Copies are read
@@ -8343,11 +8358,12 @@ export class AppStore {
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
-        active: true, kind: 'account', step: 'error', verificationCode: '', errorMessage: '', failure: 'void',
+        active: true, kind: 'account', step: 'error', verificationCode: '', errorMessage: '', failure: 'storage',
       };
       return;
     }
     if (hostGeneration !== this.hostGeneration) return;
+    this.pairedAgainOrRemoved(host.id);
     const wasKnown = this.savedHosts.has(host.id);
     const wasOnboarding = this.showsOnboarding;
     const existing = this.connections.get(host.id);
@@ -9147,10 +9163,14 @@ export class AppStore {
       };
     }
     try {
-      const hosts = await LiveHost.loadPairedHosts();
+      const stored = await LiveHost.loadPairedHosts();
       if (generation !== this.hostGeneration) { return; }
       this.hostStorageError = false;
-      for (const host of hosts) {
+      this.hostsUnread = false;
+      this.unreadableHostIds = stored.unreadable;
+      this.removableHostIds = stored.copied;
+      this.hostCopyProblem = stored.copyProblem;
+      for (const host of stored.hosts) {
         if (this.connections.has(host.id)) { continue; }
         this.savedHosts.set(host.id, host);
         if (host.relayPreference !== undefined) {
@@ -9165,7 +9185,28 @@ export class AppStore {
         this.selectedHostId = null;
         writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
       }
-    } catch { if (generation === this.hostGeneration) this.hostStorageError = true; }
+    } catch { if (generation === this.hostGeneration) this.hostsUnread = true; }
+  }
+
+  /** Removes the unreadable records there is a copy of, and nothing else. Returns why it did not work, or null. */
+  async removeUnreadableHosts(): Promise<string | null> {
+    for (const id of this.removableHostIds.slice()) {
+      // Paired again meanwhile, so the record is a good one now.
+      if (this.savedHosts.has(id)) { continue; }
+      try {
+        await LiveHost.forgetHost(id);
+      } catch (error) {
+        return (error as Error).message;
+      }
+      this.pairedAgainOrRemoved(id);
+    }
+    return null;
+  }
+
+  private pairedAgainOrRemoved(id: string): void {
+    this.unreadableHostIds = this.unreadableHostIds.filter((other: string): boolean => other !== id);
+    this.removableHostIds = this.removableHostIds.filter((other: string): boolean => other !== id);
+    if (this.removableHostIds.length === this.unreadableHostIds.length) this.hostCopyProblem = '';
   }
 
   async reconnect(id: string): Promise<void> {
@@ -9237,6 +9278,7 @@ export class AppStore {
       const host = await link.pair(resolvedLink);
       if (this.pendingPair !== link) { return false; }
       this.pendingPair = null;
+      this.pairedAgainOrRemoved(host.id);
       const wasKnown = this.savedHosts.has(host.id);
       const wasOnboarding = this.showsOnboarding;
       const existing = this.connections.get(host.id);

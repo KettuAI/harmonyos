@@ -75,6 +75,7 @@ import type { ArchiveChildrenAsk } from '../components/HomeTreeRows';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuButton } from '../components/KettuControls';
 import { KettuIcon } from '../components/KettuIcon';
+import { DamagedPairingsCard } from '../components/DamagedPairingsCard';
 import { AskDot, ProjectTile, RunningCornerBadge } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
 import { SwarmSidebarMemberRows } from '../components/SwarmMarks';
@@ -1996,6 +1997,13 @@ export struct HomeSessionsTab {
               .width('100%')
               .height(this.topSpace + 4);
           }
+        }
+
+        if (this.store.hostsUnread || this.store.unreadableHostIds.length > 0) {
+          ListItem() {
+            DamagedPairingsCard({ store: this.store, palette: this.palette, strings: this.strings });
+          }
+          .padding({ left: 16, right: 16, bottom: this.isTreeMode() ? 8 : 0 });
         }
 
         // Single-host offline banner
