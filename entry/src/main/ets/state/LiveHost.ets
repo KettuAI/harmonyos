@@ -19,16 +19,65 @@ export { LiveHostCallbacks, LiveHostOptions, PairedHost } from '@kettu/kit';
 
 const HOST_ASSET_GROUP = 'kettu.paired-host.v1';
 
+/** The paired computers of this device, and the ones whose stored record could not be read. */
+export interface StoredHosts {
+  hosts: PairedHost[];
+  unreadable: string[];
+  /** The unreadable ones a copy was stored of, which can be removed. */
+  copied: string[];
+  /** Why there is no copy of the others; empty when there is one of each. */
+  copyProblem: string;
+}
+
 export interface NativeHostCallbacks extends LiveHostCallbacks {
   onState: (signal: HostSignal, reason?: string) => void;
   onConnected: (host: PairedHost, resumed: boolean, deviceId: string) => void;
 }
 
+const HOST_ALIAS_PREFIX = 'kettu.host.';
+const DAMAGED_ALIAS_PREFIX = 'kettu.damaged-host.';
+
 function assetQuery(id?: string): asset.AssetMap {
   const query: asset.AssetMap = new Map();
   query.set(asset.Tag.DATA_LABEL_NORMAL_1, utf8Encode(HOST_ASSET_GROUP));
-  if (id !== undefined) query.set(asset.Tag.ALIAS, utf8Encode(`kettu.host.${id}`));
+  if (id !== undefined) query.set(asset.Tag.ALIAS, utf8Encode(HOST_ALIAS_PREFIX + id));
   return query;
+}
+
+/** The computer a stored record describes; throws when it cannot be read. */
+function storedHost(row: asset.AssetMap): PairedHost {
+  const data = row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array;
+  const host = JSON.parse(utf8Decode(data)) as PairedHost;
+  if (typeof host.hostKey !== 'string' || decodeBase64Url(host.hostKey)?.length !== 32 ||
+    host.id !== host.hostKey || !Array.isArray(host.addresses)) {
+    throw new Error('Stored host metadata is invalid');
+  }
+  const routePref = parseHostRelayRoutePreference(host.relayPreference);
+  if (routePref === 'follow') {
+    host.relayPreference = undefined;
+  } else {
+    host.relayPreference = routePref;
+  }
+  return host;
+}
+
+/** The computer a record is stored under, which its alias says also when the rest cannot be read. */
+function storedHostId(row: asset.AssetMap): string {
+  const alias = utf8Decode(row.get(asset.Tag.ALIAS) as Uint8Array);
+  return alias.startsWith(HOST_ALIAS_PREFIX) ? alias.substring(HOST_ALIAS_PREFIX.length) : alias;
+}
+
+/** Stores what an unreadable record says a second time, apart from the paired computers. The key is
+ * left out: it is the device's own, which has an entry of its own. */
+async function copyDamaged(id: string, row: asset.AssetMap): Promise<void> {
+  const copy: asset.AssetMap = new Map();
+  copy.set(asset.Tag.ALIAS, utf8Encode(DAMAGED_ALIAS_PREFIX + id));
+  copy.set(asset.Tag.SECRET, utf8Encode('no key'));
+  copy.set(asset.Tag.DATA_LABEL_NORMAL_2, row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array);
+  copy.set(asset.Tag.ACCESSIBILITY, asset.Accessibility.DEVICE_FIRST_UNLOCKED);
+  copy.set(asset.Tag.SYNC_TYPE, asset.SyncType.NEVER);
+  copy.set(asset.Tag.CONFLICT_RESOLUTION, asset.ConflictResolution.OVERWRITE);
+  await asset.add(copy);
 }
 
 /** Native host service. Credentials are retained in the OS Asset Store after approval. */
@@ -48,33 +97,36 @@ export class LiveHost {
     registerHarmonyCrypto();
   }
 
-  static async loadPairedHosts(): Promise<PairedHost[]> {
+  /** Each computer has a record of its own: one that cannot be read is left as it is, and the
+   * others are listed. Throws when the store itself cannot be read. */
+  static async loadPairedHosts(): Promise<StoredHosts> {
     const query = assetQuery();
     query.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES);
     let rows: asset.AssetMap[];
     try {
       rows = await asset.query(query);
     } catch (error) {
-      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) return [];
+      if ((error as BusinessError).code === asset.ErrorCode.NOT_FOUND) {
+        return { hosts: [], unreadable: [], copied: [], copyProblem: '' };
+      }
       throw error as Error;
     }
-    const hosts: PairedHost[] = [];
+    const stored: StoredHosts = { hosts: [], unreadable: [], copied: [], copyProblem: '' };
     for (const row of rows) {
-      const data = row.get(asset.Tag.DATA_LABEL_NORMAL_2) as Uint8Array;
-      const host = JSON.parse(utf8Decode(data)) as PairedHost;
-      if (typeof host.hostKey !== 'string' || decodeBase64Url(host.hostKey)?.length !== 32 ||
-        host.id !== host.hostKey || !Array.isArray(host.addresses)) {
-        throw new Error('Stored host metadata is invalid');
+      try {
+        stored.hosts.push(storedHost(row));
+      } catch {
+        const id = storedHostId(row);
+        stored.unreadable.push(id);
+        try {
+          await copyDamaged(id, row);
+          stored.copied.push(id);
+        } catch (error) {
+          stored.copyProblem = (error as Error).message;
+        }
       }
-      const routePref = parseHostRelayRoutePreference(host.relayPreference);
-      if (routePref === 'follow') {
-        host.relayPreference = undefined;
-      } else {
-        host.relayPreference = routePref;
-      }
-      hosts.push(host);
     }
-    return hosts;
+    return stored;
   }
 
   static async forgetHost(id: string): Promise<void> {

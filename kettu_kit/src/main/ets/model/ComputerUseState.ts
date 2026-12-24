@@ -209,6 +209,7 @@ export function resolveComputerUsePlatformDisplay(
 
 export interface SessionComputerUseState {
   app?: string;
+  /** `read` when its latest call only read the window, `act` when it did something there. */
   action?: string;
   heldByYou: boolean;
   windowTitle?: string;
@@ -221,9 +222,10 @@ export function parseSessionComputerUseState(raw: unknown): SessionComputerUseSt
   const rec = raw as Record<string, unknown>;
   const app = typeof rec['app'] === 'string' && rec['app'].trim().length > 0 ? rec['app'].trim() : undefined;
   const action = typeof rec['action'] === 'string' && rec['action'].trim().length > 0 ? rec['action'].trim() : undefined;
-  const windowTitle = typeof rec['windowTitle'] === 'string' && rec['windowTitle'].trim().length > 0
-    ? rec['windowTitle'].trim()
-    : (typeof rec['title'] === 'string' && rec['title'].trim().length > 0 ? rec['title'].trim() : undefined);
-  const heldByYou = rec['heldByYou'] === true || rec['by'] === 'you';
+  const rawWindow = rec['window'];
+  const window = rawWindow !== null && typeof rawWindow === 'object' ? rawWindow as Record<string, unknown> : undefined;
+  const rawTitle = window === undefined ? undefined : window['title'];
+  const windowTitle = typeof rawTitle === 'string' && rawTitle.trim().length > 0 ? rawTitle.trim() : undefined;
+  const heldByYou = rec['control'] === 'you';
   return { app, action, heldByYou, windowTitle };
 }
