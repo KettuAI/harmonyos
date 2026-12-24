@@ -33,6 +33,9 @@ import {
   planFeedbackOption,
   preferredPlanOptionId,
   projectMcpIsWhole,
+  replyStandsBelow,
+  AnswerNotShown,
+  SecondTap,
 } from '@kettu/kit';
 import type {
   AllowStep,
@@ -135,6 +138,7 @@ export struct RequestDock {
   // Bot target access downgrade level state
   @State botGrantLevel: BotGrantLevel = 'read';
   private lastRequestId: string = '';
+  private secondTap: SecondTap = new SecondTap();
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
@@ -171,6 +175,7 @@ export struct RequestDock {
     const req = this.current();
     if (req === undefined || req.id === this.lastRequestId) return;
     this.lastRequestId = req.id;
+    this.secondTap.show(req.id, Date.now());
     this.dockError = '';
     this.planKeepMode = false;
     this.openedKey = '';
@@ -246,6 +251,7 @@ export struct RequestDock {
     const len = this.requests.length;
     this.activeIndex = (this.activeIndex + delta + len) % len;
     this.syncActiveRequestState();
+    this.secondTap.choose(this.lastRequestId);
   }
 
   private iconFor(req: OpenRequest): string {
@@ -696,6 +702,7 @@ export struct RequestDock {
   /** Every answer below is sent in the same step as this check. */
   private confirmShown(req: OpenRequest): void {
     if (this.check !== undefined) this.check(req.id);
+    if (this.secondTap.drops(req.id, Date.now())) throw new AnswerNotShown('');
   }
 
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
@@ -1027,6 +1034,10 @@ export struct RequestDock {
     return this.showsPermissionLine() && perm !== undefined && permissionFitsLine(perm, this.folder);
   }
 
+  private replyBelow(): boolean {
+    return replyStandsBelow(this.requests.length, (this.current()?.expiresAt ?? 0) > 0, this.lineFits(), this.textSizeIndex);
+  }
+
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
     return this.standardActions(req).find((a: DockActionSpec): boolean => a.role === 'main');
   }
@@ -1137,7 +1148,7 @@ export struct RequestDock {
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
           });
-        } else if (!this.hideReplyInstead) {
+        } else if (!this.hideReplyInstead && !this.replyBelow()) {
           Row({ space: 4 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 14, tint: this.palette.ink2 });
             Text(requestStrings(this.lang).replyInstead)
@@ -1271,7 +1282,7 @@ export struct RequestDock {
                     })
                     .borderRadius(10)
                     .onClick((): void => { this.planOptionId = opt.optionId; });
-                }, (opt: PermissionOption): string => opt.optionId);
+                }, (opt: PermissionOption): string => `${opt.optionId}-${opt.label}`);
               }
               .width('100%');
             }
@@ -1511,7 +1522,7 @@ export struct RequestDock {
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Center);
-                }, (_p: string, idx: number): string => `fa-dock-${idx}`);
+                }, (p: string, idx: number): string => `fa-dock-${idx}-${p}`);
               }
               Row({ space: 6 }) {
                 KettuIcon({ icon: 'computer', iconSize: 13, tint: this.palette.control });
@@ -1552,7 +1563,7 @@ export struct RequestDock {
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center);
-              }, (_f: SurfaceAccessUploadFile, idx: number): string => `bu-dock-${idx}`);
+              }, (f: SurfaceAccessUploadFile, idx: number): string => `bu-dock-${idx}-${f.name}-${f.size ?? ''}`);
             }
             .width('100%')
             .padding(8)
@@ -1760,7 +1771,7 @@ export struct RequestDock {
         }
 
         // Secondary Reply instead pill when pager or countdown took the top-right slot
-        if (!this.hideReplyInstead && (this.requests.length > 1 || (this.current()!.expiresAt ?? 0) > 0)) {
+        if (!this.hideReplyInstead && this.replyBelow()) {
           Row({ space: 5 }) {
             KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
             Text(requestStrings(this.lang).replyInstead)

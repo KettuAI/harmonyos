@@ -25,6 +25,7 @@ import { appUpdateStore } from '../state/AppUpdateStore';
 import { inlineMathStore } from '../state/InlineMathStore';
 import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
+import type { PendingPressEnvelope } from '../state/NotificationAnswers';
 import { securityLock } from '../state/SecurityLockStore';
 import { relayRegions } from '../state/RelayRegionStore';
 import { systemColorMode } from '../state/SystemColorMode';
@@ -112,6 +113,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    securityLock.lockIfDue();
     this.completeSignInFrom(want);
     this.captureDemoLaunch(want);
     this.captureIncomingWant(want);
@@ -399,11 +401,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   /**
-   * Routes incoming pairing links (`https://kettu.sh/pair#...`), custom-scheme deep links
-   * (`sh.kettu.harmonyos://...`), and interactive notification action buttons / inline replies.
+   * Routes pairing links and links to a page. A button of a notification that still waits for its
+   * answer is handed on as such.
    */
   private captureIncomingWant(want: Want): void {
     const extraParams = this.extractWantStringParams(want);
+    const press = notificationController.takePress(extraParams);
+    if (press !== null) {
+      this.deepLinkSeq += 1;
+      const pressed: PendingPressEnvelope = { seq: this.deepLinkSeq, press };
+      AppStorage.setOrCreate<string>(PENDING_NOTIFICATION_ACTION_KEY, JSON.stringify(pressed));
+      return;
+    }
     const parsed = parseExternalDeepLink(want.uri, extraParams);
     if (parsed === null) {
       return;
@@ -412,19 +421,11 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<string>(PENDING_PAIRING_LINK_KEY, parsed.rawUri);
       return;
     }
-    if (parsed.notificationId !== undefined) {
-      void notificationController.cancelNotificationId(parsed.notificationId);
-    }
     this.deepLinkSeq += 1;
     const envelope: PendingDeepLinkEnvelope = {
       seq: this.deepLinkSeq,
       link: parsed,
     };
-    const serialized = JSON.stringify(envelope);
-    if (parsed.kind === 'notification_action') {
-      AppStorage.setOrCreate<string>(PENDING_NOTIFICATION_ACTION_KEY, serialized);
-    } else {
-      AppStorage.setOrCreate<string>(PENDING_DEEP_LINK_KEY, serialized);
-    }
+    AppStorage.setOrCreate<string>(PENDING_DEEP_LINK_KEY, JSON.stringify(envelope));
   }
 }

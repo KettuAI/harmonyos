@@ -33,7 +33,6 @@ import type {
   PairingQueueNotificationSummary,
   PendingPairingCard,
   PermissionOption,
-  QuestionAnswer,
   RecordedSpan,
   Routine,
   RoutineExample,
@@ -75,6 +74,8 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
+import { noticedRequest } from '../state/NotificationAnswers';
+import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { systemColorMode } from '../state/SystemColorMode';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
@@ -360,6 +361,7 @@ struct Index {
   @State overviewDetailHostId: string = '';
   @State showingShortcuts: boolean = false;
   @State sessionActionSignal: string = '';
+  private lastPairingRequest: PendingPairingCard | null = null;
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
   @State settingsTrail: YouSubPage[] = [];
@@ -1649,9 +1651,13 @@ struct Index {
     if (this.security.locked || this.pendingNotificationAction.length === 0) return;
     const raw = this.pendingNotificationAction;
     this.pendingNotificationAction = '';
-    const link = this.parsePendingEnvelope(raw);
-    if (link === null) return;
-    void this.handleNotificationActionLink(link);
+    let press: NoticePress | undefined;
+    try {
+      press = (JSON.parse(raw) as PendingPressEnvelope).press;
+    } catch {
+      return;
+    }
+    if (press !== undefined) void this.handleNoticePress(press);
   }
 
   private routeExternalDeepLink(link: ExternalDeepLink): void {
@@ -1726,60 +1732,41 @@ struct Index {
     return undefined;
   }
 
-  private async handleNotificationActionLink(link: ExternalDeepLink): Promise<void> {
-    const action = link.action ?? 'open';
-    const fullSessionId = this.qualifyDeepLinkSessionId(link.hostId, link.sessionId);
-    if (action === 'mute' && fullSessionId.length > 0) {
-      await this.store.setSessionMuted(fullSessionId, true);
-      return;
-    }
-    if ((action === 'allow' || action === 'deny') && fullSessionId.length > 0) {
-      const items = this.store.globalNeedItems();
-      const targetItem = items.find((it: NeedItem): boolean =>
-        it.sessionId === fullSessionId &&
-        (link.requestId === undefined || it.request?.id === link.requestId || it.request?.entry?.permission?.requestId === link.requestId));
-      const perm = targetItem?.request?.entry?.permission;
-      // The request may have changed since the notification was posted, so the same rule decides again.
-      const mayAnswer = perm !== undefined && (action === 'deny' ||
-        (link.requestId !== undefined && !isDestructivePermission(perm) &&
-          permissionNotice(perm, targetItem?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
-      if (perm !== undefined && mayAnswer) {
-        const chosen = this.pickNotificationPermissionOption(perm.options, action === 'allow');
-        if (chosen !== undefined) {
-          await this.store.resolvePermission(fullSessionId, perm.requestId, chosen.optionId);
-          return;
-        }
-      }
-      this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
-      return;
-    }
-    if (action === 'reply' && fullSessionId.length > 0) {
-      const replyText = (link.replyText ?? '').trim();
-      if (replyText.length > 0) {
-        const items = this.store.globalNeedItems();
-        const targetItem = items.find((it: NeedItem): boolean =>
-          it.sessionId === fullSessionId && it.request?.kind === 'questions');
-        const q = targetItem?.request?.entry?.question;
-        if (q !== undefined) {
-          const answers: QuestionAnswer[] = [{ question: 0, choices: [], text: replyText }];
-          await this.store.submitQuestion(fullSessionId, q.requestId, answers);
-          return;
-        }
-        this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
-        this.store.setDraft(fullSessionId, replyText);
-        return;
-      }
-    }
-    if (fullSessionId.length > 0) {
-      this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
-    } else if (link.taskId !== undefined && link.hostId !== undefined) {
-      this.openTask(link.hostId, link.taskId);
-    } else if (link.botId !== undefined && link.hostId !== undefined) {
-      this.openBot(link.hostId, link.botId);
-    } else if (link.routineId !== undefined && link.hostId !== undefined) {
-      this.openRoutine(link.hostId, link.routineId);
-    } else {
+  /** Does what a button of a notification says to the request it shows; otherwise its session opens. */
+  private async handleNoticePress(press: NoticePress): Promise<void> {
+    const sessionId = press.sessionId;
+    if (sessionId.length === 0) {
       this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
+      return;
+    }
+    if (press.action === 'mute' && this.store.isHostConnected(sessionId.split('/')[0]) &&
+      await this.store.setSessionMuted(sessionId, true)) {
+      return;
+    }
+    const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
+    const entry = target?.hostOnline === true ? target.request?.entry : undefined;
+    if (press.action === 'allow' || press.action === 'deny') {
+      const perm = entry?.permission;
+      // The request may have changed since the notification was posted, so the same rule decides again.
+      const mayAnswer = perm !== undefined && (press.action === 'deny' ||
+        (!isDestructivePermission(perm) &&
+          permissionNotice(perm, target?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
+      if (perm !== undefined && mayAnswer) {
+        const chosen = this.pickNotificationPermissionOption(perm.options, press.action === 'allow');
+        if (chosen !== undefined) {
+          await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
+          return;
+        }
+      }
+    }
+    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined &&
+      await this.store.submitTypedReply(sessionId, entry.question.requestId, press.replyText)) {
+      return;
+    }
+    this.openSessionWithExternalPlan(sessionId, press.entryId);
+    if (press.replyText.length > 0) {
+      const draft = this.store.draftText(sessionId);
+      this.store.setDraft(sessionId, draft.length > 0 ? `${draft}\n${press.replyText}` : press.replyText);
     }
   }
 
@@ -2955,7 +2942,7 @@ struct Index {
       InlineMathHost();
 
       if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
-        this.PairingRequestOverlay(this.store.frontPairingRequest);
+        this.PairingRequestOverlay();
       }
 
       // Multitasking privacy blur veil while inactive/backgrounded (protected surface)
@@ -3639,8 +3626,18 @@ struct Index {
     }
   }
 
+  /**
+   * The request the sheet shows, or the last one once none waits: a theme change draws the sheet again
+   * before the `if` around it is checked (#267).
+   */
+  private shownPairingRequest(): PendingPairingCard {
+    if (this.store.frontPairingRequest !== null) this.lastPairingRequest = this.store.frontPairingRequest;
+    return this.lastPairingRequest!;
+  }
+
+  /** Reads the request itself: handed over, it would stay the first one after that was answered. */
   @Builder
-  private PairingRequestOverlay(request: PendingPairingCard) {
+  private PairingRequestOverlay() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
         .width('100%')
@@ -3652,7 +3649,7 @@ struct Index {
 
       PairingRequestSheet({
         store: this.store,
-        request: request,
+        request: this.shownPairingRequest(),
         palette: this.protectedPalette(),
         strings: this.strings(),
         bottomInset: this.bottomInset,
