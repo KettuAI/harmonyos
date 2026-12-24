@@ -43,6 +43,11 @@ import {
   SessionProviderView,
   appendLiveLoad,
   BotAvatarCrop,
+  BotAvatarReads,
+  botAvatarFile,
+  botAvatarKey,
+  botAvatarKeyPrefix,
+  botAvatarPicture,
   BotChangeDecision,
   BotChanges,
   BotChannelBindingPatch,
@@ -345,6 +350,7 @@ import {
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
+  WorktreeSavedCommits,
   CommunityListingDetail,
   CommunityWorkflowDetail,
   InspectedPluginPlan,
@@ -429,12 +435,13 @@ import { deviceInfo } from '@kit.BasicServicesKit';
 import { common } from '@kit.AbilityKit';
 import { AttachmentDraft, restoredTile } from './AttachmentDraft';
 import type { DraftTile, UploadData } from './AttachmentDraft';
+import { svgToPngDataUrl } from './BotAvatarPixels';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
   AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
-  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest, TaskWorktreeRemoved,
   LiveSessions, LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
   ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
@@ -886,6 +893,7 @@ export class AppStore {
   private sshLeasesLoadedHosts: Set<string> = new Set();
   private sshLeasesInFlight: Set<string> = new Set();
   botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
+  /** Pictures read from the computers, by computer, Bot and file (`botAvatarKey`). */
   botAvatars: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
   /** Tracks `bot_work` sessions whose host rejected direct in-place approvals with `restricted`. */
@@ -911,7 +919,7 @@ export class AppStore {
   sessionOutputsByKey: Record<string, SessionOutputs> = {};
   private sessionOutputsStamp: Map<string, number> = new Map();
   private sessionOutputsInFlight: Set<string> = new Set();
-  private botAvatarPending: Set<string> = new Set();
+  private botAvatarReads: BotAvatarReads = new BotAvatarReads();
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
@@ -2992,6 +3000,27 @@ export class AppStore {
     throw new Error('Missing task view');
   }
 
+  /** What removing a worktree an ended task left on disk would lose. */
+  async inspectTaskWorktree(hostId: string, taskId: string, lane: string): Promise<WorktreeInspection> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.inspectTaskWorktree(taskId, lane));
+    if (res.worktreeInspection === undefined) throw new Error('Missing worktree inspection');
+    return res.worktreeInspection;
+  }
+
+  async removeTaskWorktree(hostId: string, taskId: string, lane: string,
+    inspected: WorktreeInspection): Promise<TaskWorktreeRemoved> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.removeTaskWorktree(taskId, lane, inspected));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+    }
+    return res.taskWorktreeRemoved ?? { kept: [], saved: [] };
+  }
+
   async saveTaskWorkflow(hostId: string, taskId: string): Promise<WorkflowEntry> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
@@ -4029,20 +4058,14 @@ export class AppStore {
     const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === normalized.hostId && b.id === normalized.id));
     this.bots = sortBotsHomeOrder(filtered.concat([normalized]));
     this.saveListsToCache(normalized.hostId);
+    void this.loadBotAvatar(normalized.hostId, normalized.id);
   }
 
   private removeBotLocal(hostId: string, botId: string): void {
     this.bots = this.bots.filter((b: BotView): boolean => !(b.hostId === hostId && b.id === botId));
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && r.botId === botId));
-    const avatarKey = `${hostId}/${botId}`;
-    this.botMemoryProposalsByKey = recordDropKey(this.botMemoryProposalsByKey, avatarKey);
-    if (this.botAvatars[avatarKey] !== undefined) {
-      const nextAvatars: Record<string, string> = {};
-      for (const k of Object.keys(this.botAvatars)) {
-        if (k !== avatarKey) nextAvatars[k] = this.botAvatars[k];
-      }
-      this.botAvatars = nextAvatars;
-    }
+    this.botMemoryProposalsByKey = recordDropKey(this.botMemoryProposalsByKey, `${hostId}/${botId}`);
+    this.forgetBotAvatars(botAvatarKeyPrefix(hostId, botId));
     this.saveListsToCache(hostId);
   }
 
@@ -4094,6 +4117,8 @@ export class AppStore {
               .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
             this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== id).concat(list.channels);
             this.saveListsToCache(id);
+            this.botAvatarReads.forget(`${id}/`);
+            void this.loadBotAvatars(id, normalizedBots.map((b: BotView): string => b.id));
           } catch (error) {
             if (!this.isMethodUnavailable(error as Error)) {
               console.warn('bots.list failed:', (error as Error).message);
@@ -4571,8 +4596,8 @@ export class AppStore {
     const client = this.requireBotClient(hostId);
     const res = await client.call(client.wire.uploadBotAvatar(botId, mimeType, dataBase64, crop));
     if (res.botChanged === undefined) throw new Error('Missing bot in host response');
-    const avatarKey = `${hostId}/${botId}`;
-    this.botAvatars = recordDropKey(this.botAvatars, avatarKey);
+    // An older computer keeps the name of the file when its picture changes.
+    this.forgetBotAvatars(botAvatarKeyPrefix(hostId, botId));
     this.upsertBot(res.botChanged);
     return res.botChanged;
   }
@@ -4689,9 +4714,11 @@ export class AppStore {
     return res.botChanged;
   }
 
-  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction): Promise<BotRequest> {
+  /** `inspected` is what the user was shown before a discard that loses work. */
+  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction,
+    inspected?: WorktreeInspection): Promise<BotRequest> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.botDeliveryAction(requestId, action));
+    const res = await client.call(client.wire.botDeliveryAction(requestId, action, inspected));
     if (res.botRequest === undefined) throw new Error('Missing request in deliveryAction response');
     this.upsertBotRequest(res.botRequest);
     return res.botRequest;
@@ -5125,22 +5152,59 @@ export class AppStore {
     return res.botPairingCode;
   }
 
-  loadBotAvatar(hostId: string, botId: string): void {
-    const key = `${hostId}/${botId}`;
-    if (this.botAvatars[key] !== undefined || this.botAvatarPending.has(key)) return;
+  /** The Bot's own picture, or '' while there is none: it is still being read, or drawn here. */
+  botAvatarUrl(hostId: string, botId: string): string {
+    const bot = this.botById(hostId, botId);
+    return bot === undefined ? '' : this.botAvatars[botAvatarKey(hostId, botId, botAvatarFile(bot.avatar))] ?? '';
+  }
+
+  private forgetBotAvatars(prefix: string): void {
+    this.botAvatarReads.forget(prefix);
+    this.botAvatars = recordDropPrefix(this.botAvatars, prefix);
+  }
+
+  /** One after another, so a list of Bots does not hold up what else the computer sends. */
+  private async loadBotAvatars(hostId: string, botIds: string[]): Promise<void> {
+    for (const botId of botIds) await this.loadBotAvatar(hostId, botId);
+  }
+
+  /** Reads the Bot's picture from its computer, once for each file. */
+  private async loadBotAvatar(hostId: string, botId: string): Promise<void> {
+    const bot = this.botById(hostId, botId);
+    const file = bot === undefined ? '' : botAvatarFile(bot.avatar);
+    if (file.length === 0) return;
+    const key = botAvatarKey(hostId, botId, file);
+    if (this.botAvatars[key] !== undefined) return;
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) return;
-    this.botAvatarPending.add(key);
-    void client.call(client.wire.readBotAvatar(botId)).then((res: LiveSessionUpdate): void => {
-      if (typeof res.botAvatarDataUrl === 'string' && res.botAvatarDataUrl.length > 0) {
-        const next: Record<string, string> = {};
-        for (const k of Object.keys(this.botAvatars)) next[k] = this.botAvatars[k];
-        next[key] = res.botAvatarDataUrl;
-        this.botAvatars = next;
-      }
-    }).catch((): void => {}).finally((): void => {
-      this.botAvatarPending.delete(key);
-    });
+    const ticket = this.botAvatarReads.begin(key);
+    if (ticket === 0) return;
+    let answer: LiveSessionUpdate;
+    try {
+      answer = await client.call(client.wire.readBotAvatar(botId));
+    } catch {
+      this.botAvatarReads.release(key, ticket);
+      return;
+    }
+    const picture = botAvatarPicture(answer.botAvatarDataUrl ?? '');
+    let url = '';
+    try {
+      if (picture !== null) url = picture.svg === undefined ? picture.dataUrl : await svgToPngDataUrl(picture.svg);
+    } catch (error) {
+      console.warn('A Bot avatar could not be drawn:', (error as Error).message);
+    }
+    if (!this.botAvatarReads.isCurrent(key, ticket)) return;
+    const now = this.botById(hostId, botId);
+    if (now === undefined || botAvatarFile(now.avatar) !== file) {
+      // The computer answers with the picture of now, which belongs to another file by this time.
+      this.botAvatarReads.release(key, ticket);
+      return;
+    }
+    if (url.length === 0) return;
+    const next = recordDropPrefix(this.botAvatars, botAvatarKeyPrefix(hostId, botId));
+    next[key] = url;
+    this.botAvatars = next;
+    this.botAvatarReads.release(key, ticket);
   }
 
   async listBotRoutines(hostId: string): Promise<BotRoutineSummary[]> {
@@ -7642,6 +7706,45 @@ export class AppStore {
     return update.summary ?? null;
   }
 
+  /** The commits a session's removed worktree left; none when its computer does not answer. */
+  async savedWorktreeCommits(fullSessionId: string): Promise<WorktreeSavedCommits[]> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return [];
+    try {
+      return (await target.client.call(target.client.wire.sessionSummary(target.id))).savedCommits ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Ends the terminals open in a folder and those of the sessions working in it, sub-sessions
+   * included, as the desktop does before it removes the folder.
+   */
+  async endWorktreeTerminals(hostId: string, path: string, sessionIds: string[]): Promise<void> {
+    if (path.length === 0 || this.hostById(hostId)?.terminalAllowed !== true) return;
+    const known = this.sessions.concat(this.subSessions, this.archivedSessions, this.botSessions, this.taskSessions);
+    const working = new Set<string>(sessionIds);
+    let size = 0;
+    while (size !== working.size) {
+      size = working.size;
+      for (const session of known) {
+        if (session.parentId !== undefined && working.has(session.parentId)) working.add(session.id);
+      }
+    }
+    let terminals: TerminalInfoFull[] = [];
+    try {
+      terminals = await this.listTerminalsFull(hostId);
+    } catch { /* Without the list, the computer decides. */ }
+    for (const terminal of terminals) {
+      if (terminal.exitCode !== undefined) continue;
+      if (terminal.projectPath !== path && !working.has(`${hostId}/${terminal.sessionId ?? ''}`)) continue;
+      try {
+        await this.terminalKill(hostId, terminal.id);
+      } catch { /* It ended by itself. */ }
+    }
+  }
+
   async watchPanelGit(hostId: string, folder: string): Promise<GitPanelStatus | undefined> {
     if (hostId.length === 0 || folder.length === 0) return undefined;
     const key = hostId + '\n' + folder;
@@ -9222,6 +9325,7 @@ export class AppStore {
     this.bots = this.bots.filter((b: BotView): boolean => b.hostId !== hostId);
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== hostId);
     this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId);
+    this.forgetBotAvatars(`${hostId}/`);
     this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     this.botTargetsByHost = recordDropKey(this.botTargetsByHost, hostId);
     this.sshServersByHost = recordDropKey(this.sshServersByHost, hostId);

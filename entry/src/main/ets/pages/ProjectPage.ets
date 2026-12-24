@@ -1023,7 +1023,7 @@ export struct ProjectPage {
                     status: bot.status,
                     fallbackName: bot.name,
                     ground: this.palette.card,
-                    customImageUrl: this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '',
+                    customImageUrl: this.store.botAvatarUrl(bot.hostId, bot.id),
                     palette: this.palette,
                     isDark: this.isDark,
                     quiet: true,

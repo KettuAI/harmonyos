@@ -50,6 +50,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { NeedItem } from '../state/RequestStore';
+import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { stringsFor } from '../theme/Strings';
@@ -80,6 +81,7 @@ import type { UnifiedReviewItem } from '../components/OverviewReviewTypes';
 import { QuestionCard } from '../components/QuestionCard';
 import { RequestDock } from '../components/RequestDock';
 import { GenUiCard } from '../components/WorkflowGenUiCards';
+import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 
 function dockBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
   return {
@@ -436,34 +438,49 @@ export struct OverviewDetailPage {
   ): Promise<void> {
     if (this.submitting) return;
     this.submitting = true;
-    const s = overviewStrings(this.lang);
     try {
+      if (action === 'discard') {
+        const question = await discardQuestion(this.store, {
+          hostId: item.hostId, requestId: req.id, targetHostId: req.targetHostId, sessionId: req.sessionId,
+          branch: req.branch, summary: req.delivery?.summary || req.title,
+        }, this.lang);
+        if (question !== undefined) {
+          question.onRemoved = (text: string): void => this.finishBotDelivery(item, req, action, text);
+          askWorktreeRemoval(question);
+          return;
+        }
+      }
       await this.store.botDeliveryAction(item.hostId, req.id, action);
-      const actionLabel = action === 'merge'
-        ? (req.delivery?.base ? s.detailBotDeliveryMerge.replace('{base}', req.delivery.base) : s.detailBotDeliveryMergeAny)
-        : (action === 'push_pr'
-          ? s.detailBotDeliveryPushPr
-          : (action === 'continue' ? s.detailBotDeliveryContinue : s.detailBotDeliveryDiscard));
-      this.store.recordOverviewResolved({
-        key: item.key,
-        hostId: item.hostId,
-        hostName: item.hostName,
-        title: reviewItemTitle(item, this.lang),
-        answerLabel: actionLabel,
-        declined: action === 'discard',
-        at: Date.now(),
-        sessionId: reviewItemFullSessionId(item),
-        botId: req.botId,
-        projectName: req.projectName || basenameOfFolder(req.projectPath ?? ''),
-      });
-      this.store.showToast(s.toastBotDeliveryDone, '', undefined, 'check-circle', 3);
-      this.advanceAfterResolve(item.key);
+      this.finishBotDelivery(item, req, action, overviewStrings(this.lang).toastBotDeliveryDone);
     } catch (err) {
       const msg = (err as Error)?.message ?? 'Request failed';
       this.store.showToast(msg);
     } finally {
       this.submitting = false;
     }
+  }
+
+  private finishBotDelivery(item: UnifiedReviewItem, req: BotRequest, action: BotDeliveryAction, toast: string): void {
+    const s = overviewStrings(this.lang);
+    const actionLabel = action === 'merge'
+      ? (req.delivery?.base ? s.detailBotDeliveryMerge.replace('{base}', req.delivery.base) : s.detailBotDeliveryMergeAny)
+      : (action === 'push_pr'
+        ? s.detailBotDeliveryPushPr
+        : (action === 'continue' ? s.detailBotDeliveryContinue : s.detailBotDeliveryDiscard));
+    this.store.recordOverviewResolved({
+      key: item.key,
+      hostId: item.hostId,
+      hostName: item.hostName,
+      title: reviewItemTitle(item, this.lang),
+      answerLabel: actionLabel,
+      declined: action === 'discard',
+      at: Date.now(),
+      sessionId: reviewItemFullSessionId(item),
+      botId: req.botId,
+      projectName: req.projectName || basenameOfFolder(req.projectPath ?? ''),
+    });
+    if (toast.length > 0) this.store.showToast(toast, '', undefined, 'check-circle', 3);
+    this.advanceAfterResolve(item.key);
   }
 
   private async submitAgentInbox(

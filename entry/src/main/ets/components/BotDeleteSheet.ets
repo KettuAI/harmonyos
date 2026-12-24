@@ -112,7 +112,7 @@ export struct BotDeleteSheet {
             avatar: this.bot.avatar,
             avatarSize: 42,
             fallbackName: this.bot.name,
-            customImageUrl: this.store.botAvatars[`${this.hostId}/${this.bot.id}`] ?? '',
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.bot.id),
             palette: this.palette,
             isDark: this.isDark,
             quiet: true,

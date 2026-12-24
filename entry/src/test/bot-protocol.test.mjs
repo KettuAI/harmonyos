@@ -8,6 +8,7 @@ import {
   encodeBotDispatchParams,
   encodeBotDraft,
   parseAgentStartOptions,
+  parseBotAvatar,
   parseBotHostTargets,
   parseBotLimits,
   parseBotList,
@@ -402,4 +403,13 @@ test('parseAgentStartOptions preserves boolean defaultValue (true, false, null, 
   assert.equal(parsed[0].config[1].defaultValue, false);
   assert.equal(parsed[0].config[2].defaultValue, null);
   assert.equal(parsed[0].config[3].defaultValue, undefined);
+});
+
+test('BotProtocol keeps a pack avatar, and never sends an animal in its place', () => {
+  const pack = { kind: 'pack', packId: 'plush-blobs', avatarId: 'moss', mode: 'tinted', palette: 'sage', file: 'pack-idle-1.svg' };
+  const avatar = parseBotAvatar({ ...pack, stateFiles: { idle: 'pack-idle-1.svg', working: 'pack-working-1.svg' } });
+  assert.deepEqual(avatar, pack);
+  assert.deepEqual(encodeBotChanges({ avatar }).avatar, pack);
+  assert.equal(parseBotAvatar({ kind: 'pack', packId: 'p', avatarId: 'a', stateFiles: { idle: 'still.png' } }).file, 'still.png');
+  assert.equal(parseBotAvatar({ kind: 'pack', packId: 'p', avatarId: 'a', file: 'a.png' }).mode, 'fullBleed');
 });

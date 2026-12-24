@@ -1120,6 +1120,7 @@ export struct OverviewPanoramaView {
     Row({ space: 10 }) {
       BotAvatarView({
         avatar: bot.avatar,
+        customImageUrl: this.store.botAvatarUrl(bot.hostId, bot.id),
         avatarSize: 32,
         status: bot.status,
         fallbackName: bot.name,
