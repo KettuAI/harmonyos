@@ -116,6 +116,20 @@ const HARMONY_RELEASES: ReleaseNoteEntry[] = [
     version: '0.1.23',
     date: '2026-12',
     itemsEn: [
+      'What you allow is always the request on the screen, and it shows the command itself, not the agent’s description of it. When not all of it can be shown, open the request to read it first (#259, #233, #288).',
+      'A turn with work still running in the background is no longer called finished, and one that ends with nothing says so and offers Retry (#210, #220).',
+      'Changes made on the computer, such as names, avatars and tasks, show on the phone at once (#214, #239, #240).',
+    ],
+    itemsZh: [
+      '点「允许」放行的一定是屏幕上的那条请求，而且显示的是命令本身，不是智能体写的说明；显示不全时，要先打开看完整内容（#259、#233、#288）。',
+      '后台还有任务在跑时，不再提示已完成；一轮结束却没有任何内容时会说明，并可以重试（#210、#220）。',
+      '在电脑上改的名字、头像和任务，手机上马上就能看到（#214、#239、#240）。',
+    ],
+  },
+  {
+    version: '0.1.22',
+    date: '2026-12',
+    itemsEn: [
       'Choose on a provider’s page which agents use it, one by one or all at once. Changes on the Model providers page are saved again (#201).',
       'A session or Bot request named in a reply shows its title and status, and opens with a tap (#186).',
       'The review card stays on its step when another step is answered elsewhere (#185).',
