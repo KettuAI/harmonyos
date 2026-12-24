@@ -90,7 +90,7 @@ import {
 import {
   isSyncRpcRestrictedError,
   parseHostConfigSyncState,
-  resolveCloudSyncGateItems,
+  requestCloudSyncHandoff,
 } from '../../../entry/src/main/ets/state/RemoteFilesSyncProtocol.ts';
 
 test('Model Providers parsers, formatters, and RPC wrappers', async () => {
@@ -511,62 +511,59 @@ test('Dynamic Themes CSS color parser (#hex, rgb, hsl, oklch, oklab), fallback i
   assert.equal(added.ok, true);
 });
 
-test('Cloud Sync dual-format sync.status parsing (13 domains including Memory, SAS handoff, executable gate)', async () => {
-  assert.equal(SYNC_CORE_DOMAIN_KEYS.length, 10);
-  assert.equal(SYNC_OPTIONAL_DOMAIN_KEYS.length, 3);
-  assert.ok(SYNC_CORE_DOMAIN_KEYS.includes('memory'));
+// The state as the computer sends it.
+const SYNC_STATE = {
+  enabled: true, status: 'idle', plan: 'pro', cloudOff: false, keyInitialized: true, keyFingerprint: 'kt-9a8b7c6d',
+  lastKeyVerifiedAt: null, lastSyncAt: 1700001000000, vaultGeneration: 14, objectCount: 88, syncedDomainCount: 12,
+  usedBytes: 512000, quotaBytes: 52428800,
+  coreDomains: {
+    settings: true, themes: true, skills: true, mcp: true, workflows: true, 'commands-roles': true, plugins: false,
+    memory: true, secrets: true, 'hosts-network': true, 'tasks-board': true, 'client-prefs': true,
+  },
+  optionalDomains: { botPersonas: true, routines: false, sshBookmarks: false, modelProviders: false },
+  backendId: 'own', availableBackends: [{ id: 'own', name: 'Own relay', kind: 'own-relay' }],
+  relayPushEnabled: false, autoTrustPairedKeyHandoff: true, requireExecutableGate: true,
+  pendingApprovals: [
+    { id: 'g1', kind: 'mcp_stdio', domain: 'mcp', itemId: 'docs', sourceDevice: 'Laptop', summary: 'docs', command: 'npx', args: ['-y', 'docs-server'], checksum: 'x', status: 'pending', createdAt: 1, updatedAt: 1 },
+    { id: 'g2', kind: 'workflow', domain: 'workflows', itemId: 'w', sourceDevice: null, summary: 'w', checksum: 'x', status: 'approved', createdAt: 1, updatedAt: 1 },
+  ],
+  conflicts: [{ id: 'cf1', domain: 'memory', itemId: 'm', title: 'Build notes', canKeepBoth: true }],
+  snapshots: [], maxSnapshots: 10, onlinePeers: [], error: null,
+  handoff: { requestId: 'h1', direction: 'incoming', peerDeviceId: 'd2', peerDeviceName: 'Studio', viaLabel: '', sasCode: '482 910', createdAt: 1, expiresAt: 2, status: 'pending' },
+};
 
-  const state = parseHostConfigSyncState({
-    status: 'synced',
-    enabled: true,
-    keyInitialized: true,
-    keyFingerprint: 'kt-9a8b7c6d',
-    backendId: 'kettu-cloud',
-    lastSyncAt: 1700001000000,
-    usedBytes: 512000,
-    quotaBytes: 52428800,
-    vaultGeneration: 14,
-    objectCount: 88,
-    coreDomains: [
-      { key: 'settings', enabled: true },
-      { key: 'memory', enabled: true },
-    ],
-    optionalDomains: [
-      { key: 'sshVault', enabled: true },
-    ],
-    pendingGateItems: [
-      { id: 'g1', domain: 'mcp', name: 'github-mcp', command: 'npx', args: ['-y', '@modelcontextprotocol/server-github'], sourceDevice: 'MacBook Pro' },
-    ],
-    conflicts: [
-      { id: 'cf1', domain: 'settings', path: 'settings.json' },
-    ],
-    pendingHandoff: {
-      id: 'h1',
-      fromDeviceId: 'dev-2',
-      fromDeviceName: 'Studio Mac',
-      sasCode: '482910',
-      requestedAt: 1700001100000,
-      status: 'pending',
-    },
-  });
-
+test('Cloud sync is read as the computer sends it', () => {
+  const state = parseHostConfigSyncState(SYNC_STATE);
   assert.equal(state.hasKey, true);
-  assert.equal(state.backend, 'kettu-cloud');
+  assert.equal(state.backends.find((b) => b.id === state.backend)?.label, 'Own relay');
+  // Every domain the computer has is listed, and says whether it is on.
+  assert.deepEqual([...SYNC_CORE_DOMAIN_KEYS].sort(), Object.keys(SYNC_STATE.coreDomains).sort());
+  assert.deepEqual([...SYNC_OPTIONAL_DOMAIN_KEYS].sort(), Object.keys(SYNC_STATE.optionalDomains).sort());
   assert.ok(state.domains.includes('memory'));
-  assert.ok(state.domains.includes('sshVault'));
-  assert.equal(syncPendingApprovals(state).length, 1);
-  assert.equal(syncFullCommandLine(syncPendingApprovals(state)[0]), 'npx -y @modelcontextprotocol/server-github');
-  assert.equal(syncActiveHandoff(state)?.sasCode, '482910');
+  assert.ok(state.domains.includes('botPersonas'));
+  assert.ok(!state.domains.includes('plugins'));
+  assert.ok(!state.domains.includes('routines'));
+  assert.deepEqual(syncPendingApprovals(state).map(syncFullCommandLine), ['npx -y docs-server']);
+  assert.equal(state.conflicts?.[0].title, 'Build notes');
   assert.equal(syncPendingAttentionCount(state), 3);
   assert.equal(isSyncRpcRestrictedError('Method not supported: local only'), true);
   assert.equal(isSyncRpcRestrictedError('network timeout'), false);
+});
 
-  let calledMethod = '';
-  await resolveCloudSyncGateItems(async (method) => {
-    calledMethod = method;
-    return { status: 'synced', enabled: true, keyInitialized: true };
-  }, ['g1'], []);
-  assert.equal(calledMethod, 'sync.resolveGateItems');
+test('A sync key on its way is shown only while it waits', async () => {
+  const handoff = (change) => parseHostConfigSyncState({ ...SYNC_STATE, handoff: change && { ...SYNC_STATE.handoff, ...change } });
+  const incoming = syncActiveHandoff(handoff({}));
+  assert.deepEqual([incoming?.incoming, incoming?.deviceName, incoming?.sasCode], [true, 'Studio', '482 910']);
+  assert.equal(syncActiveHandoff(handoff({ direction: 'outgoing' }))?.incoming, false);
+  for (const status of ['approved', 'rejected', 'expired', 'completed', 'failed']) assert.equal(syncActiveHandoff(handoff({ status })), undefined, status);
+  assert.equal(syncActiveHandoff(handoff(null)), undefined);
+
+  const asked = await requestCloudSyncHandoff(async (method, params) => {
+    assert.deepEqual([method, params], ['sync.handoff', {}]);
+    return { ...SYNC_STATE, keyInitialized: false, handoff: { ...SYNC_STATE.handoff, direction: 'outgoing', status: 'failed', error: 'No answer' } };
+  });
+  assert.equal(asked.hasKey, false);
+  assert.equal(asked.handoff?.error, 'No answer');
 });
 
 test('Owner-editable Remote Access D2 disconnect guard, HostSettings round-trip, and HostLoad 5m/15m/1h windows', () => {
