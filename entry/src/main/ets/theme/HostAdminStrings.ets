@@ -377,6 +377,11 @@ export interface HostAdminStrings {
   generalIdleRule: string;
   generalShellOwn: string;
   generalWorktreeBeside: string;
+  generalShellHint: string;
+  generalWorktreeHint: string;
+  generalSaved: string;
+  generalNotSaved: string;
+  generalRefused: string;
   generalOnComputerOnly: string;
   generalOn: string;
   generalOff: string;
@@ -838,7 +843,7 @@ const EN: HostAdminStrings = {
   generalPromptSuggestions: 'Prompt suggestions',
   generalPromptSuggestionsHint: 'Suggest the next message after an agent reply.',
   generalDefaultAgent: 'Default agent',
-  generalShellPath: 'Shell',
+  generalShellPath: 'Terminal shell',
   generalIdleRelease: 'Idle session release',
   generalIdleMinutes: 'Idle timeout (minutes)',
   generalGitSection: 'Git & Worktrees',
@@ -850,6 +855,11 @@ const EN: HostAdminStrings = {
   generalIdleRule: 'After {out} min out of view, or {in} min idle in view',
   generalShellOwn: "The computer's own shell",
   generalWorktreeBeside: 'Next to each project',
+  generalShellHint: 'The program the terminal starts, such as /bin/zsh.',
+  generalWorktreeHint: 'Where new worktrees go, such as /Users/me/worktrees.',
+  generalSaved: 'Saved',
+  generalNotSaved: 'Not saved: {fields}',
+  generalRefused: 'The computer refused it without saying why.',
   generalOnComputerOnly: 'Change it on the computer.',
   generalOn: 'On',
   generalOff: 'Off',
@@ -1310,7 +1320,7 @@ const ZH: HostAdminStrings = {
   generalPromptSuggestions: '下一条消息建议',
   generalPromptSuggestionsHint: '智能体回复后预测你可能要发送的下一条消息。',
   generalDefaultAgent: '默认智能体',
-  generalShellPath: 'Shell',
+  generalShellPath: '终端 Shell',
   generalIdleRelease: '空闲会话自动释放',
   generalIdleMinutes: '空闲时长（分钟）',
   generalGitSection: 'Git 与 Worktree',
@@ -1322,6 +1332,11 @@ const ZH: HostAdminStrings = {
   generalIdleRule: '离开视图 {out} 分钟后，或在视图中空闲 {in} 分钟后',
   generalShellOwn: '电脑自己的 Shell',
   generalWorktreeBeside: '放在各项目旁边',
+  generalShellHint: '终端启动的程序，例如 /bin/zsh。',
+  generalWorktreeHint: '新的 Worktree 放在这里，例如 /Users/me/worktrees。',
+  generalSaved: '已保存',
+  generalNotSaved: '没有保存：{fields}',
+  generalRefused: '电脑拒绝了，没有说明原因。',
   generalOnComputerOnly: '请在电脑上更改。',
   generalOn: '已开启',
   generalOff: '已关闭',

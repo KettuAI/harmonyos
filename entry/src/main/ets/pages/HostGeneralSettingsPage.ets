@@ -33,6 +33,9 @@ export struct HostGeneralSettingsPage {
   @State worktreeDirDraft: string = '';
   @State idleState: IdleReleaseState | null = null;
   @State saving: boolean = false;
+  /** Why the computer did not take a field, shown under it until the next Save. */
+  @State shellProblem: string = '';
+  @State worktreeProblem: string = '';
 
   aboutToAppear(): void {
     void this.load();
@@ -111,22 +114,46 @@ export struct HostGeneralSettingsPage {
       .replace('{out}', `${rule.outOfView}`).replace('{in}', `${rule.inView}`);
   }
 
+  private problemText(error: Error): string {
+    const copy = hostAdminStrings(this.strings.language);
+    if (error.message === 'offline') return copy.hostOfflineNotice;
+    return error.message.length > 0 ? error.message : copy.generalRefused;
+  }
+
+  /** Each field is saved for itself, so one the computer refuses does not hold back the other. */
   private async saveTextFields(): Promise<void> {
     const st = this.settings();
     if (this.saving || st === undefined) return;
     this.saving = true;
-    try {
-      const shell = this.shellPathDraft.trim();
-      if (shell !== st.terminal.shellPath) await this.store.setHostShellPath(this.hostId, shell);
-      const root = this.worktreeDirDraft.trim();
-      if (root !== st.git.worktreeRoot) {
-        await this.store.updateHostSettingsPatch(this.hostId, { git: { worktreeRoot: root.length > 0 ? root : null } });
+    this.shellProblem = '';
+    this.worktreeProblem = '';
+    // The answer would be behind the keyboard.
+    this.getUIContext().getFocusController().clearFocus();
+    const copy = hostAdminStrings(this.strings.language);
+    const refused: string[] = [];
+    const shell = this.shellPathDraft.trim();
+    if (shell !== st.terminal.shellPath) {
+      try {
+        await this.store.setHostShellPath(this.hostId, shell);
+      } catch (error) {
+        this.shellProblem = this.problemText(error as Error);
+        refused.push(copy.generalShellPath);
       }
-      showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
-    } catch (error) {
-      showAppToast((error as Error).message, '', undefined, 'alert');
-    } finally {
-      this.saving = false;
+    }
+    const root = this.worktreeDirDraft.trim();
+    if (root !== st.git.worktreeRoot) {
+      try {
+        await this.store.updateHostSettingsPatch(this.hostId, { git: { worktreeRoot: root.length > 0 ? root : null } });
+      } catch (error) {
+        this.worktreeProblem = this.problemText(error as Error);
+        refused.push(copy.generalWorktreeDir);
+      }
+    }
+    this.saving = false;
+    if (refused.length === 0) {
+      showAppToast(copy.generalSaved, '', undefined, 'check-circle');
+    } else {
+      showAppToast(copy.generalNotSaved.replace('{fields}', refused.join(', ')), '', undefined, 'alert');
     }
   }
 
@@ -262,6 +289,9 @@ export struct HostGeneralSettingsPage {
                   .fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(12.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .onChange((v: string): void => { this.shellPathDraft = v; });
+                Text(this.shellProblem.length > 0 ? this.shellProblem : hostAdminStrings(this.strings.language).generalShellHint)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontColor(this.shellProblem.length > 0 ? this.palette.danger : this.palette.ink3);
               }.alignItems(HorizontalAlign.Start).width('100%');
 
               Column({ space: 4 }) {
@@ -272,6 +302,9 @@ export struct HostGeneralSettingsPage {
                   .fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(13, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .onChange((v: string): void => { this.worktreeDirDraft = v; });
+                Text(this.worktreeProblem.length > 0 ? this.worktreeProblem : hostAdminStrings(this.strings.language).generalWorktreeHint)
+                  .fontSize(scaledFont(12, this.store.textSizeIndex))
+                  .fontColor(this.worktreeProblem.length > 0 ? this.palette.danger : this.palette.ink3);
               }.alignItems(HorizontalAlign.Start).width('100%');
 
               Button(this.saving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
