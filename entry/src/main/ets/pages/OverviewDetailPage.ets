@@ -10,7 +10,6 @@
 //   `bindSheet` (`OverviewContextSheet`)
 // - Sticky bottom unified action dock + Undo toast
 
-import { LengthMetrics } from '@kit.ArkUI';
 import {
   ReviewDesk,
   agentInboxPreferredImageBlob,
@@ -64,6 +63,8 @@ import { BotAvatarView } from '../components/BotAvatarView';
 import { BotChannelReplyCard, BotWorkRequestCard } from '../components/BotThreadCardsV2';
 import { DecisionCompareSheet } from '../components/DecisionCards';
 import { DiffBlock } from '../components/DiffBlock';
+import { DockActionRow } from '../components/DockActionRow';
+import type { DockAction } from '../components/DockActionRow';
 import { ElicitationCard } from '../components/ElicitationCards';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
@@ -126,6 +127,7 @@ export struct OverviewDetailPage {
   @State noteText: string = '';
   @State submitting: boolean = false;
   @State dockHeight: number = 0;
+  @State dockRowWidth: number = 0;
   @State contextSheetOpen: boolean = false;
   @State contextSheetItem: UnifiedReviewItem | undefined = undefined;
   @State contextSheetTab: OverviewContextTab = 'diff';
@@ -1674,64 +1676,49 @@ export struct OverviewDetailPage {
     });
   }
 
+  private permissionActions(perm: PermissionRequest): DockAction[] {
+    const s = overviewStrings(this.lang);
+    const actions: DockAction[] = [{ id: 'later', label: s.detailLater, tone: 'plain' }];
+    if (batchDenyOption(perm) !== undefined) {
+      actions.push({ id: 'deny', label: s.detailDeny, tone: 'danger' });
+    }
+    const always = this.findAllowAlwaysOption(perm);
+    if (always !== undefined) {
+      const label = always.optionId === '__kettu_allow_session__' ? s.detailAllowSession : s.detailAllowAlways;
+      actions.push({ id: 'always', label, tone: 'plain' });
+    }
+    if (perm.options.length > 0) {
+      actions.push({
+        id: 'once',
+        label: s.detailAllowOnce,
+        tone: permissionRiskOf(perm) === 'destructive' ? 'main_danger' : 'main',
+      });
+    }
+    return actions;
+  }
+
+  private onPermissionAction(item: UnifiedReviewItem, need: NeedItem, perm: PermissionRequest, id: string): void {
+    if (id === 'later') {
+      void this.deferActiveItem(item);
+      return;
+    }
+    let option: PermissionOption | undefined = undefined;
+    if (id === 'deny') option = batchDenyOption(perm);
+    else if (id === 'always') option = this.findAllowAlwaysOption(perm);
+    else if (id === 'once') option = batchAllowOnceOption(perm) ?? perm.options[0];
+    if (option !== undefined) void this.submitPlainPermission(item, need, perm, option);
+  }
+
   @Builder
   private PlainPermissionDockButtons(item: UnifiedReviewItem, need: NeedItem, perm: PermissionRequest) {
-    Row({ space: 8 }) {
-      Text(overviewStrings(this.lang).detailLater)
-        .fontSize(scaledFont(13, this.textStep()))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink2)
-        .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-        .borderRadius(11)
-        .backgroundColor(this.palette.subtle)
-        .onClick((): void => { void this.deferActiveItem(item); });
-
-      if (batchDenyOption(perm) !== undefined) {
-        Text(overviewStrings(this.lang).detailDeny)
-          .fontSize(scaledFont(13.5, this.textStep()))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.dangerStrong)
-          .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-          .borderRadius(11)
-          .backgroundColor(this.palette.dangerTint)
-          .opacity(this.submitting ? 0.5 : 1)
-          .onClick((): void => { void this.submitPlainPermission(item, need, perm, batchDenyOption(perm)!); });
-      }
-
-      if (this.findAllowAlwaysOption(perm) !== undefined) {
-        Text(this.findAllowAlwaysOption(perm)!.optionId === '__kettu_allow_session__'
-          ? overviewStrings(this.lang).detailAllowSession
-          : overviewStrings(this.lang).detailAllowAlways)
-          .fontSize(scaledFont(13, this.textStep()))
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink)
-          .padding({ left: 11, right: 11, top: 10, bottom: 10 })
-          .borderRadius(11)
-          .backgroundColor(this.palette.subtle)
-          .border({ width: 0.5, color: this.palette.line })
-          .opacity(this.submitting ? 0.5 : 1)
-          .onClick((): void => { void this.submitPlainPermission(item, need, perm, this.findAllowAlwaysOption(perm)!); });
-      }
-
-      if (batchAllowOnceOption(perm) !== undefined || perm.options.length > 0) {
-        Text(overviewStrings(this.lang).detailAllowOnce)
-          .fontSize(scaledFont(13.5, this.textStep()))
-          .fontWeight(FontWeight.Medium)
-          .fontColor('#FFFFFF')
-          .textAlign(TextAlign.Center)
-          .layoutWeight(1)
-          .padding({ top: 10, bottom: 10 })
-          .borderRadius(11)
-          .backgroundColor(permissionRiskOf(perm) === 'destructive' ? this.palette.danger : this.palette.control)
-          .opacity(this.submitting ? 0.5 : 1)
-          .onClick((): void => {
-            const opt = batchAllowOnceOption(perm) ?? perm.options[0];
-            void this.submitPlainPermission(item, need, perm, opt);
-          });
-      }
-    }
-    .width('100%')
-    .alignItems(VerticalAlign.Center);
+    DockActionRow({
+      actions: this.permissionActions(perm),
+      rowWidth: this.dockRowWidth,
+      busy: this.submitting,
+      palette: this.palette,
+      textSizeIndex: this.textStep(),
+      onAction: (id: string): void => this.onPermissionAction(item, need, perm, id),
+    });
   }
 
   @Builder
@@ -1777,57 +1764,33 @@ export struct OverviewDetailPage {
     return base.length > 0 ? s.detailBotDeliveryMerge.replace('{base}', base) : s.detailBotDeliveryMergeAny;
   }
 
-  /** The main button has a row of its own; the others share the next one, or wrap when too long. */
+  private deliveryDockActions(req: BotRequest): DockAction[] {
+    const available = this.botDeliveryActions(req);
+    const actions: DockAction[] = [];
+    if (available.includes('discard')) {
+      actions.push({ id: 'discard', label: this.botDeliveryActionLabel(req, 'discard'), tone: 'danger' });
+    }
+    if (available.includes('push_pr')) {
+      actions.push({ id: 'push_pr', label: this.botDeliveryActionLabel(req, 'push_pr'), tone: 'plain' });
+    }
+    if (available.includes('continue')) {
+      actions.push({ id: 'continue', label: this.botDeliveryActionLabel(req, 'continue'), tone: 'main' });
+    } else if (available.includes('merge')) {
+      actions.push({ id: 'merge', label: this.botDeliveryActionLabel(req, 'merge'), tone: 'main' });
+    }
+    return actions;
+  }
+
   @Builder
   private BotDeliveryDockButtons(item: UnifiedReviewItem, req: BotRequest) {
-    if (this.botDeliveryActions(req).includes('continue')) {
-      this.BotDeliveryMainButton(item, req, 'continue');
-    } else if (this.botDeliveryActions(req).includes('merge')) {
-      this.BotDeliveryMainButton(item, req, 'merge');
-    }
-
-    Flex({ wrap: FlexWrap.Wrap, space: { main: LengthMetrics.vp(8), cross: LengthMetrics.vp(8) } }) {
-      if (this.botDeliveryActions(req).includes('discard')) {
-        this.BotDeliveryOtherButton(item, req, 'discard');
-      }
-      if (this.botDeliveryActions(req).includes('push_pr')) {
-        this.BotDeliveryOtherButton(item, req, 'push_pr');
-      }
-    }
-    .width('100%');
-  }
-
-  @Builder
-  private BotDeliveryMainButton(item: UnifiedReviewItem, req: BotRequest, action: BotDeliveryAction) {
-    Text(this.botDeliveryActionLabel(req, action))
-      .fontSize(scaledFont(13.5, this.textStep()))
-      .fontWeight(FontWeight.Medium)
-      .fontColor('#FFFFFF')
-      .textAlign(TextAlign.Center)
-      .maxLines(2)
-      .textOverflow({ overflow: TextOverflow.Ellipsis })
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      .borderRadius(11)
-      .backgroundColor(this.palette.control)
-      .opacity(this.submitting ? 0.5 : 1)
-      .onClick((): void => { void this.submitBotDelivery(item, req, action); });
-  }
-
-  @Builder
-  private BotDeliveryOtherButton(item: UnifiedReviewItem, req: BotRequest, action: BotDeliveryAction) {
-    Text(this.botDeliveryActionLabel(req, action))
-      .fontSize(scaledFont(13, this.textStep()))
-      .fontWeight(FontWeight.Medium)
-      .fontColor(action === 'discard' ? this.palette.dangerStrong : this.palette.ink)
-      .textAlign(TextAlign.Center)
-      .flexGrow(1)
-      .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-      .borderRadius(11)
-      .backgroundColor(action === 'discard' ? this.palette.dangerTint : this.palette.subtle)
-      .border({ width: 0.5, color: action === 'discard' ? this.palette.dangerTint : this.palette.line })
-      .opacity(this.submitting ? 0.5 : 1)
-      .onClick((): void => { void this.submitBotDelivery(item, req, action); });
+    DockActionRow({
+      actions: this.deliveryDockActions(req),
+      rowWidth: this.dockRowWidth,
+      busy: this.submitting,
+      palette: this.palette,
+      textSizeIndex: this.textStep(),
+      onAction: (id: string): void => { void this.submitBotDelivery(item, req, id as BotDeliveryAction); },
+    });
   }
 
   @Builder
