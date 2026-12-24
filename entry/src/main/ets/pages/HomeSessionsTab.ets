@@ -1145,12 +1145,12 @@ export struct HomeSessionsTab {
     return this.palette.ink3;
   }
 
-  private pinnedBotKey(entry: HomePinnedBotItem, showHostSecondLine: boolean, showPinIcon: boolean): string {
+  private pinnedBotKey(entry: HomePinnedBotItem, showHostSecondLine: boolean): string {
     const b = entry.bot;
-    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${showPinIcon ? 1 : 0}:${this.tick}`;
+    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
   }
 
-  private pinnedNodeKey(node: HomeNode, scope: string, showHostSecondLine: boolean, showPinIcon: boolean): string {
+  private pinnedNodeKey(node: HomeNode, scope: string, showHostSecondLine: boolean): string {
     const muted = node.session !== undefined && this.store.isSessionMuted(node.session.id) ? 1 : 0;
     const wt = node.session?.worktree !== undefined ? 1 : 0;
     const swarmMembers = node.session !== undefined ? this.store.swarmSidebarMembersFor(node.session.id) : [];
@@ -1158,18 +1158,17 @@ export struct HomeSessionsTab {
       ? `${this.store.swarmRevision}:${swarmMembers.map((m: SwarmSidebarMember): string =>
         `${m.name}/${m.working ? 1 : 0}/${m.needsYou ? 1 : 0}`).join(',')}`
       : '0';
-    return `pnode:${homeNodeKey(node)}:${homeNodeTitle(node)}:${scope}:${muted}:${wt}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(node.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${showPinIcon ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
+    return `pnode:${homeNodeKey(node)}:${homeNodeTitle(node)}:${scope}:${muted}:${wt}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(node.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
   }
 
   private projectRowKey(
     item: HomeProjectRowModel,
     showHostPill: boolean,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
   ): string {
     const pinnedAt = projectRowPinnedAt(item) ?? 0;
     const pinScope = projectRowPinScope(item) ?? '';
-    return `${item.id}:${item.updatedAt}:${item.line.kind}:${item.line.nodes.length}:${item.hasUnread ? 1 : 0}:${pinnedAt}:${pinScope}:${this.store.hostSupportsSidebarPins(item.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(item.hostId) ? 1 : 0}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${showHostPill ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${showPinIcon ? 1 : 0}:${this.tick}`;
+    return `${item.id}:${item.updatedAt}:${item.line.kind}:${item.line.nodes.length}:${item.hasUnread ? 1 : 0}:${pinnedAt}:${pinScope}:${this.store.hostSupportsSidebarPins(item.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(item.hostId) ? 1 : 0}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${showHostPill ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
   }
 
   private treeSessionRowKey(node: HomeNode, hostOnline: boolean): string {
@@ -1187,7 +1186,6 @@ export struct HomeSessionsTab {
     item: HomeProjectRowModel,
     showHostPill: boolean,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
   ): string {
     const expanded = this.isTreeItemExpanded(item);
     const hostOnline = this.store.isHostConnected(item.hostId);
@@ -1200,7 +1198,7 @@ export struct HomeSessionsTab {
         childSigs.push(this.treeSessionRowKey(visible[i], hostOnline));
       }
     }
-    return `tblk:${item.id}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${pinnedAt}:${pinScope}:${this.store.hostSupportsSidebarPins(item.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${showPinIcon ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
+    return `tblk:${item.id}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${pinnedAt}:${pinScope}:${this.store.hostSupportsSidebarPins(item.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
   }
 
   private hostGroupBrowseKey(group: HomeHostProjectGroup, index: number): string {
@@ -1209,20 +1207,20 @@ export struct HomeSessionsTab {
     const itemKeys: string[] = [];
     if (isOpen) {
       for (let i = 0; i < group.pinnedBots.length; i++) {
-        itemKeys.push(this.pinnedBotKey(group.pinnedBots[i], false, true));
+        itemKeys.push(this.pinnedBotKey(group.pinnedBots[i], false));
       }
       for (let i = 0; i < group.pinnedProjects.length; i++) {
         itemKeys.push(treeMode
-          ? this.treeProjectBlockKey(group.pinnedProjects[i], false, false, true)
-          : this.projectRowKey(group.pinnedProjects[i], false, false, true));
+          ? this.treeProjectBlockKey(group.pinnedProjects[i], false, false)
+          : this.projectRowKey(group.pinnedProjects[i], false, false));
       }
       for (let i = 0; i < group.pinnedNodes.length; i++) {
-        itemKeys.push(this.pinnedNodeKey(group.pinnedNodes[i], 'global', false, true));
+        itemKeys.push(this.pinnedNodeKey(group.pinnedNodes[i], 'global', false));
       }
       for (let i = 0; i < group.unpinnedItems.length; i++) {
         itemKeys.push(treeMode
-          ? this.treeProjectBlockKey(group.unpinnedItems[i], false, false, false)
-          : this.projectRowKey(group.unpinnedItems[i], false, false, false));
+          ? this.treeProjectBlockKey(group.unpinnedItems[i], false, false)
+          : this.projectRowKey(group.unpinnedItems[i], false, false));
       }
     }
     return `hgrp:${group.host.id}:${index}:${treeMode ? 'tree' : 'drill'}:${isOpen ? 1 : 0}:${group.allInPinned ? 1 : 0}:${group.visibleProjectCount}:${group.hiddenEmptyCount}:${group.waitingCount}:${group.runningCount}:${this.store.hostSupportsSidebarPins(group.host.id) ? 1 : 0}:${group.host.signal ?? ''}:${group.host.connection}:${group.host.relayOrigin ?? ''}:${group.host.relayRegion ?? ''}:${group.host.relayIsOwn === true ? 1 : 0}:${group.host.relayPreference ?? 'auto'}:${this.store.homeProjectSort}:${this.store.homeShowEmptyProjects ? 1 : 0}:${this.tick}|${itemKeys.join(';')}`;
@@ -1737,7 +1735,6 @@ export struct HomeSessionsTab {
   private PinnedBotRow(
     entry: HomePinnedBotItem,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
     fromPinned: boolean,
   ) {
     Column() {
@@ -1770,9 +1767,6 @@ export struct HomeSessionsTab {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1);
 
-            if (showPinIcon) {
-              KettuIcon({ icon: 'pin', iconSize: 11.5, tint: this.palette.faint });
-            }
 
             if (this.pinnedBotWaitingCount(entry.bot) > 0) {
               Text(String(this.pinnedBotWaitingCount(entry.bot)))
@@ -1856,7 +1850,6 @@ export struct HomeSessionsTab {
   private PinnedNodeRow(
     node: HomeNode,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
     fromPinned: boolean,
   ) {
     Column({ space: 0 }) {
@@ -1929,9 +1922,6 @@ export struct HomeSessionsTab {
               }
               if (node.session !== undefined && this.store.isSessionMuted(node.session.id)) {
                 KettuIcon({ icon: 'bell-off', iconSize: 12, tint: this.palette.faint });
-              }
-              if (showPinIcon) {
-                KettuIcon({ icon: 'pin', iconSize: 11.5, tint: this.palette.faint });
               }
               if (homeNodeUnseen(node)) {
                 Column().width(6.5).height(6.5).borderRadius(3.25).backgroundColor(this.palette.control);
@@ -2020,7 +2010,6 @@ export struct HomeSessionsTab {
     item: HomeProjectRowModel,
     showHostPill: boolean,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
     fromPinned: boolean,
   ) {
     Column() {
@@ -2074,9 +2063,6 @@ export struct HomeSessionsTab {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1);
 
-            if (showPinIcon && isProjectRowPinned(item)) {
-              KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
-            }
 
             if (showHostPill) {
               Row({ space: 3 }) {
@@ -2155,7 +2141,6 @@ export struct HomeSessionsTab {
     item: HomeProjectRowModel,
     showHostPill: boolean,
     showHostSecondLine: boolean,
-    showPinIcon: boolean,
     fromPinned: boolean,
   ) {
     Row({ space: 8 }) {
@@ -2200,9 +2185,6 @@ export struct HomeSessionsTab {
       .layoutWeight(1)
       .alignItems(HorizontalAlign.Start);
 
-      if (showPinIcon && isProjectRowPinned(item)) {
-        KettuIcon({ icon: 'pin', iconSize: 12, tint: this.palette.faint });
-      }
 
       if (showHostPill) {
         Text(item.hostName)
@@ -2813,17 +2795,17 @@ export struct HomeSessionsTab {
               if (!this.pinnedCollapsed) {
                 ForEach(this.currentSnapshot().pinned.bots, (entry: HomePinnedBotItem) => {
                   ListItem() {
-                    this.PinnedBotRow(entry, this.isSeveral(), false, true);
+                    this.PinnedBotRow(entry, this.isSeveral(), true);
                   }
                   .swipeAction({
                     start: { builder: (): void => this.PinnedBotSwipeStart(entry.bot, true) },
                   });
-                }, (entry: HomePinnedBotItem): string => this.pinnedBotKey(entry, this.isSeveral(), false));
+                }, (entry: HomePinnedBotItem): string => this.pinnedBotKey(entry, this.isSeveral()));
 
                 if (this.isTreeMode()) {
                   ForEach(this.currentSnapshot().pinned.projects, (entry: HomePinnedProjectItem) => {
                     ListItem() {
-                      this.TreeProjectHeaderRow(entry.row, false, this.isSeveral(), false, true);
+                      this.TreeProjectHeaderRow(entry.row, false, this.isSeveral(), true);
                     }
                     if (this.isTreeItemExpanded(entry.row)) {
                       ForEach(this.treeVisibleSessionsForProject(entry.row), (node: HomeNode) => {
@@ -2841,29 +2823,29 @@ export struct HomeSessionsTab {
                       }
                     }
                   }, (entry: HomePinnedProjectItem): string =>
-                    `pp:${entry.scope}:${this.treeProjectBlockKey(entry.row, false, this.isSeveral(), false)}`);
+                    `pp:${entry.scope}:${this.treeProjectBlockKey(entry.row, false, this.isSeveral())}`);
                 } else {
                   ForEach(this.currentSnapshot().pinned.projects, (entry: HomePinnedProjectItem) => {
                     ListItem() {
-                      this.ProjectCardRow(entry.row, false, this.isSeveral(), false, true);
+                      this.ProjectCardRow(entry.row, false, this.isSeveral(), true);
                     }
                     .swipeAction({
                       end: entry.row.hasUnread ? { builder: (): void => this.MarkReadSwipe(entry.row) } : undefined,
                     });
                   }, (entry: HomePinnedProjectItem): string =>
-                    `pp:${entry.scope}:${this.projectRowKey(entry.row, false, this.isSeveral(), false)}`);
+                    `pp:${entry.scope}:${this.projectRowKey(entry.row, false, this.isSeveral())}`);
                 }
 
                 ForEach(this.currentSnapshot().pinned.nodes, (entry: HomePinnedNodeItem) => {
                   ListItem() {
-                    this.PinnedNodeRow(entry.node, this.isSeveral(), false, true);
+                    this.PinnedNodeRow(entry.node, this.isSeveral(), true);
                   }
                   .swipeAction({
                     start: { builder: (): void => this.TreeSessionSwipeStart(entry.node, true) },
                     end: { builder: (): void => this.TreeSessionSwipeEnd(entry.node) },
                   });
                 }, (entry: HomePinnedNodeItem): string =>
-                  this.pinnedNodeKey(entry.node, entry.scope, this.isSeveral(), false));
+                  this.pinnedNodeKey(entry.node, entry.scope, this.isSeveral()));
               }
             }
           }
@@ -2913,18 +2895,18 @@ export struct HomeSessionsTab {
                     // Computer-pinned Bots
                     ForEach(group.pinnedBots, (entry: HomePinnedBotItem) => {
                       ListItem() {
-                        this.PinnedBotRow(entry, false, true, false);
+                        this.PinnedBotRow(entry, false, false);
                       }
                       .swipeAction({
                         start: { builder: (): void => this.PinnedBotSwipeStart(entry.bot, false) },
                       });
-                    }, (entry: HomePinnedBotItem): string => this.pinnedBotKey(entry, false, true));
+                    }, (entry: HomePinnedBotItem): string => this.pinnedBotKey(entry, false));
 
                     // Computer-pinned Projects
                     if (this.isTreeMode()) {
                       ForEach(group.pinnedProjects, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.TreeProjectHeaderRow(item, false, false, true, false);
+                          this.TreeProjectHeaderRow(item, false, false, false);
                         }
                         if (this.isTreeItemExpanded(item)) {
                           ForEach(this.treeVisibleSessionsForProject(item), (node: HomeNode) => {
@@ -2941,40 +2923,40 @@ export struct HomeSessionsTab {
                             this.TreeProjectFooter(item);
                           }
                         }
-                      }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, false, false, true));
+                      }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, false, false));
                     } else if (this.isCustomSort() && this.store.isHostConnected(group.host.id)) {
                       ForEach(group.pinnedProjects, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.ProjectCardRow(item, false, false, true, false);
+                          this.ProjectCardRow(item, false, false, false);
                         }
                         .swipeAction({
                           end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                         });
-                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false, true))
+                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false))
                         .onMove((from: number, to: number): void => {
                           this.handleProjectMove(group.pinnedProjects, from, to, true);
                         });
                     } else {
                       ForEach(group.pinnedProjects, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.ProjectCardRow(item, false, false, true, false);
+                          this.ProjectCardRow(item, false, false, false);
                         }
                         .swipeAction({
                           end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                         });
-                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false, true));
+                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false));
                     }
 
                     // Computer-pinned Sessions & Tasks
                     ForEach(group.pinnedNodes, (node: HomeNode) => {
                       ListItem() {
-                        this.PinnedNodeRow(node, false, true, false);
+                        this.PinnedNodeRow(node, false, false);
                       }
                       .swipeAction({
                         start: { builder: (): void => this.TreeSessionSwipeStart(node, false) },
                         end: { builder: (): void => this.TreeSessionSwipeEnd(node) },
                       });
-                    }, (node: HomeNode): string => this.pinnedNodeKey(node, 'global', false, true));
+                    }, (node: HomeNode): string => this.pinnedNodeKey(node, 'global', false));
 
                     // Unpinned Projects (or empty state)
                     if (group.unpinnedItems.length === 0 && group.hiddenEmptyCount > 0) {
@@ -2999,7 +2981,7 @@ export struct HomeSessionsTab {
                     } else if (this.isTreeMode()) {
                       ForEach(group.unpinnedItems, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.TreeProjectHeaderRow(item, false, false, false, false);
+                          this.TreeProjectHeaderRow(item, false, false, false);
                         }
                         if (this.isTreeItemExpanded(item)) {
                           ForEach(this.treeVisibleSessionsForProject(item), (node: HomeNode) => {
@@ -3016,29 +2998,29 @@ export struct HomeSessionsTab {
                             this.TreeProjectFooter(item);
                           }
                         }
-                      }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, false, false, false));
+                      }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, false, false));
                     } else if (this.isCustomSort() && this.store.isHostConnected(group.host.id)) {
                       // Direct hold-and-drag reorder among unpinned projects within this computer group
                       ForEach(group.unpinnedItems, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.ProjectCardRow(item, false, false, false, false);
+                          this.ProjectCardRow(item, false, false, false);
                         }
                         .swipeAction({
                           end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                         });
-                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false, false))
+                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false))
                         .onMove((from: number, to: number): void => {
                           this.handleProjectMove(group.unpinnedItems, from, to, true);
                         });
                     } else {
                       ForEach(group.unpinnedItems, (item: HomeProjectRowModel) => {
                         ListItem() {
-                          this.ProjectCardRow(item, false, false, false, false);
+                          this.ProjectCardRow(item, false, false, false);
                         }
                         .swipeAction({
                           end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                         });
-                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false, false));
+                      }, (item: HomeProjectRowModel): string => this.projectRowKey(item, false, false));
                     }
                   }
                 }
@@ -3077,7 +3059,7 @@ export struct HomeSessionsTab {
             } else if (this.isTreeMode()) {
               ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
                 ListItem() {
-                  this.TreeProjectHeaderRow(item, this.isSeveral(), false, false, false);
+                  this.TreeProjectHeaderRow(item, this.isSeveral(), false, false);
                 }
                 if (this.isTreeItemExpanded(item)) {
                   ForEach(this.treeVisibleSessionsForProject(item), (node: HomeNode) => {
@@ -3094,29 +3076,29 @@ export struct HomeSessionsTab {
                     this.TreeProjectFooter(item);
                   }
                 }
-              }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, this.isSeveral(), false, false));
+              }, (item: HomeProjectRowModel): string => this.treeProjectBlockKey(item, this.isSeveral(), false));
             } else if (this.isCustomSort()) {
               // Direct hold-and-drag reorder in flat (phone-only) or single-host (host-synced) mode
               ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
                 ListItem() {
-                  this.ProjectCardRow(item, this.isSeveral(), false, false, false);
+                  this.ProjectCardRow(item, this.isSeveral(), false, false);
                 }
                 .swipeAction({
                   end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                 });
-              }, (item: HomeProjectRowModel): string => this.projectRowKey(item, this.isSeveral(), false, false))
+              }, (item: HomeProjectRowModel): string => this.projectRowKey(item, this.isSeveral(), false))
                 .onMove((from: number, to: number): void => {
                   this.handleProjectMove(this.currentSnapshot().flatItems, from, to, !this.isSeveral());
                 });
             } else {
               ForEach(this.currentSnapshot().flatItems, (item: HomeProjectRowModel) => {
                 ListItem() {
-                  this.ProjectCardRow(item, this.isSeveral(), false, false, false);
+                  this.ProjectCardRow(item, this.isSeveral(), false, false);
                 }
                 .swipeAction({
                   end: item.hasUnread ? { builder: (): void => this.MarkReadSwipe(item) } : undefined,
                 });
-              }, (item: HomeProjectRowModel): string => this.projectRowKey(item, this.isSeveral(), false, false));
+              }, (item: HomeProjectRowModel): string => this.projectRowKey(item, this.isSeveral(), false));
             }
           }
         }
