@@ -4,6 +4,8 @@
 // ported from Kettu for iOS RequestDock.swift, RequestChoices.swift, McpDocks.swift, and SheetParts.swift.
 
 import {
+  AnswerPause,
+  askedRequestOf,
   boxAllowStep,
   botGrantLevelsUpTo,
   botTargetAccessRequestedLevel,
@@ -19,6 +21,7 @@ import {
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
   mcpChangeTurnsOn,
+  pagerIndex,
   parseMarkdown,
   permissionAllows,
   entryCommandText,
@@ -76,6 +79,7 @@ import type {
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -84,6 +88,7 @@ import { formatRequestBytes, requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
@@ -137,7 +142,19 @@ export struct RequestDock {
   @State pubNotes: string = '';
   // Bot target access downgrade level state
   @State botGrantLevel: BotGrantLevel = 'read';
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
   private lastRequestId: string = '';
+  private lastSessionId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    const req = this.current();
+    if (waits && req !== undefined) {
+      showSwitchedTitle(this.getUIContext(), this.headlineFor(req), this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   private secondTap: SecondTap = new SecondTap();
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
@@ -150,19 +167,35 @@ export struct RequestDock {
   onOpenDecisionCompare: (entry: DecisionEntry, selectedOptionId: string) => void = () => {};
 
   aboutToAppear(): void {
+    this.lastSessionId = this.sessionId;
     this.syncActiveRequestState();
+    this.pauseIfMoved();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  private pauseIfMoved(): void {
+    const req = this.current();
+    this.pause.show(req === undefined ? undefined : askedRequestOf(this.sessionId, req));
   }
 
   onRequestsChanged(): void {
     if (this.requests.length === 0) {
       this.activeIndex = 0;
       this.lastRequestId = '';
+      this.pauseIfMoved();
       return;
     }
-    if (this.activeIndex >= this.requests.length) {
-      this.activeIndex = this.requests.length - 1;
+    if (this.sessionId !== this.lastSessionId) {
+      this.lastSessionId = this.sessionId;
+      this.pause.choose();
     }
+    this.activeIndex = pagerIndex(
+      this.requests.map((r: OpenRequest): string => r.id), this.lastRequestId, this.activeIndex);
     this.syncActiveRequestState();
+    this.pauseIfMoved();
   }
 
   private current(): OpenRequest | undefined {
@@ -252,6 +285,8 @@ export struct RequestDock {
     this.activeIndex = (this.activeIndex + delta + len) % len;
     this.syncActiveRequestState();
     this.secondTap.choose(this.lastRequestId);
+    this.pause.choose();
+    this.pauseIfMoved();
   }
 
   private iconFor(req: OpenRequest): string {
@@ -706,6 +741,7 @@ export struct RequestDock {
   }
 
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
+    if (this.answersWait) return;
     if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && this.allowStep(req) !== 'now')) {
       if (this.allowStep(req) === 'elsewhere') this.onOpenRequest(req.entry?.id ?? req.id);
       else this.setTargetOpen(true);
@@ -843,7 +879,7 @@ export struct RequestDock {
 
   private async submitPlanBuild(req: OpenRequest): Promise<void> {
     const perm = req.entry?.permission;
-    if (!this.online || this.busy || perm === undefined) return;
+    if (!this.online || this.busy || this.answersWait || perm === undefined) return;
     const optionId = this.planOptionId.length > 0 ? this.planOptionId : preferredPlanOptionId(perm.options);
     if (optionId.length === 0) return;
     this.busy = true;
@@ -860,7 +896,7 @@ export struct RequestDock {
     const perm = req.entry?.permission;
     const fb = perm !== undefined ? planFeedbackOption(perm.options) : undefined;
     const trimmed = this.planFeedback.trim();
-    if (!this.online || this.busy || perm === undefined || fb === undefined || trimmed.length === 0) return;
+    if (!this.online || this.busy || this.answersWait || perm === undefined || fb === undefined || trimmed.length === 0) return;
     this.busy = true;
     try {
       this.confirmShown(req);
@@ -877,7 +913,7 @@ export struct RequestDock {
 
   private async submitPublish(req: OpenRequest, decision: 'confirm' | 'later'): Promise<void> {
     const pub = req.entry?.marketPublish;
-    if (!this.online || this.busy || pub === undefined) return;
+    if (!this.online || this.busy || this.answersWait || pub === undefined) return;
     const needsHandle = pub.action === 'publish' && (pub.suggestedPublisher?.length ?? 0) > 0;
     if (decision === 'confirm' && needsHandle && !isValidPublisherHandle(this.pubHandle)) {
       this.dockError = requestStrings(this.lang).publisherHandleInvalid;
@@ -901,7 +937,7 @@ export struct RequestDock {
 
   private async submitReport(req: OpenRequest, send: boolean): Promise<void> {
     const rep = req.entry?.problemReport;
-    if (!this.online || this.busy || rep === undefined) return;
+    if (!this.online || this.busy || this.answersWait || rep === undefined) return;
     this.busy = true;
     this.dockError = '';
     try {
@@ -924,7 +960,7 @@ export struct RequestDock {
     decision: SshAccessDecision,
     durationMinutes?: SshLeaseDurationMinutes,
   ): Promise<void> {
-    if (!this.online || this.busy) return;
+    if (!this.online || this.busy || this.answersWait) return;
     this.busy = true;
     this.dockError = '';
     try {
@@ -944,7 +980,7 @@ export struct RequestDock {
     canary?: boolean,
     canaryAlias?: string,
   ): Promise<void> {
-    if (!this.online || this.busy) return;
+    if (!this.online || this.busy || this.answersWait) return;
     this.busy = true;
     this.dockError = '';
     try {
@@ -959,7 +995,7 @@ export struct RequestDock {
   }
 
   private async submitSshRollout(req: OpenRequest, decision: SshRolloutDecision): Promise<void> {
-    if (!this.online || this.busy) return;
+    if (!this.online || this.busy || this.answersWait) return;
     this.busy = true;
     this.dockError = '';
     try {
@@ -979,7 +1015,7 @@ export struct RequestDock {
     optionId?: string,
     note?: string,
   ): Promise<void> {
-    if (!this.online || this.busy) return;
+    if (!this.online || this.busy || this.answersWait) return;
     this.busy = true;
     this.dockError = '';
     try {
@@ -1092,6 +1128,7 @@ export struct RequestDock {
           .maxLines(this.lineFits() ? 20 : 1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
+          .opacity(this.titleOpacity)
           .onClick((): void => { if (this.showsPermissionLine()) this.setTargetOpen(!this.targetOpen()); });
 
         if (this.showsPermissionLine()) {
@@ -1226,6 +1263,31 @@ export struct RequestDock {
             .width('100%');
         }
 
+        // Built anew for each request, so a finger already down on the last one's button answers nothing.
+        ForEach([this.current()!.id], (_id: string) => {
+          this.DockAnswers();
+        }, (id: string): string => id);
+
+        // Secondary Reply instead pill when pager or countdown took the top-right slot
+        if (!this.hideReplyInstead && this.replyBelow()) {
+          Row({ space: 5 }) {
+            KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
+            Text(requestStrings(this.lang).replyInstead)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontColor(this.palette.ink3);
+          }
+          .padding({ top: 2, bottom: 2 })
+          .onClick((): void => this.onReplyInstead());
+        }
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Center);
+  }
+
+  /** Everything that answers the request shown. */
+  @Builder
+  private DockAnswers() {
+      Column({ space: 10 }) {
         // Body & Actions by kind
         if (this.current()!.kind === 'plan' && this.current()!.entry?.permission !== undefined) {
           if (this.planKeepMode) {
@@ -1769,21 +1831,10 @@ export struct RequestDock {
             .width('100%');
           }
         }
-
-        // Secondary Reply instead pill when pager or countdown took the top-right slot
-        if (!this.hideReplyInstead && this.replyBelow()) {
-          Row({ space: 5 }) {
-            KettuIcon({ icon: 'keyboard', iconSize: 13, tint: this.palette.ink3 });
-            Text(requestStrings(this.lang).replyInstead)
-              .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontColor(this.palette.ink3);
-          }
-          .padding({ top: 2, bottom: 2 })
-          .onClick((): void => this.onReplyInstead());
-        }
       }
       .width('100%')
-      .alignItems(HorizontalAlign.Center);
+      .enabled(!this.answersWait)
+      .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1);
   }
 
   build() {

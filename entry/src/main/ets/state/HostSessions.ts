@@ -1,6 +1,10 @@
+import { OwnAnswers, answerNameOf } from '../../../../../kettu_kit/src/main/ets/index';
 import type { DiscoveryAnswerResult, DiscoveryRequestEvent } from '../../../../../kettu_kit/src/main/ets/index';
 import { LiveSessions } from './LiveSessions';
 import type { LiveSessionRequest, LiveSessionUpdate } from './LiveSessions';
+
+/** The answers given on this phone, on any page and to any computer. */
+export const ownAnswers: OwnAnswers = new OwnAnswers();
 
 interface PendingCall {
   method: string;
@@ -46,7 +50,19 @@ export class HostSessions {
 
   call(request: LiveSessionRequest, upload?: Uint8Array): Promise<LiveSessionUpdate> {
     return new Promise((resolve, reject) => {
-      this.calls.set(request.id, { method: request.method, resolve, reject });
+      const answer = answerNameOf(request.method, request.params);
+      ownAnswers.sending(answer);
+      this.calls.set(request.id, {
+        method: request.method,
+        resolve: (update: LiveSessionUpdate): void => {
+          ownAnswers.sent(answer);
+          resolve(update);
+        },
+        reject: (error: Error): void => {
+          ownAnswers.failed(answer);
+          reject(error);
+        },
+      });
       void this.send(JSON.stringify(request), upload).catch((error: Error) => this.fail(request.id, error));
     });
   }

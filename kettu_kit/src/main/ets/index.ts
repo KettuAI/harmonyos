@@ -47,6 +47,7 @@ export * from './model/WorktreeRemoval';
 export * from './model/OverviewModels';
 export * from './model/OverviewInboxModel';
 export * from './model/AgentInboxModels';
+export * from './model/AnswerPause';
 export * from './model/ReviewDesk';
 export * from './model/HomeTree';
 export * from './model/InboxSort';
