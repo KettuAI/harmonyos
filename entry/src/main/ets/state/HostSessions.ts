@@ -121,7 +121,8 @@ export class HostSessions {
     clearTimeout(this.frame);
     this.frame = undefined;
     this.updates.clear();
-    for (const id of this.calls.keys()) this.fail(id, new Error('offline'));
+    // The link says `offline` for a call it never sent; for the rest nobody knows.
+    for (const id of this.calls.keys()) this.fail(id, new Error('host_restarted'));
     this.wire.reset();
   }
 

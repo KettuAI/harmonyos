@@ -314,6 +314,13 @@ export struct SessionDetailPage {
 
   private syncThreadRefs(): void {
     this.threadRefs.sync(this.store, this.sessionId.split('/')[0], this.strings.language);
+    // The message that switched it arrived though its answer did not.
+    if (this.switchingToAgentId.length > 0 &&
+      this.switchingToAgentId === this.store.findSession(this.sessionId)?.agentId) this.chooseSwitchAgent('', false);
+  }
+
+  private unsureWords(): string {
+    return sessionStrings(this.strings.language).sendUnsure.replace('{host}', this.store.activeHost?.name ?? '');
   }
 
   /**
@@ -548,6 +555,17 @@ export struct SessionDetailPage {
   private isThreadRunning(): boolean {
     const status = this.store.activeThread.status;
     return status === 'running' || status === 'awaiting_permission';
+  }
+
+  /** Whether the plan shown is what the turn that runs works through. */
+  private isPlanRunning(): boolean {
+    return this.isThreadRunning() && this.store.activeThread.planOwnTurn === true;
+  }
+
+  /** When the running turn began, by this phone's clock; 0 when the computer did not say. */
+  private turnStartedAt(): number {
+    const at = this.store.activeThread.startedAt ?? 0;
+    return at > 0 ? this.store.onPhoneClock(this.sessionId.split('/')[0], at) : 0;
   }
 
   private reachedPlanLimit(): UsageLimitsWindow | null {
@@ -951,7 +969,7 @@ export struct SessionDetailPage {
 
   private showsAlsoOpenCapsule(): boolean {
     return !this.finding &&
-      !planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) &&
+      !planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) &&
       !this.showsBotWorkHeaderPill() &&
       this.otherViewers().length > 0;
   }
@@ -1851,7 +1869,7 @@ export struct SessionDetailPage {
               if (this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission') {
                 RunStatusLine({
                   status: this.store.activeThread.status, entries: this.store.activeThread.entries,
-                  startedAt: this.store.activeThread.startedAt ?? 0, tokens: this.store.activeThread.tokensUsed ?? 0,
+                  startedAt: this.turnStartedAt(), tokens: this.store.activeThread.tokensUsed ?? 0,
                   palette: this.palette, language: this.strings.language, textSizeIndex: this.store.textSizeIndex,
                 });
               }
@@ -1872,7 +1890,7 @@ export struct SessionDetailPage {
               .padding({
                 left: THREAD_HORIZONTAL_INSET_VP,
                 right: THREAD_HORIZONTAL_INSET_VP,
-                top: planStripVisible(this.store.activeThread.plan ?? [], this.isThreadRunning()) ? 52 : 16,
+                top: planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) ? 52 : 16,
                 bottom: 18,
               })
               .onAreaChange((_old: Area, next: Area): void => {
@@ -1900,7 +1918,7 @@ export struct SessionDetailPage {
             palette: this.palette,
             isDark: this.isDark,
             textSizeIndex: this.store.textSizeIndex,
-            running: this.isThreadRunning(),
+            running: this.isPlanRunning(),
             label: sessionStrings(this.strings.language).plan,
           });
 
@@ -1971,8 +1989,9 @@ export struct SessionDetailPage {
         if (this.store.sessionIssue.length > 0) {
           Text(this.store.sessionIssue === 'draft' ? sessionStrings(this.strings.language).draftFailed :
             this.store.sessionIssue === 'delivery' ? sessionStrings(this.strings.language).deliveryUnknown :
+            this.store.sessionIssue === 'unsure' ? this.unsureWords() :
             this.store.sessionIssue === 'send' ? this.strings.sendFailed : sessionStrings(this.strings.language).actionFailed)
-            .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
+            .fontColor(this.store.sessionIssue === 'unsure' ? this.palette.warning : this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
         if (!this.hideComposer && this.isSubAgentSession()) {
@@ -1981,6 +2000,7 @@ export struct SessionDetailPage {
             parentTitle: this.parentSessionSummary()?.title ?? '',
             thread: this.store.activeThread,
             online: this.store.isLive(this.sessionId),
+            clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,

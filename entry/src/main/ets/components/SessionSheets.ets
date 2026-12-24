@@ -846,8 +846,12 @@ export struct SessionDelegateSheet {
     try {
       if (this.selectedHostId === this.originHostId && this.sameHostAgents.length > 0) {
         const rawId = rawSessionIdOf(this.originFullSessionId, this.originHostId);
-        const params = encodeDelegateSessionParams(rawId, this.selectedAgentId, prompt, undefined, title || undefined, this.lang);
-        const res = await this.store.requestHost(this.originHostId, 'sessions.delegate', params as Object);
+        const res = await this.store.sendOnce(this.originHostId, 'delegate', rawId, [this.selectedAgentId, title, prompt],
+          (requestId: string): Promise<Object | null> => {
+            const params = encodeDelegateSessionParams(rawId, this.selectedAgentId, prompt, undefined, title || undefined,
+              this.lang, requestId);
+            return this.store.requestHost(this.originHostId, 'sessions.delegate', params as Object);
+          });
         const newRawId = extractSessionIdFromResult(res);
         if (newRawId.length > 0) {
           showAppToast(sessionStrings(this.lang).delegateStartedToast.replace('{host}', targetHostName), '', undefined, 'check', 2.2);
@@ -902,7 +906,7 @@ export struct SessionDelegateSheet {
       this.onDismiss();
       this.onDelegated(newFullId);
     } catch (error) {
-      this.errorText = (error as Error).message;
+      this.errorText = this.store.sendFailureWords(this.selectedHostId, error as Error, this.lang);
     } finally {
       this.submitting = false;
     }
