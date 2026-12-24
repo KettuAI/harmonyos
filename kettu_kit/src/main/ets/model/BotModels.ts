@@ -206,15 +206,22 @@ export interface BotAvatarCrop {
   scale: number;
 }
 
-export type BotAvatarKind = 'preset' | 'monogram' | 'image';
+export type BotAvatarKind = 'preset' | 'monogram' | 'image' | 'pack';
+
+/** Whether a pack picture stands on a colored tile or fills it. */
+export type BotAvatarPackMode = 'tinted' | 'fullBleed';
 
 export interface BotAvatar {
   kind: BotAvatarKind;
   preset?: string;
   palette?: BotAvatarPalette;
   text?: string;
+  /** Picture in the Bot's folder on its computer: the upload, or the still one of a pack avatar. */
   file?: string;
   crop?: BotAvatarCrop;
+  packId?: string;
+  avatarId?: string;
+  mode?: BotAvatarPackMode;
 }
 
 export function defaultBotAvatar(): BotAvatar {

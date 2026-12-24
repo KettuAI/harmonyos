@@ -139,7 +139,7 @@ export struct BotAVProfileHeader {
             status: this.waitingCount() > 0 ? 'needs_you' : this.bot.status,
             fallbackName: this.bot.name,
             ground: this.palette.desk,
-            customImageUrl: this.store.botAvatars[`${this.hostId}/${this.bot.id}`] ?? '',
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.bot.id),
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
