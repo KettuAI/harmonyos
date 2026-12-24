@@ -39,6 +39,7 @@ import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { UsageFormat } from './UsageFormat';
+import { BackStep } from './BackStep';
 
 export type SessionBarMenuKind = 'none' | 'session' | 'panel' | 'viewers';
 export type SessionSheetPanelKind = 'files' | 'changes' | 'artifacts' | 'surfaces' | 'board' | 'requests';
@@ -346,6 +347,7 @@ export struct SessionBarMenuLayer {
   build() {
     if (this.menu !== 'none') {
       Stack({ alignContent: Alignment.Top }) {
+        BackStep({ over: false, onBack: (): void => this.onClose() });
         if (this.menu === 'panel') {
           this.PanelMenuCard();
         } else if (this.menu === 'session' && this.summary !== undefined) {

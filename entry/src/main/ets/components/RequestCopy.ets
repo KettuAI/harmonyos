@@ -11,7 +11,7 @@ import {
   inferFileAccessHomeDir,
   isDestructivePermission,
   mcpChangeTurnsOn,
-  permissionSubject,
+  permissionHeadline,
   projectMcpIsWhole,
 } from '@kettu/kit';
 import type { OpenRequest, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
@@ -36,14 +36,7 @@ export function openRequestHeadline(
     case 'permission': {
       const perm = req.entry?.permission;
       if (perm === undefined) return '';
-      const subj = permissionSubject(perm, folder);
-      if (perm.toolKind === 'execute') return lang === 'zh-CN' ? `运行 ${subj}` : `Run ${subj}`;
-      if (perm.toolKind === 'edit') return lang === 'zh-CN' ? `编辑 ${subj}` : `Edit ${subj}`;
-      if (perm.toolKind === 'delete') return lang === 'zh-CN' ? `删除 ${subj}` : `Delete ${subj}`;
-      if (perm.toolKind === 'move') return lang === 'zh-CN' ? `移动 ${subj}` : `Move ${subj}`;
-      if (perm.toolKind === 'read') return lang === 'zh-CN' ? `读取 ${subj}` : `Read ${subj}`;
-      if (perm.toolKind === 'fetch') return lang === 'zh-CN' ? `访问 ${subj}` : `Fetch ${subj}`;
-      return subj.length > 0 ? subj : perm.title;
+      return permissionHeadline(perm, folder, lang === 'zh-CN');
     }
     case 'plan': {
       const md = req.entry?.permission?.plan?.markdown ?? '';
@@ -304,7 +297,7 @@ export function inboxRequestRowTitle(
   const req = item.request;
   if (req !== undefined) {
     if (req.kind === 'permission' && req.entry?.permission !== undefined) {
-      const cmd = extractPermissionCommand(req.entry.permission, item.folder);
+      const cmd = extractPermissionCommand(req.entry.permission, lang === 'zh-CN');
       if (cmd.length > 0) {
         return { text: cmd, mono: true };
       }

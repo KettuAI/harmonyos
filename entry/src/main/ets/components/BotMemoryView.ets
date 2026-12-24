@@ -58,6 +58,8 @@ import {
 } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackStep } from './BackStep';
+import { Scrim } from './Scrim';
 
 const BOT_SEARCH_DEBOUNCE_MS: number = 250;
 
@@ -528,6 +530,7 @@ export struct BotMemoryView {
         Row({ space: 8 }) {
           Stack({ alignContent: Alignment.Center }) {
             KettuIcon({ icon: 'close', iconSize: 15, tint: this.palette.ink });
+            BackStep({ over: false, onBack: (): void => { this.readingEntry = null; } });
           }
           .width(34)
           .height(34)
@@ -661,6 +664,7 @@ export struct BotMemoryView {
           .borderRadius(16)
           .border({ width: 0.5, color: this.palette.line });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%')
         .padding({ left: 14, right: 14 })
@@ -728,11 +732,7 @@ export struct BotMemoryView {
   private MemoryEditorModal() {
     if (this.editorOpen) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.saving) this.editorOpen = false; });
+        Scrim({ tint: '#55000000', onBack: (): void => { if (!this.saving) this.editorOpen = false; } });
 
         Column({ space: 12 }) {
           Column()

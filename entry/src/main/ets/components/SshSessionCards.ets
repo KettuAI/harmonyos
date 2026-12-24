@@ -9,8 +9,15 @@ import {
   sshExecNodePreview,
   sshExecRemainingCount,
   sshLeaseIsActive,
+  SIGHT_STEPS,
+  targetInSight,
+  TargetSight,
+  targetSightKey,
+  textAllowStep,
+  textShownWhole,
 } from '@kettu/kit';
 import type {
+  AllowStep,
   SshAccessDecision,
   SshAccessEntry,
   SshAccessLease,
@@ -23,6 +30,7 @@ import type {
   SshHighRiskMatch,
   SshLeaseDurationMinutes,
   SshRolloutDecision,
+  ThreadEntry,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -37,9 +45,11 @@ import {
   sshSessionStrings,
   sshShowMoreTargetsText,
 } from '../theme/SshSessionStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { copyPlainText } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
+import { ExpandableCode } from './PermissionTargetBox';
 import { RequestWaitingFooter } from './RequestCardParts';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
@@ -196,6 +206,17 @@ struct SshTargetChip {
   }
 }
 
+/** Names the command of an SSH request for the buttons at the bottom of its session. */
+function sshSightKey(entry: SshExecEntry): string {
+  const row: ThreadEntry = { id: entry.id, kind: 'ssh_exec', createdAt: 0, sshExec: entry };
+  return targetSightKey(row);
+}
+
+/** What Run does at the bottom of a session: it always stands there, and a tap opens a cut command first. */
+function sshDockStep(entry: SshExecEntry, open: boolean, inSheet: boolean): AllowStep {
+  return textAllowStep(entry.command, open, !inSheet && targetInSight(sshSightKey(entry)));
+}
+
 @Component
 struct SshCommandBox {
   @Prop command: string = '';
@@ -203,6 +224,15 @@ struct SshCommandBox {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop compact: boolean = false;
+  @Prop open: boolean = false;
+  /** Set by the card in the thread, which the buttons at the bottom need to know in sight. */
+  @Prop sightKey: string = '';
+  private sight: TargetSight = new TargetSight();
+  onOpenChange: (open: boolean) => void = () => {};
+
+  aboutToDisappear(): void {
+    this.sight.forget();
+  }
 
   private copy(): void {
     copyPlainText(this.command, sshSessionStrings(this.lang).execCopied);
@@ -211,16 +241,19 @@ struct SshCommandBox {
   build() {
     Row({ space: 8 }) {
       Scroll() {
-        Text(this.command)
-          .fontSize(scaledFont(this.compact ? 12 : 12.5, this.textSizeIndex))
-          .fontFamily(MONO_FONT_FAMILY)
-          .fontColor(this.palette.ink)
-          .lineHeight(scaledFont(this.compact ? 17 : 18.5, this.textSizeIndex))
-          .width('100%');
+        ExpandableCode({
+          content: this.command,
+          open: this.open,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          onOpenChange: (open: boolean): void => this.onOpenChange(open),
+        });
       }
+      .align(Alignment.Top)
       .scrollable(ScrollDirection.Vertical)
       .scrollBar(BarState.Auto)
-      .constraintSize({ maxHeight: this.compact ? 72 : 136 })
+      .constraintSize({ maxHeight: this.compact ? 150 : 240 })
       .layoutWeight(1);
 
       Stack({ alignContent: Alignment.Center }) {
@@ -239,7 +272,9 @@ struct SshCommandBox {
     .backgroundColor(this.palette.codeBlock)
     .border({ width: 0.5, color: this.palette.lineSubtle })
     .alignItems(VerticalAlign.Top)
-    .onClick((): void => { this.copy(); });
+    .onVisibleAreaChange(SIGHT_STEPS, (_visible: boolean, part: number): void => {
+      if (this.sightKey.length > 0) this.sight.report(this.sightKey, part);
+    });
   }
 }
 
@@ -787,6 +822,7 @@ export struct SshExecCard {
   @State canaryAlias: string = '';
   @State targetsExpanded: boolean = false;
   @State settledExpanded: boolean = false;
+  @State openedCommand: string = '';
   @State busy: boolean = false;
   @State actionError: string = '';
   private lastEntryKey: string = '';
@@ -813,6 +849,19 @@ export struct SshExecCard {
         this.settledExpanded = false;
       }
     }
+  }
+
+  private commandOpen(): boolean {
+    return this.openedCommand.length > 0 && this.openedCommand === this.entry.command;
+  }
+
+  private setCommandOpen(open: boolean): void {
+    this.openedCommand = open ? this.entry.command : '';
+  }
+
+  /** Run is offered only while the whole command can be read. */
+  private commandShownWhole(): boolean {
+    return textShownWhole(this.entry.command, this.commandOpen());
   }
 
   private canCanary(): boolean {
@@ -1032,9 +1081,12 @@ export struct SshExecCard {
 
           SshCommandBox({
             command: this.entry.command,
+            open: this.commandOpen(),
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
+            sightKey: sshSightKey(this.entry),
+            onOpenChange: (open: boolean): void => this.setCommandOpen(open),
           });
 
           if (this.entry.cwd !== undefined && this.entry.cwd.length > 0) {
@@ -1141,7 +1193,9 @@ export struct SshExecCard {
             }
 
             Column({ space: 7 }) {
-              Button(formatExecPrimaryLabel(this.entry, this.useCanary, this.canaryAlias, this.lang))
+              Button(this.commandShownWhole()
+                ? formatExecPrimaryLabel(this.entry, this.useCanary, this.canaryAlias, this.lang)
+                : requestStrings(this.lang).targetOpen)
                 .width('100%')
                 .height(40)
                 .fontSize(scaledFont(14, this.textSizeIndex))
@@ -1150,7 +1204,10 @@ export struct SshExecCard {
                 .backgroundColor(this.isHighRisk() ? this.palette.danger : this.palette.primaryBg)
                 .borderRadius(11)
                 .enabled(this.online && !this.busy)
-                .onClick((): void => { void this.submitExec('run'); });
+                .onClick((): void => {
+                  if (this.commandShownWhole()) void this.submitExec('run');
+                  else this.setCommandOpen(true);
+                });
 
               Button(sshSessionStrings(this.lang).execCancel)
                 .width('100%')
@@ -1863,6 +1920,8 @@ export struct SshAccessDock {
 @Component
 export struct SshExecDock {
   @Prop @Watch('onEntryChanged') entry: SshExecEntry;
+  /** In a panel, where the button says that it opens the command first. */
+  @Prop inSheet: boolean = false;
   @Prop online: boolean = true;
   @Prop busy: boolean = false;
   @Prop palette: ThemePalette;
@@ -1873,6 +1932,7 @@ export struct SshExecDock {
   @State useCanary: boolean = false;
   @State canaryAlias: string = '';
   @State targetsExpanded: boolean = false;
+  @State openedCommand: string = '';
   private lastEntryId: string = '';
 
   aboutToAppear(): void {
@@ -1890,6 +1950,23 @@ export struct SshExecDock {
       this.canaryAlias = initialCanaryAlias(this.entry);
       this.targetsExpanded = false;
     }
+  }
+
+  private commandOpen(): boolean {
+    return this.openedCommand.length > 0 && this.openedCommand === this.entry.command;
+  }
+
+  private setCommandOpen(open: boolean): void {
+    this.openedCommand = open ? this.entry.command : '';
+  }
+
+  private runs(): boolean {
+    return sshDockStep(this.entry, this.commandOpen(), this.inSheet) === 'now';
+  }
+
+  /** At the bottom of a session the button keeps its name. */
+  private saysRun(): boolean {
+    return !this.inSheet || this.runs();
   }
 
   private canCanary(): boolean {
@@ -1972,9 +2049,11 @@ export struct SshExecDock {
 
           SshCommandBox({
             command: this.entry.command,
+            open: this.commandOpen(),
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
+            onOpenChange: (open: boolean): void => this.setCommandOpen(open),
             compact: true,
           });
 
@@ -2033,7 +2112,7 @@ export struct SshExecDock {
       }
       .scrollable(ScrollDirection.Vertical)
       .scrollBar(BarState.Auto)
-      .constraintSize({ maxHeight: 168 })
+      .constraintSize({ maxHeight: 220 })
       .width('100%');
 
       if (this.canCanary()) {
@@ -2082,7 +2161,9 @@ export struct SshExecDock {
         .backgroundColor(this.palette.subtle);
       }
 
-      Button(formatExecPrimaryLabel(this.entry, this.useCanary, this.canaryAlias, this.lang))
+      Button(this.saysRun()
+        ? formatExecPrimaryLabel(this.entry, this.useCanary, this.canaryAlias, this.lang)
+        : requestStrings(this.lang).targetOpen)
         .width('100%')
         .height(44)
         .fontSize(scaledFont(14.5, this.textSizeIndex))
@@ -2092,6 +2173,10 @@ export struct SshExecDock {
         .borderRadius(13)
         .enabled(this.online && !this.busy)
         .onClick((): void => {
+          if (!this.runs()) {
+            this.setCommandOpen(true);
+            return;
+          }
           this.onSubmit(
             'run',
             this.canCanary() ? this.useCanary : undefined,
@@ -2118,12 +2203,32 @@ export struct SshExecDock {
 @Component
 export struct SshRolloutDock {
   @Prop entry: SshExecEntry;
+  /** In a panel, where the button says that it opens the command first. */
+  @Prop inSheet: boolean = false;
   @Prop online: boolean = true;
   @Prop busy: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @State openedCommand: string = '';
   onSubmit: (decision: SshRolloutDecision) => void = () => {};
+
+  private commandOpen(): boolean {
+    return this.openedCommand.length > 0 && this.openedCommand === this.entry.command;
+  }
+
+  private setCommandOpen(open: boolean): void {
+    this.openedCommand = open ? this.entry.command : '';
+  }
+
+  private runs(): boolean {
+    return sshDockStep(this.entry, this.commandOpen(), this.inSheet) === 'now';
+  }
+
+  /** At the bottom of a session the button keeps its name. */
+  private saysRun(): boolean {
+    return !this.inSheet || this.runs();
+  }
 
   private canaryPassed(): boolean {
     return this.entry.canaryResult?.status === 'ok';
@@ -2151,6 +2256,16 @@ export struct SshRolloutDock {
 
   build() {
     Column({ space: 8 }) {
+      SshCommandBox({
+        command: this.entry.command,
+        open: this.commandOpen(),
+        palette: this.palette,
+        lang: this.lang,
+        textSizeIndex: this.textSizeIndex,
+        compact: true,
+        onOpenChange: (open: boolean): void => this.setCommandOpen(open),
+      });
+
       Row({ space: 6 }) {
         KettuIcon({
           icon: this.canaryPassed() ? 'check-circle' : 'alert',
@@ -2226,7 +2341,9 @@ export struct SshRolloutDock {
         Button() {
           Row({ space: 6 }) {
             KettuIcon({ icon: 'play', iconSize: 14, tint: this.palette.dangerStrong });
-            Text(sshCanaryContinueText(this.remaining(), true, this.lang))
+            Text(this.saysRun()
+              ? sshCanaryContinueText(this.remaining(), true, this.lang)
+              : requestStrings(this.lang).targetOpen)
               .fontSize(scaledFont(13.5, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.dangerStrong)
@@ -2239,9 +2356,14 @@ export struct SshRolloutDock {
           .border({ width: 0.75, color: this.palette.dangerBorder })
           .borderRadius(12)
           .enabled(this.online && !this.busy)
-          .onClick((): void => { this.onSubmit('continue'); });
+          .onClick((): void => {
+            if (this.runs()) this.onSubmit('continue');
+            else this.setCommandOpen(true);
+          });
       } else {
-        Button(sshCanaryContinueText(this.remaining(), false, this.lang))
+        Button(this.saysRun()
+          ? sshCanaryContinueText(this.remaining(), false, this.lang)
+          : requestStrings(this.lang).targetOpen)
           .width('100%')
           .height(44)
           .fontSize(scaledFont(14.5, this.textSizeIndex))
@@ -2250,7 +2372,10 @@ export struct SshRolloutDock {
           .backgroundColor(this.palette.primaryBg)
           .borderRadius(13)
           .enabled(this.online && !this.busy)
-          .onClick((): void => { this.onSubmit('continue'); });
+          .onClick((): void => {
+            if (this.runs()) this.onSubmit('continue');
+            else this.setCommandOpen(true);
+          });
 
         Button(sshCanaryAbortText(this.remaining(), this.lang))
           .width('100%')

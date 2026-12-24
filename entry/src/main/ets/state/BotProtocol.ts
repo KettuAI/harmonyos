@@ -137,6 +137,7 @@ import {
   cleanBotWebhookAuthHeader,
   isBotWebhookAuthMode,
   parsePermissionRisk,
+  permissionCommandOf,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
 function isBotAvatarPalette(value: string): value is BotAvatarPalette {
@@ -252,6 +253,16 @@ export function parseBotAvatar(value: unknown): BotAvatar {
       crop = { x: num(cropRaw.x, 0), y: num(cropRaw.y, 0), scale: num(cropRaw.scale, 1) };
     }
     return { kind: 'image', file: str(raw.file, ''), crop };
+  }
+  if (kind === 'pack') {
+    return {
+      kind: 'pack',
+      packId: str(raw.packId),
+      avatarId: str(raw.avatarId),
+      mode: raw.mode === 'tinted' ? 'tinted' : 'fullBleed',
+      palette,
+      file: str(raw.file) || str(asObj(raw.stateFiles)?.idle),
+    };
   }
   return { kind: 'preset', preset: str(raw.preset, 'fox'), palette };
 }
@@ -1946,6 +1957,10 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
   const rawPerm = asObj(raw.permission);
   if (rawPerm !== undefined) {
     const requestId = str(rawPerm.requestId) || id;
+    const rawTool = asObj(rawPerm.mcpTool);
+    const toolServer = str(rawTool?.server);
+    const toolName = str(rawTool?.tool);
+    const mcpTool = toolServer.length > 0 && toolName.length > 0 ? { server: toolServer, tool: toolName } : undefined;
     const options: PermissionOption[] = [];
     for (const item of asArr(rawPerm.options)) {
       const opt = asObj(item);
@@ -1969,7 +1984,10 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
       actionKind: toolKind === 'execute' ? 'execute' : (toolKind === 'edit' ? 'edit' : 'review'),
       toolKind,
       title: toolTitle,
+      command: permissionCommandOf(toolKind, toolTitle, str(raw.rawInput), mcpTool),
       filePath: locations.length > 0 ? locations[0].path : undefined,
+      locationPaths: locations.length > 0 ? locations.map((loc: BotWorkRequestLocation): string => loc.path) : undefined,
+      mcpTool,
       rawInput: optStr(raw.rawInput),
       summary: str(raw.reason) || toolTitle,
       risk: parsePermissionRisk(rawPerm.risk),
@@ -2137,6 +2155,17 @@ function encodeAvatar(avatar: BotAvatar): WireObj {
     if (avatar.crop !== undefined) {
       obj.crop = encodeBotAvatarCrop(avatar.crop);
     }
+    return obj;
+  }
+  if (avatar.kind === 'pack') {
+    const obj: WireObj = {
+      kind: 'pack',
+      packId: avatar.packId ?? '',
+      avatarId: avatar.avatarId ?? '',
+      mode: avatar.mode ?? 'fullBleed',
+      file: avatar.file ?? '',
+    };
+    if (avatar.mode === 'tinted') obj.palette = avatar.palette ?? 'fox';
     return obj;
   }
   return {

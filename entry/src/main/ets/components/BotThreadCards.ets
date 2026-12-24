@@ -489,7 +489,7 @@ export struct BotHandoffRow {
           avatar: this.store.botById(this.hostId, this.entry.botId)!.avatar,
           avatarSize: 22,
           fallbackName: this.entry.botName,
-          customImageUrl: this.store.botAvatars[`${this.hostId}/${this.entry.botId}`] ?? '',
+          customImageUrl: this.store.botAvatarUrl(this.hostId, this.entry.botId),
           palette: this.palette,
           isDark: this.isDark,
           quiet: true,
@@ -719,6 +719,7 @@ export struct BotChangeCard {
               if (this.entry.proposer.avatar !== undefined) {
                 BotAvatarView({
                   avatar: this.entry.proposer.avatar,
+                  customImageUrl: this.store.botAvatarUrl(this.hostId, this.entry.proposer.botId ?? ''),
                   avatarSize: 18,
                   fallbackName: this.entry.proposer.botName,
                   palette: this.palette,

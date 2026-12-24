@@ -26,6 +26,7 @@ import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 type AvatarPickerTab = 'animal' | 'monogram' | 'photo';
 
@@ -79,7 +80,8 @@ export struct BotAvatarPickerSheet {
       this.activeTab = 'monogram';
       this.monogramText = (init.text ?? '').slice(0, 2);
       this.selectedPalette = init.palette ?? 'fox';
-    } else if (init.kind === 'image') {
+    } else if (init.kind === 'image' || init.kind === 'pack') {
+      // Shows the current picture until another one is chosen.
       this.activeTab = 'photo';
       this.photoPreviewDataUrl = this.currentCustomImageUrl;
       if (init.crop !== undefined) {
@@ -197,11 +199,7 @@ export struct BotAvatarPickerSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { if (!this.uploading) this.onDismiss(); });
+      Scrim({ tint: '#55000000', onBack: (): void => { if (!this.uploading) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()

@@ -23,6 +23,7 @@ import type {
   StepCheckPickItem,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { BackgroundWait } from './BackgroundWait';
 import type { ThemePalette } from '../theme/Palette';
 import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
@@ -453,7 +454,7 @@ export struct RemoteDelegationEntryCard {
     return sessionStrings(this.lang).remoteOpenSession;
   }
 
-  private startedStatus(): 'needsApproval' | 'failed' | 'stopped' | 'offline' | 'running' | 'done' {
+  private startedStatus(): 'needsApproval' | 'failed' | 'stopped' | 'offline' | 'running' | 'background' | 'done' {
     const reportOutcome = this.settledReport?.outcome;
     if (reportOutcome === 'failed') return 'failed';
     if (reportOutcome === 'stopped') return 'stopped';
@@ -463,6 +464,7 @@ export struct RemoteDelegationEntryCard {
       if (live.pendingRequestCount > 0 || live.phase === 'needs_you' || live.needsYouReason !== undefined) {
         return 'needsApproval';
       }
+      if (live.phase === 'background') return 'background';
       if (live.phase === 'running' || live.status === 'running') return 'running';
       if (live.lastTurnReason === 'error' || live.status === 'failed' || live.phase === 'error') return 'failed';
       if (live.lastTurnReason === 'cancelled' || live.lastTurnReason === 'stopped') return 'stopped';
@@ -566,6 +568,15 @@ export struct RemoteDelegationEntryCard {
       .padding({ left: 7, right: 7, top: 2, bottom: 2 })
       .borderRadius(999)
       .backgroundColor(this.palette.controlTint);
+    } else if (this.startedStatus() === 'background') {
+      BackgroundWait({
+        palette: this.palette,
+        language: this.lang,
+        textSize: scaledFont(11.5, this.textSizeIndex),
+      })
+        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+        .borderRadius(999)
+        .backgroundColor(this.palette.subtle);
     } else {
       Row({ space: 4 }) {
         KettuIcon({ icon: 'check', iconSize: 12, tint: this.palette.ok });

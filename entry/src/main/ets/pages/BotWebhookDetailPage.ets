@@ -36,6 +36,8 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 // MARK: One-Time Signing Secret Sheet
 
@@ -53,11 +55,7 @@ export struct BotWebhookSecretSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 12 }) {
         Column()
@@ -224,11 +222,7 @@ export struct BotNewWebhookSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => { if (!this.saving) this.onDismiss(); });
+      Scrim({ tint: '#55000000', onBack: (): void => { if (!this.saving) this.onDismiss(); } });
 
       Column({ space: 12 }) {
         Column()
@@ -619,7 +613,7 @@ export struct BotWebhookDetailPage {
         // Top bar
         Row({ space: 10 }) {
           Button() {
-            KettuIcon({ icon: 'back', iconSize: 19, tint: this.palette.ink });
+            BackArrow({ iconSize: 19, tint: this.palette.ink, onBack: (): void => this.onBack() });
           }
           .type(ButtonType.Circle)
           .width(38)

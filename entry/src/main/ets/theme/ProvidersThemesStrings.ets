@@ -41,6 +41,10 @@ export interface ProvidersThemesCopy {
   providersEnabledModels: string;
   providersKeySet: string;
   providersKeyMissing: string;
+  providersKeyNotUsed: string;
+  providersKeyUnconfirmed: string;
+  providersKeyUnconfirmedBody: string;
+  providersKeyUseSaved: string;
   providersTestConnection: string;
   providersTesting: string;
   providersTestOk: string;
@@ -63,6 +67,10 @@ export interface ProvidersThemesCopy {
   providersSyncDiffTitle: string;
   providersSyncApply: string;
   providersSyncNone: string;
+  providersSyncNew: string;
+  providersSyncGone: string;
+  providersSyncGoneHint: string;
+  providersSyncByHand: string;
   providersAddModel: string;
   providersModelIdPlaceholder: string;
   providersModelNamePlaceholder: string;
@@ -72,6 +80,7 @@ export interface ProvidersThemesCopy {
   providersSaveModelGone: string;
   providersSaveModelExists: string;
   providersSaveProviderGone: string;
+  providersSaveAddressesChanged: string;
   providersUsedInSection: string;
   providersUsedInFooter: string;
   providersTurnOnAll: string;
@@ -365,6 +374,10 @@ const EN: ProvidersThemesCopy = {
   providersEnabledModels: '{n} enabled',
   providersKeySet: 'API key saved',
   providersKeyMissing: 'No API key',
+  providersKeyNotUsed: 'Saved key not used',
+  providersKeyUnconfirmed: 'The address changed, so the saved key is not used',
+  providersKeyUnconfirmedBody: 'Use it only if the key belongs to the addresses below. Otherwise enter another key.',
+  providersKeyUseSaved: 'Use saved key',
   providersTestConnection: 'Test connection',
   providersTesting: 'Testing…',
   providersTestOk: 'Connected ({ms} ms)',
@@ -387,6 +400,10 @@ const EN: ProvidersThemesCopy = {
   providersSyncDiffTitle: 'Model Catalog Diff',
   providersSyncApply: 'Apply changes',
   providersSyncNone: 'Models are already up to date.',
+  providersSyncNew: 'New',
+  providersSyncGone: 'No longer listed',
+  providersSyncGoneHint: 'Pick the ones to remove.',
+  providersSyncByHand: 'Added by hand',
   providersAddModel: 'Add model',
   providersModelIdPlaceholder: 'Model ID (e.g. gpt-5.2)',
   providersModelNamePlaceholder: 'Display name (optional)',
@@ -396,6 +413,7 @@ const EN: ProvidersThemesCopy = {
   providersSaveModelGone: 'Nothing was saved. {model} is no longer on this provider.',
   providersSaveModelExists: 'Nothing was added. {model} is already on this provider.',
   providersSaveProviderGone: 'Nothing was saved. {name} is no longer on this computer.',
+  providersSaveAddressesChanged: 'The saved key is still not used, because the addresses changed on the computer. Check them first.',
   providersUsedInSection: 'Agents that use it',
   providersUsedInFooter: 'Turned on, its models join that agent’s model menu.',
   providersTurnOnAll: 'Turn on for all',
@@ -683,6 +701,10 @@ const ZH: ProvidersThemesCopy = {
   providersEnabledModels: '已启用 {n} 个模型',
   providersKeySet: '已保存 API 密钥',
   providersKeyMissing: '未配置密钥',
+  providersKeyNotUsed: '已保存的密钥未使用',
+  providersKeyUnconfirmed: '地址变了，已保存的密钥暂不使用',
+  providersKeyUnconfirmedBody: '确认这个密钥属于下面的地址再使用，否则请重新输入密钥。',
+  providersKeyUseSaved: '使用已保存的密钥',
   providersTestConnection: '测试连接',
   providersTesting: '测试中…',
   providersTestOk: '连接正常（{ms} ms）',
@@ -705,6 +727,10 @@ const ZH: ProvidersThemesCopy = {
   providersSyncDiffTitle: '模型目录差异',
   providersSyncApply: '应用变更',
   providersSyncNone: '模型列表已是最新。',
+  providersSyncNew: '新增',
+  providersSyncGone: '已不在列表中',
+  providersSyncGoneHint: '选择要移除的模型。',
+  providersSyncByHand: '手动添加',
   providersAddModel: '添加模型',
   providersModelIdPlaceholder: '模型 ID（如 gpt-5.2）',
   providersModelNamePlaceholder: '显示名称（可选）',
@@ -714,6 +740,7 @@ const ZH: ProvidersThemesCopy = {
   providersSaveModelGone: '没有保存：这个供应商里已经没有 {model}。',
   providersSaveModelExists: '没有添加：这个供应商里已经有 {model}。',
   providersSaveProviderGone: '没有保存：这台电脑上已经没有「{name}」。',
+  providersSaveAddressesChanged: '仍未使用已保存的密钥：电脑上的地址又变了，请先核对。',
   providersUsedInSection: '使用它的智能体',
   providersUsedInFooter: '打开后，它的模型会加入该智能体的模型菜单。',
   providersTurnOnAll: '全部打开',

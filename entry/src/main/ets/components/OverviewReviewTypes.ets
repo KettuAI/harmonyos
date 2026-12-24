@@ -14,8 +14,10 @@ import {
   isBotDeliveryMerged,
   isPendingBotWorktreeDelivery,
   isRunActive,
+  isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
+  requestTakes,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
@@ -267,6 +269,47 @@ export function buildUnifiedReviewItems(
   return out;
 }
 
+/** What an answer on the item goes to; it differs once the computer asks something else there. */
+export function reviewItemAnswerId(item: UnifiedReviewItem): string {
+  const request = item.needItem?.request;
+  if (request !== undefined) return `${request.id}/${request.entry?.permission?.requestId ?? ''}`;
+  const delivery = item.botRequest?.delivery;
+  if (item.botRequest !== undefined && delivery !== undefined) {
+    return `${item.botRequest.hostId}/${item.botRequest.id}/${delivery.reportedAt}/` +
+      `${delivery.choice ?? ''}/${delivery.held === true}/${delivery.stoppedAt ?? 0}`;
+  }
+  return item.inboxItem?.id ?? '';
+}
+
+/** Whether `sentTo`, the id an answer is sent with, belongs to this item. */
+export function reviewItemTakes(item: UnifiedReviewItem, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const request = item.needItem?.request;
+  if (request !== undefined) return requestTakes(request, sentTo);
+  return sentTo === (item.botRequest !== undefined ? item.botRequest.id : item.inboxItem?.id);
+}
+
+/**
+ * Everything the pages draw from the item itself. A builder keeps the item it was called with, so
+ * this is its `ForEach` key: a changed item is drawn anew, together with its buttons.
+ */
+export function reviewItemRevision(item: UnifiedReviewItem, lang: AppLanguage): string {
+  const parts: string[] = [
+    item.key, reviewItemAnswerId(item), reviewItemTagLabel(item, lang), reviewItemTitle(item, lang),
+    reviewItemSubtitle(item, true), `${item.askedAt}`, `${item.deferred}`, `${item.batchEligible}`,
+  ];
+  if (item.needItem !== undefined) parts.push(`${item.needItem.hostOnline}`);
+  if (item.botRequest !== undefined) parts.push(JSON.stringify(item.botRequest.delivery) ?? '');
+  const msg = item.inboxItem;
+  if (msg !== undefined) {
+    parts.push(
+      msg.context ?? '', JSON.stringify(msg.options) ?? '', JSON.stringify(msg.facts) ?? '',
+      JSON.stringify(msg.link) ?? '', JSON.stringify(msg.suggestions) ?? '', JSON.stringify(msg.artifacts) ?? '',
+    );
+  }
+  return parts.join('\u0001');
+}
+
 export function countReviewFilterBuckets(items: UnifiedReviewItem[]): OverviewReviewCounts {
   let permission = 0;
   let plan = 0;
@@ -280,6 +323,14 @@ export function countReviewFilterBuckets(items: UnifiedReviewItem[]): OverviewRe
     else failure++;
   }
   return { all: items.length, permission, plan, delivery, failure };
+}
+
+export function countMatching(counts: OverviewReviewCounts, filter: OverviewReviewFilter): number {
+  if (filter === 'permission') return counts.permission;
+  if (filter === 'plan') return counts.plan;
+  if (filter === 'delivery') return counts.delivery;
+  if (filter === 'failure') return counts.failure;
+  return counts.all;
 }
 
 export function filterReviewItems(
@@ -541,7 +592,7 @@ export function buildPanoramaLiveJobs(
     if (!allowHost(sess.hostId)) continue;
     if (seenSessionIds.has(sess.id)) continue;
     const waiting = sess.phase === 'needs_you' || sess.pendingRequestCount > 0 || sess.status === 'awaiting_permission';
-    const running = sess.phase === 'running' || sess.status === 'running' || sess.status === 'starting';
+    const running = isSessionAtWork(sess);
     const paused = !waiting && !running && (sess.lastTurnReason === 'interrupted' || sess.lastTurn?.reason === 'interrupted');
     if (!waiting && !running && !paused) continue;
     seenSessionIds.add(sess.id);

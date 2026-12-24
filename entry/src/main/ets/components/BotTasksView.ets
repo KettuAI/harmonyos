@@ -32,6 +32,7 @@ import type {
   BotView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -58,6 +59,8 @@ import {
 } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { askWorktreeRemoval } from './WorktreeRemovalSheet';
+import { Scrim } from './Scrim';
 
 // MARK: Task Detail Modal Sheet
 
@@ -96,8 +99,22 @@ export struct BotTaskDetailSheet {
     if (this.busy || !this.online) return;
     this.busy = true;
     this.actionError = '';
+    const req = this.liveReq();
     try {
-      await this.store.botDeliveryAction(this.hostId, this.liveReq().id, action);
+      if (action === 'discard') {
+        const question = await discardQuestion(this.store, {
+          hostId: this.hostId, requestId: req.id, targetHostId: req.targetHostId, sessionId: req.sessionId,
+          branch: req.branch, summary: req.delivery?.summary || req.title,
+        }, this.lang);
+        if (question !== undefined) {
+          question.onRemoved = (text: string): void => {
+            if (text.length > 0) this.store.showToast(text);
+          };
+          askWorktreeRemoval(question);
+          return;
+        }
+      }
+      await this.store.botDeliveryAction(this.hostId, req.id, action);
     } catch (error) {
       this.actionError = (error as Error).message;
     } finally {
@@ -260,11 +277,7 @@ export struct BotTaskDetailSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()
@@ -586,11 +599,7 @@ export struct BotMoveRequestSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -722,11 +731,7 @@ struct BotNotDoneSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -886,11 +891,7 @@ struct BotDoneIssuesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
