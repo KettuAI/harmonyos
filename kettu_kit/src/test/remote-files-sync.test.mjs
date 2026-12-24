@@ -149,6 +149,9 @@ test('Requests about plugins, agents and the shell use the names the computer re
   assert.deepEqual(sent(live.setShellPath('/bin/zsh')), ['settings.setShellPath', { path: '/bin/zsh' }]);
   assert.deepEqual(sent(live.removeCustomAgent('a1')), ['settings.removeAgent', { agentId: 'a1', trash: false }]);
   assert.deepEqual(sent(live.installAgentMethod('a1', 'npm')), ['agents.install', { agentId: 'a1', method: 'npm' }]);
+  assert.deepEqual(live.pinWorkflowStep('w1', 's1', { agentId: 'a1' }).params, {
+    workflowId: 'w1', stepId: 's1', pick: { agentId: 'a1', model: null, effort: null },
+  });
   assert.deepEqual(sent(live.setAgentApiKey('a1', 'k')), ['agents.setApiKey', { agentId: 'a1', key: 'k' }]);
   // A key for one of the agent's providers must not become the key of the agent itself.
   assert.deepEqual(sent(live.setAgentApiKey('a1', 'k', 'openrouter')), [
