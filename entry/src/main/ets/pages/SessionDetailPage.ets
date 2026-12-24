@@ -501,15 +501,28 @@ export struct SessionDetailPage {
     }, 16);
   }
 
+  /** Goes to the end and stays there as replies come in, until the user scrolls away. */
+  private followToEnd(): void {
+    this.cancelSearch();
+    this.followReplies = true;
+    this.hasNewBelow = false;
+    this.toBottom();
+  }
+
+  /**
+   * Only the user scrolling up stops following. An idle list also moves by itself: it gets taller
+   * when the keyboard closes, and shorter when a part of it folds.
+   */
   private didScroll(y: number, state: ScrollState): void {
-    if (this.searching) return;
-    if (state !== ScrollState.Idle) {
-      this.cancelSearch();
-      const atEnd = this.scroller.isAtEnd();
-      this.followReplies = atEnd;
-      if (atEnd) this.hasNewBelow = false;
+    if (this.searching || state === ScrollState.Idle) return;
+    this.cancelSearch();
+    if (this.scroller.isAtEnd()) {
+      this.followReplies = true;
+      this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    } else if (this.followReplies) {
+      this.toBottom();
     }
   }
 
@@ -590,6 +603,7 @@ export struct SessionDetailPage {
   private async handleSwitchAgentSend(text: string, refs: ContentRefItem[]): Promise<boolean> {
     const targetAgent = this.switchingToAgentId;
     if (targetAgent.length === 0) return false;
+    this.followToEnd();
     const ok = await this.store.switchSessionAgent(
       this.sessionId,
       targetAgent,
@@ -1376,6 +1390,7 @@ export struct SessionDetailPage {
 
   private compactNow(): void {
     this.sheetOpen = false;
+    this.followToEnd();
     void this.store.sendMessage(this.sessionId, '/compact', 'send');
   }
 
@@ -1904,10 +1919,7 @@ export struct SessionDetailPage {
                 .border({ width: 0.5, color: this.palette.line })
                 .accessibilityText(sessionStrings(this.strings.language).bottom)
                 .onClick((): void => {
-                  this.cancelSearch();
-                  this.followReplies = true;
-                  this.hasNewBelow = false;
-                  this.toBottom();
+                  this.followToEnd();
                 });
                 if (this.hasNewBelow || this.pendingDockRequests().length > 0) {
                   Circle()
@@ -2188,8 +2200,10 @@ export struct SessionDetailPage {
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
             onTyped: (text: string): void => this.store.typeDraft(this.sessionId, text),
             onRefs: (refs: ContentRefItem[]): void => this.store.setDraftRefs(this.sessionId, refs),
-            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> =>
-              this.store.sendMessage(this.sessionId, text, action, refs),
+            onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> => {
+              this.followToEnd();
+              return this.store.sendMessage(this.sessionId, text, action, refs);
+            },
             onSwitchAgentSend: (text: string, refs: ContentRefItem[]): Promise<boolean> =>
               this.handleSwitchAgentSend(text, refs),
             onCancelSwitchAgent: (): void => {
