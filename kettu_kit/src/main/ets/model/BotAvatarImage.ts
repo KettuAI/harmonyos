@@ -105,7 +105,29 @@ export function stillSvg(text: string): string | null {
   if (/\bhref\s*=\s*["']\s*(?![\s#])/i.test(svg)) return null;
   const withoutNamespaces = svg.replace(/\bxmlns(?::[a-z0-9_-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
   if (/(?:https?|file|ftp):\/\//i.test(withoutNamespaces)) return null;
-  return sizedSvg(svg);
+  return sizedSvg(ellipsesAsPaths(svg));
+}
+
+/**
+ * The same ovals as paths. The system's picture decoder draws an `ellipse` black when its gradient is
+ * measured by its own box, which is how gradients are unless they say otherwise; paths come out right.
+ */
+function ellipsesAsPaths(svg: string): string {
+  return svg.replace(/<ellipse(\s(?:[^>"']|"[^"]*"|'[^']*')*?)(?:\/>|>\s*<\/ellipse\s*>)/g,
+    (tag: string, attributes: string): string => {
+      const size: number[] = [];
+      for (const name of ['cx', 'cy', 'rx', 'ry']) {
+        const found = new RegExp(`\\s${name}\\s*=\\s*["']\\s*([^"']*?)(?:px)?\\s*["']`).exec(attributes);
+        const missing = found === null && name.startsWith('c');
+        size.push(missing ? 0 : found === null || found[1].length === 0 ? NaN : Number(found[1]));
+      }
+      const [cx, cy, rx, ry] = size;
+      // Shares of the picture and other lengths stay as they are, and so does an oval with no size.
+      if (!Number.isFinite(cx) || !Number.isFinite(cy) || !(rx > 0) || !(ry > 0)) return tag;
+      const rest = attributes.replace(/\s(?:cx|cy|rx|ry)\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
+      const half = (x: number): string => `A${rx} ${ry} 0 1 0 ${x} ${cy}`;
+      return `<path d="M${cx - rx} ${cy}${half(cx + rx)}${half(cx - rx)}Z"${rest}/>`;
+    });
 }
 
 function sizedSvg(svg: string): string | null {

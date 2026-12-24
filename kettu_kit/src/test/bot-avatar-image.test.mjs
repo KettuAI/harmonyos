@@ -98,6 +98,18 @@ test('an SVG that runs, embeds or fetches something is not drawn', () => {
   assert.equal(botAvatarPicture(svgUrl(wrap(' '.repeat(BOT_AVATAR_SVG_MAX_BYTES)))), null);
 });
 
+test('an ellipse is drawn as a path, which the decoder gives its gradient', () => {
+  const oval = (attrs, end = '/>') => stillSvg(wrap(`<ellipse ${attrs}${end}`)).slice(wrap('').length - '</svg>'.length, -'</svg>'.length);
+  assert.equal(oval('id="a" cx="64" cy="72" rx="41" ry="34" fill="url(#body)"'),
+    '<path d="M23 72A41 34 0 1 0 105 72A41 34 0 1 0 23 72Z" id="a" fill="url(#body)"/>');
+  assert.equal(oval("transform='rotate(-22 4 3)' rx='2px' ry='.5'", '></ellipse>'),
+    "<path d=\"M-2 0A2 0.5 0 1 0 2 0A2 0.5 0 1 0 -2 0Z\" transform='rotate(-22 4 3)'/>");
+  // What is no plain number, or has something inside, stays.
+  for (const kept of ['cx="50%" cy="1" rx="2" ry="3"/>', 'cx="1" cy="1" rx="2"/>', 'rx="0" ry="3"/>', 'rx="2" ry="3"><title>a</title></ellipse>']) {
+    assert.equal(oval(kept, ''), `<ellipse ${kept}`);
+  }
+});
+
 test('an SVG without a size gets the one of its viewBox', () => {
   const sized = stillSvg(wrap('<svg x="1" y="1" viewBox="0 0 5 5"/>', 'viewBox="-1 -1 48 24.5" width="100%"'));
   assert.match(sized, /^<svg width="48" height="24.5" xmlns=/);
