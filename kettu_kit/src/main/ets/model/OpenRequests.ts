@@ -672,3 +672,13 @@ export function threadHasGrantedSshLease(entries: ThreadEntry[]): boolean {
   }
   return false;
 }
+
+/** Whether `sentTo`, the id an answer is sent with, belongs to this request. */
+export function requestTakes(request: OpenRequest, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const entry = request.entry;
+  return [
+    request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
+    entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId, entry?.botDelivery?.requestId,
+  ].includes(sentTo);
+}

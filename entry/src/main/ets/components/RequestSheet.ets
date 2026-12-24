@@ -4,11 +4,10 @@
 import {
   AnswerNotShown,
   DrawnItem,
-  ReviewDesk,
   extractLastAgentMessage,
   inboxFilterMatches,
   inboxNeedCategoryOf,
-  requestAnswerId,
+  pagerIndex,
   requestTakes,
   sendAnswer,
 } from '@kettu/kit';
@@ -20,7 +19,6 @@ import type {
   InboxNeedFilter,
   OpenRequest,
   QuestionAnswer,
-  ReviewView,
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -42,8 +40,8 @@ import { KettuIcon } from './KettuIcon';
 import { QuestionCard } from './QuestionCard';
 import { NeedSourceMark } from './RequestBar';
 import { needItemSummary } from './RequestCopy';
-import { RequestDock } from './RequestDock';
 import { ReviewItemTitle } from './ReviewItemTitle';
+import { RequestDock } from './RequestDock';
 import { TurnDots } from './TurnDots';
 import { GenUiCard } from './WorkflowGenUiCards';
 import { Scrim } from './Scrim';
@@ -62,7 +60,7 @@ function formatShortRelativeClock(ts: number, lang: AppLanguage): string {
 
 @Component
 export struct RequestSheet {
-  @ObjectLink @Watch('onQueueChanged') store: AppStore;
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -71,25 +69,19 @@ export struct RequestSheet {
   @Prop initialItemId: string = '';
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
-  /** The one source of what the panel shows and what its buttons act on; see `ReviewDesk`. */
-  @State view: ReviewView<NeedItem> = { index: -1, count: 0, gone: false };
-  /** Counts how often the item was drawn anew because the screen did not match its buttons. */
+  @State activeIndex: number = 0;
+  /** `NeedItem.id` of the item shown: it stays while others come and go around it. */
+  @State shownId: string = '';
+  /** The item on the screen, as its title tells; see `ReviewItemTitle`. */
+  private drawn: DrawnItem = new DrawnItem();
   @State redraws: number = 0;
   @State justSaidExpanded: boolean = false;
   @State compareDecision: DecisionEntry | null = null;
   @State compareInitialOptionId: string = '';
   @State compareHostId: string = '';
   @State compareSessionId: string = '';
-  /** The item the comparison was opened from; an answer given there goes to it. */
   private compareItem: NeedItem | undefined = undefined;
-  private desk: ReviewDesk<NeedItem> = new ReviewDesk<NeedItem>(
-    (item: NeedItem): string => item.id,
-    (item: NeedItem): string => item.request === undefined ? '' : requestAnswerId(item.request),
-    (item: NeedItem, sentTo: string): boolean => item.request !== undefined && requestTakes(item.request, sentTo),
-  );
-  /** The item on the screen, as its title tells; see `ReviewItemTitle`. */
-  private drawn: DrawnItem = new DrawnItem();
-  private refreshTimer: number = -1;
+  private compareCheck: AnswerCheck | undefined = undefined;
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
@@ -97,82 +89,25 @@ export struct RequestSheet {
   aboutToAppear(): void {
     this.store.refreshPendingAsks();
     const list = this.items();
-    const start = list.some((it: NeedItem): boolean => it.id === this.initialItemId) ? this.initialItemId : '';
-    this.desk.open(start, list);
-    this.view = this.desk.view;
+    if (this.initialItemId.length > 0) {
+      const found = list.findIndex((it: NeedItem): boolean => it.id === this.initialItemId);
+      if (found >= 0) {
+        this.activeIndex = found;
+      }
+    }
+    this.shownId = this.current()?.id ?? '';
     this.ensureJustSaidLoaded();
   }
 
-  aboutToDisappear(): void {
-    clearTimeout(this.refreshTimer);
-  }
-
-  /** Several changes made at once are read once. */
-  onQueueChanged(): void {
-    clearTimeout(this.refreshTimer);
-    this.refreshTimer = setTimeout((): void => this.refreshQueue(), 0);
-  }
-
-  private refreshQueue(): void {
-    this.desk.refresh(this.items());
-    this.showDesk(false);
-  }
-
-  /** Draws what the desk shows now; `moved` when it is another item than before. */
-  private showDesk(moved: boolean): void {
-    const next = this.desk.view;
-    const before = this.view;
-    const changed = this.revisionOf(before.item) !== this.revisionOf(next.item);
-    if (changed || before.index !== next.index ||
-      before.count !== next.count || before.gone !== next.gone) {
-      this.view = next;
-    }
-    if (moved) {
-      this.justSaidExpanded = false;
-      this.compareDecision = null;
-    }
-    if (changed || moved) this.ensureJustSaidLoaded();
-  }
-
-  /**
-   * Everything drawn from the item itself. A builder keeps the item it was called with, so this is
-   * its `ForEach` key: a changed item is drawn anew, together with its buttons.
-   */
-  private revisionOf(item: NeedItem | undefined): string {
-    if (item === undefined) return '';
-    return [
-      this.desk.idOf(item), item.title, item.projectName, item.parentTitle ?? '', item.hostName, `${item.askedAt}`,
-      `${item.hostOnline}`, item.botName ?? '', JSON.stringify(item.request?.entry?.permission) ?? '',
-    ].join('\u0001');
-  }
-
-  /** The item shown, as the one entry of the panel's list. */
-  private stageItems(): NeedItem[] {
-    return this.view.item === undefined ? [] : [this.view.item];
-  }
-
-  /**
-   * Goes along with an answer of `item` to where it is sent. Unless that is the item on the screen
-   * and it still asks the same, nothing is sent and the panel shows how things are now.
-   */
-  private checkFor(item: NeedItem): AnswerCheck {
-    return (sentTo: string): void => {
-      if (this.desk.mayAnswer(item, this.drawn.id, this.items()) && this.desk.maySend(item, this.drawn.id, sentTo)) return;
-      this.store.showToast(overviewStrings(this.lang).detailItemChanged, '', undefined, 'alert');
-      this.redraws += 1;
-      this.refreshQueue();
-      throw new AnswerNotShown(overviewStrings(this.lang).detailItemChanged);
-    };
-  }
-
-  /** Sends an answer given on a card, then moves on. */
-  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
-    try {
-      await send(this.checkFor(item));
-      this.handleAnswered(item);
-    } catch (err) {
-      if (!(err instanceof AnswerNotShown)) throw err as Error;
-    }
+  /** Stays on the item shown, or takes the one in its place once it is gone. */
+  onItemsChanged(): void {
+    const index = this.safeIndex();
+    const id = this.items()[index]?.id ?? '';
+    if (this.activeIndex !== index) this.activeIndex = index;
+    if (this.shownId === id) return;
+    this.shownId = id;
+    this.justSaidExpanded = false;
+    this.ensureJustSaidLoaded();
   }
 
   private items(): NeedItem[] {
@@ -184,14 +119,26 @@ export struct RequestSheet {
       inboxFilterMatches(inboxNeedCategoryOf(item.request, item.session?.needsYouReason), this.inboxFilter));
   }
 
-  private canStep(): boolean {
-    return this.view.count > (this.view.item === undefined ? 0 : 1);
+  private safeIndex(): number {
+    const list = this.items();
+    if (list.length === 0) return 0;
+    return pagerIndex(list.map((it: NeedItem): string => it.id), this.shownId, this.activeIndex);
+  }
+
+  private current(): NeedItem | undefined {
+    const list = this.items();
+    if (list.length === 0) return undefined;
+    return list[this.safeIndex()];
   }
 
   private step(delta: number): void {
-    if (!this.canStep()) return;
-    this.desk.step(delta, this.items());
-    this.showDesk(true);
+    const len = this.items().length;
+    if (len <= 1) return;
+    const next = (this.safeIndex() + delta + len) % len;
+    this.activeIndex = next;
+    this.shownId = this.items()[next].id;
+    this.justSaidExpanded = false;
+    this.ensureJustSaidLoaded();
   }
 
   private askStateFor(item: NeedItem): PendingSessionAskState | undefined {
@@ -204,6 +151,64 @@ export struct RequestSheet {
     return this.store.taskViewFor(item.hostId, item.task.id);
   }
 
+  private activeRequestOf(item: NeedItem): OpenRequest | undefined {
+    if (item.request !== undefined) return item.request;
+    const state = this.askStateFor(item);
+    if (state !== undefined && state.requests.length > 0) {
+      return state.requests[0];
+    }
+    return undefined;
+  }
+
+  /** Names the item together with what it asks; the title drawn for it carries this. */
+  private answerIdOf(item: NeedItem): string {
+    const req = this.activeRequestOf(item);
+    return `${item.id}\u0001${req?.id ?? ''}\u0001${req?.entry?.permission?.requestId ?? ''}`;
+  }
+
+  /**
+   * A builder keeps the item it was called with, so this is the `ForEach` key of all that is drawn
+   * from it: another item is drawn anew as a whole, name, request and buttons.
+   */
+  private revisionOf(item: NeedItem): string {
+    const state = this.askStateFor(item);
+    return [
+      `${this.redraws}`, this.answerIdOf(item), item.title, item.projectName, item.hostName, `${item.hostOnline}`,
+      `${state?.loading === true}`, `${state?.failure !== undefined}`,
+      needItemSummary(item, state, this.taskViewFor(item), this.lang),
+      // Its changes, plan and answers may change while the line that names it stays.
+      JSON.stringify(this.activeRequestOf(item)?.entry?.permission) ?? '',
+    ].join('\u0001');
+  }
+
+  /** Goes along with an answer of `item` to where it is sent, and stops it there when another item is shown. */
+  private checkFor(item: NeedItem): AnswerCheck {
+    const id = this.answerIdOf(item);
+    const req = this.activeRequestOf(item);
+    return (sentTo: string): void => {
+      const shown = this.current();
+      if (shown !== undefined && this.answerIdOf(shown) === id && this.drawn.id === id &&
+        req !== undefined && requestTakes(req, sentTo)) {
+        return;
+      }
+      this.redraws += 1;
+      const text = overviewStrings(this.lang).detailItemChanged;
+      this.store.showToast(text, '', undefined, 'alert');
+      throw new AnswerNotShown(text);
+    };
+  }
+
+  /** Sends an answer given on a card that does not take the check itself, then moves on. */
+  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
+    try {
+      await send(this.checkFor(item));
+    } catch (err) {
+      if (err instanceof AnswerNotShown) return;
+      throw err as Error;
+    }
+    this.handleAnswered(item);
+  }
+
   private lastAgentMessageFor(item: NeedItem): string {
     if (item.sessionId === undefined) return '';
     const thread = this.store.threads[item.sessionId];
@@ -212,9 +217,9 @@ export struct RequestSheet {
   }
 
   private ensureJustSaidLoaded(): void {
-    const item = this.view.item;
+    const item = this.current();
     if (item === undefined || item.sessionId === undefined || !item.hostOnline) return;
-    const req = item.request;
+    const req = this.activeRequestOf(item);
     if (req === undefined || req.kind !== 'permission') return;
     if (this.lastAgentMessageFor(item).length > 0) return;
     void this.store.refreshSessionOutputs(item.hostId, item.sessionId, item.session?.updatedAt ?? item.askedAt);
@@ -225,13 +230,17 @@ export struct RequestSheet {
   }
 
   private handleAnswered(item: NeedItem): void {
+    const req = this.activeRequestOf(item);
     if (item.sessionId !== undefined) {
-      this.store.markRequestAnsweredOptimistically(item.sessionId, item.request?.id);
+      this.store.markRequestAnsweredOptimistically(item.sessionId, req?.id);
     }
-    const moved = this.desk.key === item.id;
-    const more = this.desk.moveOn(item.id, this.items());
-    this.showDesk(moved);
-    if (!more) this.onDismiss();
+    this.justSaidExpanded = false;
+    if (this.items().length === 0) {
+      this.onDismiss();
+    } else {
+      this.onItemsChanged();
+      this.ensureJustSaidLoaded();
+    }
   }
 
   private jumpLabel(item: NeedItem): string {
@@ -259,7 +268,7 @@ export struct RequestSheet {
   }
 
   @Builder
-  private JustSaidBlock(item: NeedItem) {
+  private JustSaidBlock(message: string) {
     Column({ space: 4 }) {
       Text(requestStrings(this.lang).itJustSaid)
         .fontSize(scaledFont(11.5, this.textSizeIndex))
@@ -267,7 +276,7 @@ export struct RequestSheet {
         .fontColor(this.palette.ink3);
 
       Stack({ alignContent: Alignment.Bottom }) {
-        Text(this.lastAgentMessageFor(item))
+        Text(message)
           .fontSize(scaledFont(13, this.textSizeIndex))
           .lineHeight(scaledFont(18.5, this.textSizeIndex))
           .fontColor(this.palette.ink2)
@@ -330,6 +339,7 @@ export struct RequestSheet {
           onAnswered: (): void => this.handleAnswered(item),
           onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
             this.compareItem = item;
+            this.compareCheck = this.checkFor(item);
             this.compareDecision = decEntry;
             this.compareInitialOptionId = selectedOptionId;
             this.compareHostId = item.hostId;
@@ -425,8 +435,9 @@ export struct RequestSheet {
           ): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
             sendAnswer(entryId, check, (): Promise<void> =>
               this.store.genUiSubmit(item.sessionId!, entryId, action, state, label, summary))),
-          onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
-            sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(item.sessionId!, entryId))),
+          onDismiss: (entryId: string): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+              sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(item.sessionId!, entryId))),
           onPromote: (entryId: string): Promise<string | undefined> =>
             this.store.genUiPromote(item.sessionId!, entryId),
         });
@@ -479,12 +490,12 @@ export struct RequestSheet {
         .backgroundColor(this.palette.subtle);
       }
       .width('100%');
-    } else if (item.request !== undefined) {
+    } else if (this.activeRequestOf(item) !== undefined) {
       Column({ space: 0 }) {
-        if (item.request!.kind === 'permission' && this.lastAgentMessageFor(item).length > 0) {
-          this.JustSaidBlock(item);
+        if (this.activeRequestOf(item)!.kind === 'permission' && this.lastAgentMessageFor(item).length > 0) {
+          this.JustSaidBlock(this.lastAgentMessageFor(item));
         }
-        this.ResolvedRequestBody(item, item.request!);
+        this.ResolvedRequestBody(item, this.activeRequestOf(item)!);
       }
       .width('100%');
     } else if (this.askStateFor(item)?.loading === true) {
@@ -527,9 +538,8 @@ export struct RequestSheet {
     }
   }
 
-  /** The name, the request and the buttons of one item, always drawn together. */
   @Builder
-  private Stage(item: NeedItem) {
+  private ItemPage(item: NeedItem) {
     Column({ space: 0 }) {
       // NeedHead: source mark, title, project/host/clock subtitle
       Row({ space: 10 }) {
@@ -545,11 +555,12 @@ export struct RequestSheet {
         Column({ space: 2 }) {
           ReviewItemTitle({
             title: item.title,
-            itemId: this.desk.idOf(item),
+            itemId: this.answerIdOf(item),
             palette: this.palette,
             textSizeIndex: this.textSizeIndex,
-            compact: true,
             lines: 1,
+            titleSize: 15,
+            weight: FontWeight.Medium,
             drawn: this.drawn,
           });
           Row({ space: 5 }) {
@@ -615,30 +626,11 @@ export struct RequestSheet {
     .width('100%');
   }
 
-  /** The item was handled elsewhere. It is not replaced by another one under the user's finger. */
-  @Builder
-  private GoneNote() {
-    Column({ space: 10 }) {
-      Text(overviewStrings(this.lang).detailItemGone)
-        .fontSize(scaledFont(14, this.textSizeIndex))
-        .fontColor(this.palette.ink2)
-        .textAlign(TextAlign.Center);
-      Button(overviewStrings(this.lang).detailItemGoneNext, { type: ButtonType.Normal })
-        .fontSize(scaledFont(13.5, this.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .backgroundColor(this.palette.subtle)
-        .borderRadius(10)
-        .onClick((): void => this.step(1));
-    }
-    .width('100%')
-    .padding({ left: 18, right: 18, top: 14, bottom: 28 + this.bottomInset });
-  }
-
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
-      if (this.view.count === 0 && this.view.item === undefined) {
+      if (this.current() === undefined) {
         Column({ space: 10 }) {
           KettuIcon({ icon: 'check', iconSize: 22, tint: this.palette.ok });
           Text(projectStrings(this.lang).allClear)
@@ -671,7 +663,7 @@ export struct RequestSheet {
               .fontColor(this.palette.ink)
               .layoutWeight(1);
 
-            if (this.canStep()) {
+            if (this.items().length > 1) {
               Row({ space: 6 }) {
                 Stack({ alignContent: Alignment.Center }) {
                   KettuIcon({ icon: 'chevron-left', iconSize: 13, tint: this.palette.ink2 });
@@ -682,7 +674,7 @@ export struct RequestSheet {
                 .backgroundColor(this.palette.subtle)
                 .onClick((): void => this.step(-1));
 
-                Text(`${this.view.item === undefined ? '–' : this.view.index + 1} / ${this.view.count}`)
+                Text(`${this.safeIndex() + 1} / ${this.items().length}`)
                   .fontSize(scaledFont(12.5, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink2);
@@ -712,17 +704,10 @@ export struct RequestSheet {
           .padding({ left: 18, right: 16, bottom: 12 })
           .alignItems(VerticalAlign.Center);
 
-          if (this.view.item === undefined) {
-            this.GoneNote();
-          } else {
-            // A builder keeps the item it was called with. The key draws the name, the request and
-            // the buttons anew, together, for every other item and whenever this one changes.
-            ForEach(
-              this.stageItems(),
-              (item: NeedItem) => { this.Stage(item); },
-              (item: NeedItem): string => `${this.redraws}/${this.revisionOf(item)}`,
-            );
-          }
+          // Name, request and the way to it, always of one item
+          ForEach([this.current()!], (item: NeedItem) => {
+            this.ItemPage(item);
+          }, (item: NeedItem): string => this.revisionOf(item));
         }
         .width('100%')
         .backgroundColor(this.palette.card)
@@ -732,6 +717,7 @@ export struct RequestSheet {
         .gesture(
           PanGesture({ direction: PanDirection.Horizontal, distance: 32 })
             .onActionEnd((event: GestureEvent): void => {
+              if (this.items().length <= 1) return;
               if (event.offsetX < -32) this.step(1);
               else if (event.offsetX > 32) this.step(-1);
             }),
@@ -745,8 +731,7 @@ export struct RequestSheet {
           fullSessionId: this.compareSessionId,
           entry: this.compareDecision,
           initialOptionId: this.compareInitialOptionId,
-          online: this.compareItem?.hostOnline ?? true,
-          check: this.compareItem === undefined ? undefined : this.checkFor(this.compareItem),
+          online: this.current()?.hostOnline ?? true,
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.textSizeIndex,
@@ -754,9 +739,11 @@ export struct RequestSheet {
           onDismiss: (): void => {
             this.compareDecision = null;
           },
+          check: this.compareCheck,
           onAnswered: (): void => {
+            const answered = this.compareItem;
             this.compareDecision = null;
-            if (this.compareItem !== undefined) this.handleAnswered(this.compareItem);
+            if (answered !== undefined) this.handleAnswered(answered);
           },
         });
       }

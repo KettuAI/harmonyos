@@ -17,7 +17,6 @@ import {
   isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
-  requestAnswerId,
   requestTakes,
   workflowLocaleName,
 } from '@kettu/kit';
@@ -273,7 +272,7 @@ export function buildUnifiedReviewItems(
 /** What an answer on the item goes to; it differs once the computer asks something else there. */
 export function reviewItemAnswerId(item: UnifiedReviewItem): string {
   const request = item.needItem?.request;
-  if (request !== undefined) return requestAnswerId(request);
+  if (request !== undefined) return `${request.id}/${request.entry?.permission?.requestId ?? ''}`;
   const delivery = item.botRequest?.delivery;
   if (item.botRequest !== undefined && delivery !== undefined) {
     return `${item.botRequest.hostId}/${item.botRequest.id}/${delivery.reportedAt}/` +

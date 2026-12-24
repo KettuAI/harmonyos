@@ -1,9 +1,8 @@
-// Which waiting item the Overview detail page or the panel of waiting requests shows, and whether an
-// answer given there may still be sent. They draw `view` and nothing else, so the position, the text
-// and the buttons always come from the same item.
+// Which waiting item the Overview detail page shows, and whether an answer given on the page may
+// still be sent. The page draws `view` and nothing else, so the position, the text and the buttons
+// always come from the same item.
 
 import type { OverviewReviewFilter } from './AgentInboxModels';
-import type { OpenRequest } from './OpenRequests';
 
 /** What the page draws at one moment. */
 export interface ReviewView<T> {
@@ -62,19 +61,13 @@ export async function sendAnswer<R>(sentTo: string, check: AnswerCheck | undefin
   return await send();
 }
 
-/** What an answer to a request goes to; it differs once the computer asks something else. */
-export function requestAnswerId(request: OpenRequest): string {
-  return `${request.id}/${request.entry?.permission?.requestId ?? ''}`;
-}
-
-/** Whether `sentTo`, the id an answer is sent with, belongs to this request. */
-export function requestTakes(request: OpenRequest, sentTo: string): boolean {
-  if (sentTo.length === 0) return false;
-  const entry = request.entry;
-  return [
-    request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
-    entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId, entry?.botDelivery?.requestId,
-  ].includes(sentTo);
+/**
+ * Where a pager stands once its list changed: still on the item shown, or, when that one is gone, on
+ * the item that took its place.
+ */
+export function pagerIndex(ids: string[], shownId: string, index: number): number {
+  const at = ids.indexOf(shownId);
+  return at >= 0 ? at : Math.max(0, Math.min(index, ids.length - 1));
 }
 
 export class ReviewDesk<T> {
