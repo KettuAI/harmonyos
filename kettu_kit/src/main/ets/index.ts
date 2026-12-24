@@ -39,6 +39,7 @@ export * from './model/RoutineModels';
 export * from './model/WorkflowModels';
 export * from './model/TaskFlowLayout';
 export * from './model/WorktreeBranch';
+export * from './model/WorktreeRemoval';
 export * from './model/OverviewModels';
 export * from './model/OverviewInboxModel';
 export * from './model/AgentInboxModels';
