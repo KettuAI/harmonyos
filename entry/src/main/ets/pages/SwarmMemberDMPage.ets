@@ -114,7 +114,7 @@ export struct SwarmMemberDMPage {
     try {
       await this.store.requestHost(
         this.hostId,
-        'sessions.send',
+        'sessions.prompt',
         buildSwarmDirectMessageParams(rawMemberSid, text),
       );
       const now = new Date();
