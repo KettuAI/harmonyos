@@ -392,6 +392,22 @@ test('buildPinMenuModel produces exact place order, trailing tick mapping, singl
   assert.equal(oldTask.options[1].disabled, false);
   assert.equal(oldTask.options[2].disabled, true);
 
+  // An older host keeps its own place in Flat and with one computer too, so its items can still be pinned
+  for (const kind of ['project', 'no_project', 'bot', 'session']) {
+    const flat = buildPinMenuModel({
+      kind,
+      currentScope: 'global',
+      showComputerPlace: false,
+      supportsSidebarPins: false,
+      hostName: 'Workstation',
+    });
+    const place = flat.options.find((option) => option.scope === 'global');
+    assert.deepEqual(place, { scope: 'global', checked: true, disabled: false });
+    assert.equal(flat.options.at(-1).checked, false);
+    assert.equal(flat.options.at(-1).disabled, true);
+    assert.equal(flat.singlePlace, false);
+  }
+
   // 6. Non-pinnable item (sub-session, Bot work, task step)
   const nonPinnable = buildPinMenuModel({
     kind: 'session',

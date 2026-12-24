@@ -297,8 +297,9 @@ export interface PinMenuModel {
 
 /**
  * Builds the Pin menu model shared across Home, ProjectPage, Session page, Task page, and Bots:
- * - Order is always: Pin in project (sessions/tasks) -> Pin on this computer (only when showComputerPlace) -> Pin globally.
- * - When showComputerPlace is false, an item pinned on its computer ('global') shows its tick on Pin globally.
+ * - Order is always: Pin in project (sessions/tasks) -> Pin on this computer (when showComputerPlace, or on a host
+ *   without sidebarPins) -> Pin globally.
+ * - Without the computer place, an item pinned on its computer ('global') shows its tick on Pin globally.
  * - Without sidebarPins, Pin globally (and project-pin on tasks or scratch sessions) is disabled with needsHostUpdateName.
  * - Once pinned, showUnpin is true (rendered after a separator).
  */
@@ -328,7 +329,9 @@ export function buildPinMenuModel(input: PinMenuInput): PinMenuModel {
     });
   }
 
-  if (input.showComputerPlace) {
+  // An older host only knows its own pins, so its place stays on offer in every layout.
+  const computerPlace = input.showComputerPlace || !input.supportsSidebarPins;
+  if (computerPlace) {
     options.push({
       scope: 'global',
       checked: input.currentScope === 'global',
@@ -336,7 +339,7 @@ export function buildPinMenuModel(input: PinMenuInput): PinMenuModel {
     });
   }
 
-  const globalChecked = input.showComputerPlace
+  const globalChecked = computerPlace
     ? input.currentScope === 'sidebar'
     : (input.currentScope === 'sidebar' || input.currentScope === 'global');
   const sidebarDisabled = !input.supportsSidebarPins;
