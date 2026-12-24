@@ -1320,10 +1320,12 @@ export class AppStore {
     }
   }
 
-  async requestHost(hostId: string, method: string, params: Object | null = null): Promise<Object | null> {
+  /** `answering` is told when the answer starts to arrive, in line with the host's events. */
+  async requestHost(hostId: string, method: string, params: Object | null = null,
+    answering?: () => void): Promise<Object | null> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
-    const update = await client.call(client.wire.request(method, params));
+    const update = await client.call(client.wire.request(method, params), undefined, answering);
     return update.result as Object | null;
   }
 
@@ -8810,6 +8812,9 @@ export class AppStore {
   private newLink(id: string): LiveHost {
     const model = deviceInfo.marketName || deviceInfo.productModel || 'HarmonyOS';
     const callbacks: NativeHostCallbacks = {
+      onAnswering: (requestId: number): void => {
+        if (this.connections.get(id) === link) this.clients.get(id)?.answering(requestId);
+      },
       onReceive: (raw: string): void => {
         if (this.connections.get(id) !== link) return;
         const value = JSON.parse(raw) as Record<string, Object>;
@@ -10779,8 +10784,9 @@ export class AppStore {
     return parseTerminalInfoFull(raw);
   }
 
-  async terminalAttach(hostId: string, terminalId: string): Promise<string> {
-    const raw = await this.requestHost(hostId, 'terminals.attach', buildTerminalsAttachParams(terminalId));
+  /** The output so far; what the terminal prints after `answering` is told is not in it. */
+  async terminalAttach(hostId: string, terminalId: string, answering: () => void): Promise<string> {
+    const raw = await this.requestHost(hostId, 'terminals.attach', buildTerminalsAttachParams(terminalId), answering);
     return parseTerminalAttachReplay(raw);
   }
 
