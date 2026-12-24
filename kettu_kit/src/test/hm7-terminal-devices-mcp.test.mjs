@@ -399,6 +399,9 @@ test('the sheet names the file, shows both sides and applies only what was picke
   const read = (path) => readFileSync(new URL(`../../../entry/src/main/ets/${path}`, import.meta.url), 'utf8');
   const method = (source, name) => source.match(new RegExp(`\\n  private (?:async )?${name}\\([\\s\\S]*?\\n  }\\n`))[0];
   const sheet = read('components/McpTerminalSheet.ets');
+  // A side says what it does in sentences, whose words stay whole at the end of a line.
+  assert.match(sheet.slice(sheet.indexOf('private DriftSide(')), /^[\s\S]*?wordBreak\(WordBreak\.BREAK_WORD\)/);
+  assert.doesNotMatch(sheet, /WordBreak\.BREAK_ALL/);
   const names = ['load', 'choiceFor', 'setChoice', 'fileSide', 'kettuSide', 'applyDrift'];
   const deps = { areMcpDriftsDecided, firstMcpDriftChoices, mcpSpecCommandLine, terminalTargetDisplayName,
     isMcpDriftReadable: (drift) => firstMcpDriftChoices([drift]).length > 0 };
