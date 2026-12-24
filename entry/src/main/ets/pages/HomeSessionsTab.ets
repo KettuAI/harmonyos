@@ -82,6 +82,7 @@ import { TurnDots } from '../components/TurnDots';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { Scrim } from '../components/Scrim';
 
 PersistentStorage.persistProp(HOME_BOTS_COLLAPSED_KEY, false);
 
@@ -1778,13 +1779,9 @@ export struct HomeSessionsTab {
   @Builder
   private ArchiveProjectModal(target: ArchiveProjectTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.archivingProject) this.archiveProjectTarget = null;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang()).archiveProjectTitle.replace('{name}', target.projectName))
@@ -1852,13 +1849,9 @@ export struct HomeSessionsTab {
   @Builder
   private RemoveProjectModal(target: RemoveProjectTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.removingProject) this.removeTarget = null;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(projectStrings(this.lang()).removeProjectTitle.replace('{name}', target.projectName))

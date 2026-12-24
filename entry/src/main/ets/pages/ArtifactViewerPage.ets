@@ -67,6 +67,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { TurnDots } from '../components/TurnDots';
 import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 const NO_PEERS_SCRIPT: string =
   "for(const k of ['RTCPeerConnection','webkitRTCPeerConnection','RTCDataChannel','RTCIceCandidate'," +
@@ -683,10 +684,7 @@ export struct ArtifactViewerPage {
   @Builder
   private RenameModal() {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%').height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.renaming = false; });
+      Scrim({ tint: this.palette.scrim, onBack: (): void => { this.renaming = false; } });
 
       Column({ space: 14 }) {
         Text(this.copy().renameArtifact)

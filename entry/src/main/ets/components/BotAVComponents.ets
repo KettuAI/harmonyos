@@ -68,6 +68,7 @@ import { MemorySourcePill, memoryStateSuffix } from './MemoryProviderParts';
 import { TurnDots } from './TurnDots';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 const BOT_COLUMN_LAST_SEGMENT_KEY: string = 'botColumnLastSegment';
 
@@ -1014,11 +1015,7 @@ export struct BotArchivedChatsView {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1301,11 +1298,7 @@ export struct BotChatSwitcherSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -1580,11 +1573,7 @@ export struct BotColumnSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()

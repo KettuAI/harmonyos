@@ -3,7 +3,7 @@
 import { backSteps } from '../state/BackSteps';
 import { KettuIcon } from './KettuIcon';
 
-/** For something that opens over a page without a `Scrim` or a `Drawer`, which are steps already. */
+/** For something that opens over a page without a `Scrim`, which is a step already. */
 @Component
 export struct BackStep {
   /** Whether it lies over the pages, not inside one. */

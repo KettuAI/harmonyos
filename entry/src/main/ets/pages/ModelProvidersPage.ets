@@ -71,6 +71,7 @@ import {
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 /** Shown for the moment between a provider's removal and the page leaving it. */
 const NO_PROVIDER: HostModelProvider = {
@@ -1788,11 +1789,7 @@ export struct ModelProvidersPage {
       })
 
       if (this.removeConfirmOpen && this.selectedProvider() !== undefined) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick(() => { this.removeConfirmOpen = false; })
+        Scrim({ tint: this.palette.scrim, onBack: () => { this.removeConfirmOpen = false; } });
 
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).providersRemoveConfirmTitle)

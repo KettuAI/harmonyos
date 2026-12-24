@@ -51,6 +51,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 @Component
 export struct BotChannelEntryPage {
@@ -272,11 +273,7 @@ export struct BotChannelEntryPage {
   private ConnectSheet() {
     if (this.connectSheetOpen && this.channel()?.connection !== undefined) {
       Stack({ alignContent: Alignment.Bottom }) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor('#55000000')
-          .onClick((): void => { if (!this.busy) this.connectSheetOpen = false; });
+        Scrim({ tint: '#55000000', onBack: (): void => { if (!this.busy) this.connectSheetOpen = false; } });
 
         Column({ space: 12 }) {
           Column()

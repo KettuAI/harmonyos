@@ -47,6 +47,7 @@ import { ProjectIconMark, ProjectTile } from './ProjectIconMark';
 import { TurnDots } from './TurnDots';
 import type { WorktreeDraftChoice, WorktreeMode } from './WorktreeSheet';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 function shortPathLabel(rawPath: string): string {
   const clean = rawPath.replace(/[\\/]+$/, '');
@@ -557,11 +558,7 @@ export struct NewSessionComputerSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()
@@ -923,11 +920,7 @@ export struct NewSessionProjectSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()
@@ -1224,11 +1217,7 @@ export struct NewSessionWorktreeBlockSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onClose());
+      Scrim({ tint: this.palette.scrim, onBack: (): void => this.onClose() });
 
       Column({ space: 14 }) {
         Row() {
@@ -1684,11 +1673,7 @@ export struct NewSessionAgentSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()

@@ -50,6 +50,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 type SshTierFilter = 'all' | 'standard' | 'production';
 const SSH_TIER_FILTERS: SshTierFilter[] = ['all', 'standard', 'production'];
@@ -1589,11 +1590,7 @@ export struct SshServersPage {
       })
 
       if (this.deleteServerConfirmOpen) {
-        Column()
-          .width('100%')
-          .height('100%')
-          .backgroundColor(this.palette.scrim)
-          .onClick(() => { this.deleteServerConfirmOpen = false; })
+        Scrim({ tint: this.palette.scrim, onBack: () => { this.deleteServerConfirmOpen = false; } });
 
         Column({ space: 14 }) {
           Text(providersThemesStrings(this.lang).sshDeleteServerConfirm.replace('{name}', this.srvAlias || this.srvHost))

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const { BackSteps } = await import('../main/ets/state/BackSteps.ts');
@@ -99,4 +100,29 @@ test('a page of You goes back to where it was opened from', () => {
 test('beside the list of You, back from one of its pages leaves You', () => {
   assert.equal(settingsBack(['none'], true), undefined);
   assert.deepEqual(settingsBack(['none', 'appearance'], true), { page: 'appearance', trail: ['none'] });
+});
+
+test('a sheet drawn over a page closes before the page, and stays while another page is over it', () => {
+  const a = app();
+  a.push('bot');
+  a.step('bot arrow');
+  a.step('task details');
+  a.push('session');
+  a.back();
+  assert.deepEqual(a.log, ['session']);
+  a.back();
+  a.back();
+  assert.deepEqual(a.log, ['session', 'task details', 'bot arrow']);
+});
+
+test('every dimmed layer a tap closes is a Scrim, so the system back closes it too', () => {
+  const root = new URL('../main/ets/', import.meta.url);
+  const byHand = [];
+  for (const file of readdirSync(root, { recursive: true })) {
+    // The shell closes its own layers in `onBackPress`.
+    if (!file.endsWith('.ets') || file === 'pages/Index.ets') continue;
+    const source = readFileSync(new URL(file, root), 'utf8');
+    if (/\.backgroundColor\((?:'#55000000'|this\.palette\.scrim)\)\s*\.onClick\(/.test(source)) byHand.push(file);
+  }
+  assert.deepEqual(byHand, []);
 });

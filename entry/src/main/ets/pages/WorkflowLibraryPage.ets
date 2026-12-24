@@ -24,6 +24,7 @@ import {
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BackArrow } from '../components/BackStep';
+import { Scrim } from '../components/Scrim';
 
 const GROUP_ORDER: WorkflowGroupKind[] = ['official', 'community', 'added', 'yours'];
 
@@ -393,11 +394,7 @@ export struct WorkflowLibraryPage {
   @Builder
   private AddWorkflowModal() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => { this.showAddModal = false; });
+      Scrim({ tint: this.palette.scrim, onBack: (): void => { this.showAddModal = false; } });
 
       Column({ space: 12 }) {
         Row() {
