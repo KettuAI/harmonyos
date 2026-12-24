@@ -117,7 +117,7 @@ export struct McpChangeDock {
               .fontColor(sw.to ? this.palette.ok : this.palette.ink2);
           }
           .width('100%');
-        }, (_sw: McpChangeSwitch, idx: number): string => `dock-mcp-${idx}`);
+        }, (sw: McpChangeSwitch, idx: number): string => `dock-mcp-${idx}-${JSON.stringify(sw)}`);
 
         if (this.entry.items.length > 4) {
           Text(`+${this.entry.items.length - 4}`)

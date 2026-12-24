@@ -1271,7 +1271,7 @@ export struct RequestDock {
                     })
                     .borderRadius(10)
                     .onClick((): void => { this.planOptionId = opt.optionId; });
-                }, (opt: PermissionOption): string => opt.optionId);
+                }, (opt: PermissionOption): string => `${opt.optionId}-${opt.label}`);
               }
               .width('100%');
             }
@@ -1511,7 +1511,7 @@ export struct RequestDock {
                   }
                   .width('100%')
                   .alignItems(VerticalAlign.Center);
-                }, (_p: string, idx: number): string => `fa-dock-${idx}`);
+                }, (p: string, idx: number): string => `fa-dock-${idx}-${p}`);
               }
               Row({ space: 6 }) {
                 KettuIcon({ icon: 'computer', iconSize: 13, tint: this.palette.control });
@@ -1552,7 +1552,7 @@ export struct RequestDock {
                 }
                 .width('100%')
                 .alignItems(VerticalAlign.Center);
-              }, (_f: SurfaceAccessUploadFile, idx: number): string => `bu-dock-${idx}`);
+              }, (f: SurfaceAccessUploadFile, idx: number): string => `bu-dock-${idx}-${f.name}-${f.size ?? ''}`);
             }
             .width('100%')
             .padding(8)

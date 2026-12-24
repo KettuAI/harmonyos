@@ -30,7 +30,6 @@ import type {
   MarketplaceCategory,
   MarketplaceSpace,
   PairingQueueNotificationSummary,
-  PendingPairingCard,
   PermissionOption,
   QuestionAnswer,
   RecordedSpan,
@@ -2948,7 +2947,7 @@ struct Index {
       InlineMathHost();
 
       if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
-        this.PairingRequestOverlay(this.store.frontPairingRequest);
+        this.PairingRequestOverlay();
       }
 
       // Multitasking privacy blur veil while inactive/backgrounded (protected surface)
@@ -3632,8 +3631,9 @@ struct Index {
     }
   }
 
+  /** Reads the request itself: handed over, it would stay the first one after that was answered. */
   @Builder
-  private PairingRequestOverlay(request: PendingPairingCard) {
+  private PairingRequestOverlay() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
         .width('100%')
@@ -3645,7 +3645,7 @@ struct Index {
 
       PairingRequestSheet({
         store: this.store,
-        request: request,
+        request: this.store.frontPairingRequest!,
         palette: this.protectedPalette(),
         strings: this.strings(),
         bottomInset: this.bottomInset,

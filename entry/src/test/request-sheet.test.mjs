@@ -182,3 +182,39 @@ test('every way to answer in the panel is checked where it is sent', () => {
   assert.match(delivery, /this\.lang, this\.check\);/);
   assert.match(delivery, /botDeliveryAction\(this\.hostId, this\.entry\.requestId, action, undefined, this\.check\)/);
 });
+
+// Other places that go from one request to the next without leaving the page.
+
+const other = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+
+/** The keys a list gives `items`, by the key function that follows `anchor` in the source. */
+function keysOf(path, anchor, items, page = {}) {
+  const from = other(path);
+  const at = from.indexOf(anchor);
+  assert.ok(at >= 0, `${anchor} is gone`);
+  const key = /\n\s*\}, (\([^()]*\): string =>\s*[^;]*?)\);/.exec(from.slice(at))[1];
+  return items.map((item) => new Function(`return ${stripTypeScriptTypes(`(${key})`)}`).call(page)(item, 0));
+}
+
+test('the lists of the dock are drawn anew for the next request', () => {
+  const lists = [
+    ['components/RequestDock.ets', 'ForEach(this.current()!.entry!.fileAccess!.paths', ['/demo/a.txt', '/demo/b.txt']],
+    ['components/RequestDock.ets', 'ForEach(this.current()!.entry!.surfaceAccess!.browserUpload!.files', [{ name: 'a.txt' }, { name: 'b.txt' }]],
+    ['components/RequestDock.ets', 'ForEach(planBuildOptions(', [{ optionId: 'go', label: 'Build' }, { optionId: 'go', label: 'Build it all' }]],
+    ['components/McpChangeCards.ets', 'ForEach(this.entry.items', [{ title: 'one', from: false, to: true }, { title: 'one', from: true, to: false }]],
+  ];
+  for (const [path, anchor, items] of lists) assert.equal(new Set(keysOf(path, anchor, items)).size, 2, anchor);
+});
+
+test('the approval of a swarm member is drawn anew when it asks something else', () => {
+  const task = (requestId, ask) => ({ id: 't', status: 'waiting', title: 'Tests', ask, approval: { requestId } });
+  const keys = keysOf('components/SwarmLanesView.ets', 'ForEach(this.openedTaskList()',
+    [task('r1', 'npm test'), task('r2', 'npm test'), task('r2', 'npm run build')], { askKey: (it) => `${it.id}\n${it.ask}` });
+  assert.equal(new Set(keys).size, 3);
+});
+
+test('the next device that wants to pair takes the place of the one answered', () => {
+  const index = other('pages/Index.ets');
+  assert.match(index, /private PairingRequestOverlay\(\) \{/);
+  assert.match(index, /request: this\.store\.frontPairingRequest!,/);
+});
