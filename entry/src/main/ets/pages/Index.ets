@@ -338,10 +338,12 @@ struct Index {
   @State shellReady: boolean = false;
   @State @Watch('syncActiveMainTab') currentTab: number = 0;
   @State tabScrolled: boolean = false;
+  /** Where waiting requests show now; empty on a page without them. */
+  private requestPlace: string = 'home:0';
   @State computerPickerOpen: boolean = false;
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
-  @State navStack: NavRoute[] = [];
+  @State @Watch('syncRequestPlace') navStack: NavRoute[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
   @State botCreateTrigger: number = 0;
@@ -1419,6 +1421,18 @@ struct Index {
   syncActiveMainTab(): void {
     const active = (!this.splashActive && !this.security.locked) ? this.currentTab : -1;
     AppStorage.setOrCreate<number>(BOT_AVATAR_ACTIVE_TAB_KEY, active);
+    this.syncRequestPlace();
+  }
+
+  /** Home, a project, Overview or an item of it came up, also on the way back: what waits is read again. */
+  syncRequestPlace(): void {
+    const top = this.topRoute();
+    const kind: string = top !== undefined ? top.kind : (this.currentTab === 0 ? 'home' : '');
+    const shows = kind === 'home' || kind === 'project' || kind === 'overview' || kind === 'overview_detail';
+    const place = shows ? `${kind}:${top?.id ?? 0}` : '';
+    if (place === this.requestPlace) return;
+    this.requestPlace = place;
+    if (place.length > 0) this.store.requestsCameUp();
   }
 
   syncHostNetwork(): void {

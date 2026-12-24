@@ -579,7 +579,7 @@ import {
   isSessionPending,
   pendingAskReadKey,
 } from './RequestStore';
-import type { NeedItem, PendingSessionAskState } from './RequestStore';
+import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
 import { showAppToast } from '../components/ToastOverlay';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
@@ -593,6 +593,7 @@ import { HostCallError, HostSessions } from './HostSessions';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
+import { requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { PreferencesDraftStorage } from './DraftStore';
@@ -616,7 +617,7 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { AnswerNotShown, sendAnswer } from '@kettu/kit';
+import { AnswerNotShown, RequestRounds, sameOpenRequests, sendAnswer } from '@kettu/kit';
 import type { AnswerCheck } from '@kettu/kit';
 import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
@@ -821,6 +822,13 @@ export interface OverviewResolvedRecord {
   note?: string;
 }
 
+/** How an answer went: nothing is set when the computer took it. */
+interface AnswerOutcome {
+  /** The request was answered on another device or withdrawn before the answer came. */
+  gone?: boolean;
+  failure?: string;
+}
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -872,6 +880,10 @@ export class AppStore {
   pendingAsksBySession: Record<string, PendingSessionAskState> = {};
   private pendingAskInFlight: Set<string> = new Set();
   private pendingAskNeedsDrain: boolean = false;
+  /** Says when the requests of a session may be others, so they are read again. */
+  private requestRounds: RequestRounds = new RequestRounds();
+  /** How many answers were given here in each session: a read that began before one is not taken. */
+  private pendingAskAnswers: Map<string, number> = new Map();
   requestSheetOpen: boolean = false;
   requestSheetStartId: string = '';
   requestSheetScopeHostId: string | null = null;
@@ -1940,7 +1952,7 @@ export class AppStore {
     this.requestSheetScopeHostId = scopeHostId;
     this.requestSheetFilter = filter;
     this.requestSheetOpen = true;
-    this.refreshPendingAsks();
+    this.requestsCameUp();
   }
 
   /** Closes the shared RequestSheet modal and resets its Inbox targeting state. */
@@ -1949,6 +1961,18 @@ export class AppStore {
     this.requestSheetStartId = '';
     this.requestSheetScopeHostId = null;
     this.requestSheetFilter = 'all';
+  }
+
+  /** A page that shows the waiting requests came up: they are read again, and what is shown stays meanwhile. */
+  requestsCameUp(): void {
+    this.requestRounds.nextAll();
+    this.refreshPendingAsks();
+  }
+
+  /** The requests of a session may be others than those read before, though nothing in the lists says so. */
+  private requestsMayDiffer(fullSessionId: string): void {
+    this.requestRounds.next(fullSessionId);
+    this.refreshPendingAsks([fullSessionId]);
   }
 
   /** Fetches exact pending requests for waiting sessions via `sessions.requests` (with `sessions.snapshot` fallback). */
@@ -1998,6 +2022,11 @@ export class AppStore {
       };
       candidates.push(synthetic);
     }
+    if (targetSessionIds === undefined) {
+      const counts: Map<string, number> = new Map();
+      for (let i = 0; i < candidates.length; i++) counts.set(candidates[i].id, candidates[i].pendingRequestCount);
+      this.requestRounds.counted(counts);
+    }
 
     // Prune stale entries for sessions no longer waiting (full or targeted).
     const nextMap: Record<string, PendingSessionAskState> = {};
@@ -2022,12 +2051,12 @@ export class AppStore {
     for (let i = 0; i < candidates.length; i++) {
       const s = candidates[i];
       if (!this.hostOnline(s.hostId)) continue;
-      const readKey = pendingAskReadKey(s);
+      const readKey = pendingAskReadKey(s, this.requestRounds.of(s.id));
       const current = this.pendingAsksBySession[s.id];
       if (current !== undefined && current.readKey === readKey && !current.loading && current.failure === undefined) {
         continue;
       }
-      // If we already hold a fresh thread in memory for this session, derive immediately first.
+      // Only the open session's thread is kept up to date, so only that one tells what waits.
       const memThread = this.threads[s.id];
       if (memThread !== undefined && (s.id === this.activeSessionId && this.readySession === s.id)) {
         const memReqs = waitingOpenRequests(memThread.entries, this.workflowSuggestionsFor(s.id));
@@ -2041,20 +2070,6 @@ export class AppStore {
           readKey,
         });
         continue;
-      }
-      if (memThread !== undefined && (current === undefined || current.requests.length === 0)) {
-        const memReqs = waitingOpenRequests(memThread.entries, this.workflowSuggestionsFor(s.id));
-        if (memReqs.length > 0) {
-          this.setPendingAskState(s.id, {
-            requests: memReqs,
-            askedAt: s.updatedAt,
-            askedAtByEntry: current?.askedAtByEntry,
-            answeredHere: false,
-            answeredRequestIds: current?.readKey === readKey ? current.answeredRequestIds : undefined,
-            loading: false,
-            readKey,
-          });
-        }
       }
       if (this.pendingAskInFlight.has(s.id)) continue;
       if (targetSessionIds === undefined && launched >= 4) {
@@ -2082,26 +2097,66 @@ export class AppStore {
     const fullId = session.id;
     const client = this.clients.get(session.hostId);
     if (client === undefined || !this.hostOnline(session.hostId)) return;
-    const rawId = rawSessionIdOf(fullId);
     this.pendingAskInFlight.add(fullId);
+    const round = this.requestRounds.of(fullId);
+    const answers = this.pendingAskAnswers.get(fullId) ?? 0;
     const prev = this.pendingAsksBySession[fullId];
-    const preservedAnswered = prev !== undefined && prev.readKey === readKey ? prev.answeredRequestIds : undefined;
-    this.setPendingAskState(fullId, {
-      requests: prev?.requests ?? [],
-      askedAt: prev?.askedAt ?? session.updatedAt,
-      askedAtByEntry: prev?.askedAtByEntry,
-      answeredHere: prev?.readKey === readKey ? prev.answeredHere : false,
-      answeredRequestIds: preservedAnswered,
-      loading: true,
-      readKey,
-    });
+    // What is shown stays while it is read again, without a word, so nothing blinks.
+    if (prev === undefined || (prev.requests.length === 0 && !prev.answeredHere)) {
+      this.setPendingAskState(fullId, {
+        requests: [],
+        askedAt: prev?.askedAt ?? session.updatedAt,
+        askedAtByEntry: prev?.askedAtByEntry,
+        answeredHere: false,
+        loading: true,
+        readKey,
+      });
+    }
+    let read: PendingAskRead | undefined = undefined;
+    let failure = '';
     try {
-      const res = await client.call(client.wire.sessionRequests(rawId));
-      const payload = res.sessionRequests;
+      read = await this.readPendingAsk(client, session);
+    } catch (err) {
+      failure = (err as Error).message;
+    }
+    this.pendingAskInFlight.delete(fullId);
+    const live = this.pendingAsksBySession[fullId];
+    const answeredMeanwhile = (this.pendingAskAnswers.get(fullId) ?? 0) !== answers;
+    if (answeredMeanwhile) {
+      // This read may still hold the request that was answered.
+      if (live !== undefined) live.readKey = '';
+    } else if (read !== undefined) {
+      this.takePendingAsk(fullId, read, readKey);
+    } else if (live !== undefined && live.requests.length > 0) {
+      // What is shown is still the latest known; the next look asks again.
+      live.readKey = '';
+    } else {
+      this.setPendingAskState(fullId, {
+        requests: [],
+        askedAt: live?.askedAt ?? session.updatedAt,
+        askedAtByEntry: live?.askedAtByEntry,
+        answeredHere: false,
+        loading: false,
+        failure,
+        readKey,
+      });
+    }
+    if (this.pendingAskNeedsDrain) {
+      this.pendingAskNeedsDrain = false;
+      this.refreshPendingAsks();
+    } else if (read !== undefined || answeredMeanwhile || this.requestRounds.of(fullId) !== round) {
+      // Reads again when something changed while the computer was asked.
+      this.refreshPendingAsks([fullId]);
+    }
+  }
+
+  private async readPendingAsk(client: HostSessions, session: SessionSummary): Promise<PendingAskRead> {
+    const rawId = rawSessionIdOf(session.id);
+    try {
+      const payload = (await client.call(client.wire.sessionRequests(rawId))).sessionRequests;
       if (payload !== undefined) {
-        const reqs = waitingOpenRequests(payload.entries, payload.suggestions);
         if (payload.suggestions.length > 0) {
-          this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, fullId, payload.suggestions);
+          this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, session.id, payload.suggestions);
         }
         let latestAskedAt: number = session.updatedAt;
         const askedKeys = Object.keys(payload.askedAt);
@@ -2111,74 +2166,54 @@ export class AppStore {
             latestAskedAt = ts;
           }
         }
-        const livePrev = this.pendingAsksBySession[fullId];
-        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
-          ? livePrev.answeredRequestIds
-          : undefined;
-        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
-          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
-          : reqs;
-        this.setPendingAskState(fullId, {
-          requests: filteredReqs,
+        return {
+          requests: waitingOpenRequests(payload.entries, payload.suggestions),
           askedAt: latestAskedAt,
           askedAtByEntry: payload.askedAt,
-          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
-          answeredRequestIds: liveAnswered,
-          loading: false,
-          readKey,
-        });
-        return;
+        };
       }
-    } catch (error) {
-      if (!this.isMethodUnavailable(error as Error)) {
-        // Fall through to snapshot fallback if host failed or is older.
-      }
+    } catch {
+      // An older computer does not know the method: its snapshot tells as well.
     }
-    try {
-      const snap = await client.call(client.wire.snapshotSession(rawId));
-      const thread = snap.thread;
-      if (thread !== undefined) {
-        const reqs = waitingOpenRequests(thread.entries, this.workflowSuggestionsFor(fullId));
-        const livePrev = this.pendingAsksBySession[fullId];
-        const liveAnswered = livePrev !== undefined && livePrev.readKey === readKey
-          ? livePrev.answeredRequestIds
-          : undefined;
-        const filteredReqs = liveAnswered !== undefined && liveAnswered.length > 0
-          ? reqs.filter((r: OpenRequest): boolean => !liveAnswered.includes(r.id))
-          : reqs;
-        this.setPendingAskState(fullId, {
-          requests: filteredReqs,
-          askedAt: session.updatedAt,
-          askedAtByEntry: livePrev?.askedAtByEntry,
-          answeredHere: reqs.length > 0 && filteredReqs.length === 0,
-          answeredRequestIds: liveAnswered,
-          loading: false,
-          readKey,
-        });
-      }
-    } catch (err) {
-      const latest = this.pendingAsksBySession[fullId];
-      this.setPendingAskState(fullId, {
-        requests: latest?.requests ?? [],
-        askedAt: latest?.askedAt ?? session.updatedAt,
-        askedAtByEntry: latest?.askedAtByEntry,
-        answeredHere: false,
-        answeredRequestIds: latest?.answeredRequestIds,
-        loading: false,
-        failure: (err as Error).message,
-        readKey,
-      });
-    } finally {
-      this.pendingAskInFlight.delete(fullId);
-      if (this.pendingAskNeedsDrain) {
-        this.pendingAskNeedsDrain = false;
-        this.refreshPendingAsks();
-      }
+    const thread = (await client.call(client.wire.snapshotSession(rawId))).thread;
+    if (thread === undefined) throw new Error('Missing thread in snapshot');
+    return {
+      requests: waitingOpenRequests(thread.entries, this.workflowSuggestionsFor(session.id)),
+      askedAt: session.updatedAt,
+      askedAtByEntry: this.pendingAsksBySession[session.id]?.askedAtByEntry,
+    };
+  }
+
+  /** Shows what was read, and draws nothing anew when it is what was shown. */
+  private takePendingAsk(fullId: string, read: PendingAskRead, readKey: string): void {
+    const live = this.pendingAsksBySession[fullId];
+    const answered = live !== undefined && (live.readKey === readKey || live.readKey === '')
+      ? live.answeredRequestIds : undefined;
+    const requests = answered !== undefined && answered.length > 0
+      ? read.requests.filter((r: OpenRequest): boolean => !answered.includes(r.id))
+      : read.requests;
+    const answeredHere = read.requests.length > 0 && requests.length === 0;
+    if (live !== undefined && !live.loading && live.failure === undefined && live.answeredHere === answeredHere &&
+      live.askedAt === read.askedAt && sameOpenRequests(live.requests, requests) &&
+      JSON.stringify(live.askedAtByEntry) === JSON.stringify(read.askedAtByEntry)) {
+      live.readKey = readKey;
+      live.answeredRequestIds = answered;
+      return;
     }
+    this.setPendingAskState(fullId, {
+      requests,
+      askedAt: read.askedAt,
+      askedAtByEntry: read.askedAtByEntry,
+      answeredHere,
+      answeredRequestIds: answered,
+      loading: false,
+      readKey,
+    });
   }
 
   /** Optimistically marks a session's pending request as answered so RequestBar/RequestSheet/Inbox advance cleanly. */
   markRequestAnsweredOptimistically(fullSessionId: string, openRequestId?: string): void {
+    this.pendingAskAnswers.set(fullSessionId, (this.pendingAskAnswers.get(fullSessionId) ?? 0) + 1);
     const prev = this.pendingAsksBySession[fullSessionId];
     let nextReqs: OpenRequest[];
     if (prev === undefined) {
@@ -2922,7 +2957,7 @@ export class AppStore {
     const rawId = rawSessionIdOf(fullSessionId);
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
-    await client.call(client.wire.answerRoutineChange(rawId, entryId, decision));
+    await this.sendSessionAnswer(fullSessionId, { client, id: rawId }, client.wire.answerRoutineChange(rawId, entryId, decision));
   }
 
   // MARK: Full Workflow Task actions (mirroring iOS TaskPageModel & HostClient+Tasks)
@@ -4416,8 +4451,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions, createdBotId),
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerBotChange(target.id, entryId, decision, keepSessions, createdBotId),
     );
   }
 
@@ -4432,8 +4467,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerBotTargetAccess(
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerBotTargetAccess(
         target.id,
         entryId,
         decision,
@@ -4453,8 +4488,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerBotSshAccess(target.id, entryId, decision, level),
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerBotSshAccess(target.id, entryId, decision, level),
     );
   }
 
@@ -4467,8 +4502,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerSshAccess(target.id, entryId, decision, durationMinutes),
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerSshAccess(target.id, entryId, decision, durationMinutes),
     );
   }
 
@@ -4482,8 +4517,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerSshExec(target.id, entryId, decision, canary, canaryAlias),
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerSshExec(target.id, entryId, decision, canary, canaryAlias),
     );
   }
 
@@ -4495,8 +4530,8 @@ export class AppStore {
   ): Promise<void> {
     const target = this.target(fullSessionId);
     if (target === undefined) throw new Error('Host is offline');
-    await target.client.call(
-      target.client.wire.answerSshRollout(target.id, entryId, decision),
+    await this.sendSessionAnswer(
+      fullSessionId, target, target.client.wire.answerSshRollout(target.id, entryId, decision),
     );
   }
 
@@ -5492,14 +5527,41 @@ export class AppStore {
     }
   }
 
-  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest): Promise<boolean> {
+  /** An answer came too late: says so, and reads what waits now. */
+  private requestWasGone(sessionId: string): void {
+    this.requestsMayDiffer(sessionId);
+    this.showToast(this.requestsGoneText());
+  }
+
+  /** What to say when `count` requests answered here were gone by then. */
+  requestsGoneText(count: number = 1): string {
+    const strings = requestStrings(this.relayLanguage() === 'zh-cn' ? 'zh-CN' : 'en');
+    return count === 1 ? strings.requestGone : strings.requestsGone.replace('{n}', String(count));
+  }
+
+  /** Sends an answer whose card shows by itself why it failed. */
+  private async sendSessionAnswer(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest): Promise<void> {
+    try {
+      await target.client.call(request);
+    } catch (error) {
+      if ((error as HostCallError)?.code === 'not_found') this.requestsMayDiffer(sessionId);
+      throw error as Error;
+    }
+  }
+
+  /** `answers` is false for a call that takes back what was allowed: that is no request that waits. */
+  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
+    answers: boolean = true): Promise<boolean> {
     this.clearIssue(sessionId);
     try {
       await target.client.call(request);
       return true;
     } catch (error) {
       const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return true;
+      if (code === 'not_found') {
+        if (answers) this.requestWasGone(sessionId);
+        return true;
+      }
       this.issue(sessionId, 'action');
       return false;
     }
@@ -5573,7 +5635,7 @@ export class AppStore {
     buildRequest: (wire: LiveSessions, rawSessionId: string) => LiveSessionRequest,
     requestId: string,
     check?: AnswerCheck,
-  ): Promise<string | undefined> {
+  ): Promise<AnswerOutcome> {
     const route = this.botWorkApprovalRouteFor(sessionId, requestKind);
     const primaryFullId = route !== undefined && route.kind === 'direct'
       ? `${route.targetHostId}/${route.targetSessionId}`
@@ -5582,18 +5644,22 @@ export class AppStore {
     const slash = primaryFullId.indexOf('/');
     const primaryHostId = slash > 0 ? primaryFullId.substring(0, slash) : '';
     if (primaryTarget === undefined || (primaryHostId.length > 0 && !this.hostOnline(primaryHostId))) {
-      return 'Computer is offline';
+      return { failure: 'Computer is offline' };
     }
     this.clearIssue(sessionId);
     try {
       await sendAnswer(requestId, check, (): Promise<LiveSessionUpdate> =>
         primaryTarget.client.call(buildRequest(primaryTarget.client.wire, primaryTarget.id)));
       this.clearBotWorkDirectRestricted(sessionId);
-      return undefined;
+      return {};
     } catch (error) {
       if (error instanceof AnswerNotShown) throw error as Error;
       const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return undefined;
+      if (code === 'not_found') {
+        this.requestsMayDiffer(sessionId);
+        if (primaryFullId !== sessionId) this.requestsMayDiffer(primaryFullId);
+        return { gone: true };
+      }
       if (shouldFallbackFromBotWorkDirectError(code)) {
         if (route !== undefined &&
           route.fallbackHostId !== undefined &&
@@ -5604,16 +5670,19 @@ export class AppStore {
           if (fallbackTarget !== undefined && this.hostOnline(route.fallbackHostId)) {
             try {
               await fallbackTarget.client.call(buildRequest(fallbackTarget.client.wire, fallbackTarget.id));
-              return undefined;
+              return {};
             } catch (fallbackErr) {
               const fbCode = (fallbackErr as HostCallError)?.code;
-              if (fbCode === 'not_found') return undefined;
+              if (fbCode === 'not_found') {
+                this.requestsMayDiffer(sessionId);
+                return { gone: true };
+              }
               if (shouldFallbackFromBotWorkDirectError(fbCode)) {
                 this.markBotWorkDirectRestricted(sessionId);
               }
               this.issue(sessionId, 'action');
               const fbMsg = (fallbackErr as Error)?.message;
-              return fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed';
+              return { failure: fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed' };
             }
           }
         }
@@ -5621,22 +5690,26 @@ export class AppStore {
       }
       this.issue(sessionId, 'action');
       const msg = (error as Error)?.message;
-      return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
+      return { failure: msg !== undefined && msg.length > 0 ? msg : 'Request failed' };
     }
   }
 
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string,
     check?: AnswerCheck): Promise<void> {
-    await this.callSessionApprovalWithBotWorkFallback(
+    const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
       requestId,
       check,
     );
+    if (outcome.gone === true) this.showToast(this.requestsGoneText());
   }
 
-  /** Sends a permission response and returns the failure reason when the host rejects or is offline. */
+  /**
+   * Sends a permission response and returns the failure reason when the host rejects or is offline, or
+   * what to say when the request was gone by then.
+   */
   async resolvePermissionWithReason(
     sessionId: string,
     requestId: string,
@@ -5644,13 +5717,14 @@ export class AppStore {
     note?: string,
     check?: AnswerCheck,
   ): Promise<string | undefined> {
-    const err = await this.callSessionApprovalWithBotWorkFallback(
+    const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, requestId, optionId, note),
       requestId,
       check,
     );
+    const err = outcome.gone === true ? this.requestsGoneText() : outcome.failure;
     if (err === undefined) {
       this.markRequestAnsweredOptimistically(sessionId);
       const slash = sessionId.indexOf('/');
@@ -5910,24 +5984,26 @@ export class AppStore {
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[],
     check?: AnswerCheck): Promise<void> {
-    await this.callSessionApprovalWithBotWorkFallback(
+    const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'questions',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.answer(rawSid, requestId, answers),
       requestId,
       check,
     );
+    if (outcome.gone === true) this.showToast(this.requestsGoneText());
   }
 
   async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>,
     check?: AnswerCheck): Promise<void> {
-    await this.callSessionApprovalWithBotWorkFallback(
+    const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'mcp_ask',
       (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respondWithValues(rawSid, requestId, values),
       requestId,
       check,
     );
+    if (outcome.gone === true) this.showToast(this.requestsGoneText());
   }
 
   async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
@@ -5940,7 +6016,7 @@ export class AppStore {
   async revokeDeviceAccess(sessionId: string, deviceId: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.revokeDeviceAccess(target.id, deviceId));
+      await this.callSessionRequest(sessionId, target, target.client.wire.revokeDeviceAccess(target.id, deviceId), false);
     }
   }
 
@@ -5968,7 +6044,7 @@ export class AppStore {
   async undoMcpChange(sessionId: string, entryId: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.undoMcpChange(target.id, entryId));
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoMcpChange(target.id, entryId), false);
     }
   }
 
@@ -5982,7 +6058,7 @@ export class AppStore {
   async undoMemory(sessionId: string, entryId: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.undoMemory(target.id, entryId));
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoMemory(target.id, entryId), false);
     }
   }
 
@@ -6038,7 +6114,7 @@ export class AppStore {
   async undoSettingsChange(sessionId: string, entryId: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.undoSettingsChange(target.id, entryId));
+      await this.callSessionRequest(sessionId, target, target.client.wire.undoSettingsChange(target.id, entryId), false);
     }
   }
 
@@ -6052,7 +6128,7 @@ export class AppStore {
   async revokeTerminalAccess(sessionId: string, terminalId: string): Promise<void> {
     const target = this.target(sessionId);
     if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.revokeTerminalAccess(target.id, terminalId));
+      await this.callSessionRequest(sessionId, target, target.client.wire.revokeTerminalAccess(target.id, terminalId), false);
     }
   }
 
@@ -6104,7 +6180,10 @@ export class AppStore {
       await target.client.call(target.client.wire.answerPublish(target.id, entryId, decision, visibility, notes, handle));
     } catch (error) {
       const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return;
+      if (code === 'not_found') {
+        this.requestWasGone(sessionId);
+        return;
+      }
       throw error as Error;
     }
   }
@@ -6151,7 +6230,10 @@ export class AppStore {
       }
     } catch (error) {
       const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return;
+      if (code === 'not_found') {
+        this.requestWasGone(sessionId);
+        return;
+      }
       this.issue(sessionId, 'action');
     }
   }
@@ -6876,6 +6958,7 @@ export class AppStore {
         if (this.hostOnline(id)) this.readChangingLists(id);
       }
       if (this.activeSessionId !== null) void this.refreshBrowserTabs(this.activeSessionId);
+      this.requestsCameUp();
     }
     const active = this.activeSessionId;
     this.scheduleNotificationSync();
@@ -9002,6 +9085,8 @@ export class AppStore {
     }
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
+    this.requestRounds.nextHost(host.id);
+    this.refreshPendingAsks();
     if (this.usageLimitsFeed !== null) {
       this.usageLimitsFeed.ensureHostAgents(host.id);
     }
