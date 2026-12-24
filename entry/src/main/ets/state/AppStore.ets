@@ -10138,19 +10138,14 @@ export class AppStore {
     return res.diagnosticsStopResult;
   }
 
-  async clearDiagnosticsVerbose(hostId: string): Promise<HostDiagnosticsStatus | undefined> {
+  /** Deletes the detailed records the computer has kept. It refuses while it still keeps them. */
+  async clearDiagnosticsVerbose(hostId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.diagnosticsClearVerbose());
-    return res.diagnosticsStatus;
+    await client.call(client.wire.diagnosticsClearVerbose());
   }
 
   async setDiagnosticsVerbose(hostId: string, verbose: boolean): Promise<void> {
-    if (verbose) {
-      await this.updateHostSettingsPatch(hostId, { diagnostics: { verboseUntil: Date.now() + VERBOSE_MS } });
-    } else {
-      await this.clearDiagnosticsVerbose(hostId);
-    }
-    await this.refreshHostDiagnostics(hostId).catch((): void => {});
+    await this.updateHostSettingsPatch(hostId, { diagnostics: { verboseUntil: verbose ? Date.now() + VERBOSE_MS : null } });
   }
 
   async restartHostNormally(hostId: string): Promise<void> {

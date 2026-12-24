@@ -153,13 +153,16 @@ test('LiveSessions decodes diagnostics, report, computer, updates, host.load, sh
     id: diagReq.id,
     result: {
       recording: { startedAt: 1000, sessionId: 's1' },
-      verboseUntil: 999999,
+      canClearVerbose: true,
       logsPath: '/Users/me/Library/Logs/Kettu',
       debugMode: { cdpKind: 'electron', cdpPort: 9222, inspectors: [9229] },
     },
   });
   assert.equal(diagRes.diagnosticsStatus.recording.startedAt, 1000);
   assert.equal(diagRes.diagnosticsStatus.debugMode.cdpPort, 9222);
+  assert.equal(diagRes.diagnosticsStatus.canClearVerbose, true);
+  // The answer to deleting the detailed records says nothing of the rest.
+  assert.equal(wire.receive({ type: 'response', id: wire.diagnosticsClearVerbose().id, result: null }).diagnosticsStatus, undefined);
 
   // Stop recording returns span + updated status
   const stopReq = wire.diagnosticsStopRecording();
@@ -633,4 +636,18 @@ test('changes to an agent have the shape the computer takes', () => {
   const answer = { unit: 'percent', min: 10, max: 100, all: 85, allOther: null, models: null, file: null };
   const { autoCompactSettings } = wire.receive({ type: 'response', id: asked.id, result: answer });
   assert.deepEqual([autoCompactSettings.unit, autoCompactSettings.all], ['percent', 85]);
+});
+
+test('detailed records are turned on and off in the settings of the computer', () => {
+  assert.deepEqual(encodeHostSettingsPatch({ diagnostics: { verboseUntil: null } }), { diagnostics: { verboseUntil: null } });
+  // What the page shows is read from the settings too, as the status says nothing of it.
+  const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+  const store = read('state/AppStore.ets');
+  const from = store.indexOf('async setDiagnosticsVerbose(');
+  const set = store.slice(from, store.indexOf('\n  }', from));
+  assert.match(set, /verboseUntil: verbose \? .+ : null/);
+  assert.doesNotMatch(set, /clearDiagnosticsVerbose/);
+  const section = read('components/HostDiagnosticsSection.ets');
+  assert.match(section, /hostSettingsByHost\[this\.hostId\]\?\.diagnostics\?\.verboseUntil/);
+  assert.match(section, /canClearVerbose === true && !isHostVerboseActive/);
 });

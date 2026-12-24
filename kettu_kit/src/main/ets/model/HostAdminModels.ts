@@ -62,7 +62,8 @@ export interface HostDebugStatus {
 
 export interface HostDiagnosticsStatus {
   recording?: ReportRecording;
-  verboseUntil?: number;
+  /** The computer can delete its detailed records, which it does only while it keeps none. */
+  canClearVerbose?: boolean;
   logsPath?: string;
   debugMode?: HostDebugStatus;
 }
@@ -72,13 +73,14 @@ export interface DiagnosticsStopRecordingResult {
   status: HostDiagnosticsStatus;
 }
 
-export function isHostVerboseActive(status: HostDiagnosticsStatus, nowMs: number): boolean {
-  return status.verboseUntil !== undefined && status.verboseUntil > nowMs;
+/** Whether the computer keeps detailed records, which it does until the time in its settings. */
+export function isHostVerboseActive(verboseUntil: number | undefined, nowMs: number): boolean {
+  return verboseUntil !== undefined && verboseUntil > nowMs;
 }
 
-export function hostVerboseHoursLeft(status: HostDiagnosticsStatus, nowMs: number): number {
-  if (status.verboseUntil === undefined || status.verboseUntil <= nowMs) return 0;
-  return Math.max(1, Math.ceil((status.verboseUntil - nowMs) / 3600000));
+export function hostVerboseHoursLeft(verboseUntil: number | undefined, nowMs: number): number {
+  if (verboseUntil === undefined || verboseUntil <= nowMs) return 0;
+  return Math.max(1, Math.ceil((verboseUntil - nowMs) / 3600000));
 }
 
 export function formatRecordingElapsed(startedAtMs: number, nowMs: number): string {
@@ -428,8 +430,8 @@ export interface HostSettingsWorkflowPatch {
 }
 
 export interface HostSettingsDiagnosticsPatch {
-  /** At most a day from now, by the computer's clock. */
-  verboseUntil?: number;
+  /** At most a day from now, by the computer's clock. Null stops the records. */
+  verboseUntil?: number | null;
 }
 
 export interface HostSettingsPatch {

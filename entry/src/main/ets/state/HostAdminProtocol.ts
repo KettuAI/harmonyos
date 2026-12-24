@@ -421,7 +421,7 @@ export function parseHostDiagnosticsStatus(raw: unknown): HostDiagnosticsStatus 
     recording: rec !== undefined && optNum(rec.startedAt) !== undefined
       ? { startedAt: num(rec.startedAt), sessionId: optStr(rec.sessionId) }
       : undefined,
-    verboseUntil: optNum(o.verboseUntil),
+    canClearVerbose: o.canClearVerbose === true,
     logsPath: optStr(o.logsPath),
     debugMode,
   };

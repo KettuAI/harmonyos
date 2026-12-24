@@ -169,6 +169,13 @@ export struct HostDiagnosticsSection {
     return this.store.hostDiagnosticsByHost[this.hostId] ?? {};
   }
 
+  /** Until when the computer keeps detailed records, which is one of its settings. */
+  private verboseUntil(): number | undefined {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostSettingsByHost[this.hostId]?.diagnostics?.verboseUntil;
+  }
+
   private isDesktopHost(): boolean {
     const details = this.store.hostDetailsByHost[this.hostId];
     return details === undefined || details.kind !== 'daemon';
@@ -295,29 +302,30 @@ export struct HostDiagnosticsSection {
             Text(hostAdminStrings(this.language).detailedRecordsTitle)
               .fontSize(scaledFont(15, this.textSizeIndex))
               .fontColor(this.palette.ink);
-            Text(isHostVerboseActive(this.diag(), this.nowMs)
-              ? `${hostVerboseHoursLeft(this.diag(), this.nowMs)} ${hostAdminStrings(this.language).detailedRecordsHoursLeft}`
+            Text(isHostVerboseActive(this.verboseUntil(), this.nowMs)
+              ? `${hostVerboseHoursLeft(this.verboseUntil(), this.nowMs)} ${hostAdminStrings(this.language).detailedRecordsHoursLeft}`
               : hostAdminStrings(this.language).detailedRecordsSubtitle)
               .fontSize(scaledFont(12, this.textSizeIndex))
-              .fontColor(isHostVerboseActive(this.diag(), this.nowMs) ? this.palette.control : this.palette.ink3);
+              .fontColor(isHostVerboseActive(this.verboseUntil(), this.nowMs) ? this.palette.control : this.palette.ink3);
           }
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
           SettingSwitch({
-            on: isHostVerboseActive(this.diag(), this.nowMs),
+            on: isHostVerboseActive(this.verboseUntil(), this.nowMs),
             usable: !this.busy,
             onColor: this.palette.switchOn, track: this.palette.track,
             onSet: async (isOn: boolean): Promise<void> => {
               await this.store.setDiagnosticsVerbose(this.hostId, isOn);
               this.nowMs = Date.now();
+              this.confirmDeleteVerbose = false;
             },
           });
         }
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         .width('100%');
 
-        if (isHostVerboseActive(this.diag(), this.nowMs)) {
+        if (this.diag().canClearVerbose === true && !isHostVerboseActive(this.verboseUntil(), this.nowMs)) {
           Divider().color(this.palette.lineSubtle).margin({ left: 14 });
           if (this.confirmDeleteVerbose) {
             Column({ space: 8 }) {
