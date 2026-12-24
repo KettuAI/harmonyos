@@ -11,6 +11,7 @@ import type {
   HostSummary,
   MediaItem,
   OpenRequest,
+  BotRequest,
   OutlineEntry,
   QuestionAnswer,
   QueuedMessage,
@@ -86,6 +87,7 @@ import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessio
 import { PlanStrip, planStripVisible } from '../components/PlanStrip';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { RequestDock } from '../components/RequestDock';
+import { BotLiveWorkStrip } from '../components/BotApprovalViews';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
 import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
@@ -149,6 +151,10 @@ export struct SessionDetailPage {
   @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
   @Prop hideComposer: boolean = false;
+  /** A task the Bot of this chat has running, shown on a strip above the bar. */
+  @Prop botWork: BotRequest | undefined = undefined;
+  @Prop botWorkCount: number = 0;
+  onOpenBotWork: () => void = () => {};
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
@@ -1941,6 +1947,22 @@ export struct SessionDetailPage {
             this.store.sessionIssue === 'send' ? this.strings.sendFailed : sessionStrings(this.strings.language).actionFailed)
             .fontColor(this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
+        }
+        // In the column, so it stands above whatever the bar is: the composer or a question card of any height.
+        if (this.botWork !== undefined) {
+          Column() {
+            BotLiveWorkStrip({
+              request: this.botWork!,
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              reduceMotion: this.store.reduceMotion,
+              activeCount: this.botWorkCount,
+              onTap: (): void => this.onOpenBotWork(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 4, bottom: 6 });
         }
         if (!this.hideComposer && this.isSubAgentSession()) {
           SubagentBar({
