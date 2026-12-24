@@ -25,6 +25,7 @@ import {
   defaultAgentInboxAnswerLabel,
   extractLastAgentMessage,
   formatWaitingDuration,
+  homeMessageSecondary,
   homeMessageViewModeOf,
   parseMarkdown,
   boxAllowStep,
@@ -53,6 +54,7 @@ import type {
   DiffFile,
   ElicitationFormValue,
   GenUiStateMap,
+  HomeMessagePrimaryAction,
   OpenRequest,
   OverviewReviewFilter,
   PermissionOption,
@@ -1913,26 +1915,28 @@ export struct OverviewDetailPage {
     });
   }
 
-  @Builder
-  private AgentInboxDockButtons(item: UnifiedReviewItem, msg: AgentInboxItem) {
-    this.AgentInboxButtonsInner(
-      item,
-      msg,
-      resolveHomeMessagePrimary(msg, {
-        option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
-        text: this.noteText,
-      }).action,
-      homeMessageViewModeOf(msg),
-    );
+  private inboxPrimaryAction(msg: AgentInboxItem): HomeMessagePrimaryAction {
+    return resolveHomeMessagePrimary(msg, {
+      option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
+      text: this.noteText,
+    }).action;
   }
 
+  private inboxSecondaryAction(msg: AgentInboxItem): 'archive' | 'decline' | undefined {
+    return homeMessageSecondary(msg, this.inboxPrimaryAction(msg));
+  }
+
+  private inboxPrimaryLabel(msg: AgentInboxItem): string {
+    const s = overviewStrings(this.lang);
+    const action = this.inboxPrimaryAction(msg);
+    if (action === 'archive') return s.detailArchive;
+    if (action === 'approve') return s.detailApprove;
+    return action === 'keep_default' ? s.detailKeepDefault : s.detailSend;
+  }
+
+  /** The buttons read the note themselves: a value handed to a builder stays as it was when it was first drawn. */
   @Builder
-  private AgentInboxButtonsInner(
-    item: UnifiedReviewItem,
-    msg: AgentInboxItem,
-    primaryAction: string,
-    viewMode: string,
-  ) {
+  private AgentInboxDockButtons(item: UnifiedReviewItem, msg: AgentInboxItem) {
     Row({ space: 8 }) {
       Text(overviewStrings(this.lang).detailLater)
         .fontSize(scaledFont(13, this.textStep()))
@@ -1944,29 +1948,22 @@ export struct OverviewDetailPage {
         .opacity(this.submitting ? 0.5 : 1)
         .onClick((): void => { void this.deferActiveItem(item); });
 
-      if (viewMode === 'approval' || msg.kind === 'failed') {
-        Text(msg.kind === 'failed' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
+      if (this.inboxSecondaryAction(msg) !== undefined) {
+        Text(this.inboxSecondaryAction(msg) === 'archive' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
           .fontSize(scaledFont(13.5, this.textStep()))
           .fontWeight(FontWeight.Medium)
-          .fontColor(msg.kind === 'failed' ? this.palette.ink : this.palette.dangerStrong)
+          .fontColor(this.inboxSecondaryAction(msg) === 'archive' ? this.palette.ink : this.palette.dangerStrong)
           .padding({ left: 13, right: 13, top: 10, bottom: 10 })
           .borderRadius(11)
-          .backgroundColor(msg.kind === 'failed' ? this.palette.subtle : this.palette.dangerTint)
+          .backgroundColor(this.inboxSecondaryAction(msg) === 'archive' ? this.palette.subtle : this.palette.dangerTint)
           .opacity(this.submitting ? 0.5 : 1)
           .onClick((): void => {
-            void this.submitAgentInbox(item, msg, msg.kind === 'failed' ? 'archive' : 'decline');
+            const answer = this.inboxSecondaryAction(msg);
+            if (answer !== undefined) void this.submitAgentInbox(item, msg, answer);
           });
       }
 
-      Text(
-        primaryAction === 'archive'
-          ? overviewStrings(this.lang).detailArchive
-          : (primaryAction === 'approve'
-            ? overviewStrings(this.lang).detailApprove
-            : (primaryAction === 'keep_default'
-              ? overviewStrings(this.lang).detailKeepDefault
-              : overviewStrings(this.lang).detailSend))
-      )
+      Text(this.inboxPrimaryLabel(msg))
         .fontSize(scaledFont(13.5, this.textStep()))
         .fontWeight(FontWeight.Medium)
         .fontColor('#FFFFFF')
