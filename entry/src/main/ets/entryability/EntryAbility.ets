@@ -27,6 +27,8 @@ import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
 import { securityLock } from '../state/SecurityLockStore';
 import { relayRegions } from '../state/RelayRegionStore';
+import { systemColorMode } from '../state/SystemColorMode';
+import type { ColorModePort, ToldColorMode } from '../state/SystemColorMode';
 import { themeStore } from '../state/ThemeStore';
 import { setSystemFontScale } from '../theme/Typography';
 
@@ -259,7 +261,24 @@ export default class EntryAbility extends UIAbility {
         this.syncInsets(this.mainWindow);
         this.syncWindowMetrics(this.mainWindow);
       }
+      systemColorMode.attach(this.colorModePort());
     });
+  }
+
+  private colorModePort(): ColorModePort {
+    return {
+      tell: (mode: ToldColorMode | null): void => {
+        this.context.getApplicationContext().setColorMode(
+          mode === null ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET :
+            mode === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT,
+        );
+      },
+      phoneIsDark: (): boolean =>
+        this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK,
+      publishPhoneIsDark: (isDark: boolean): void => {
+        AppStorage.setOrCreate<boolean>(SYSTEM_DARK_MODE_KEY, isDark);
+      },
+    };
   }
 
   private pxToVp(win: window.Window, px: number): number {
@@ -324,6 +343,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private syncColorMode(config: Configuration): void {
+    if (!systemColorMode.saysPhoneMode()) return;
     const isDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>(SYSTEM_DARK_MODE_KEY, isDark);
   }

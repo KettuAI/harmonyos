@@ -17,6 +17,7 @@ import {
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
+  resolveThemeColorModePolicy,
 } from '@kettu/kit';
 import type {
   AdaptiveLayoutMetrics,
@@ -74,6 +75,7 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
+import { systemColorMode } from '../state/SystemColorMode';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, resolveProtectedPalette, ThemePalette } from '../theme/Palette';
@@ -371,11 +373,14 @@ struct Index {
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
-  private isDark(): boolean {
-    const pinned: ThemeMode | null = this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
+  private pinnedMode(): ThemeMode | null {
+    return this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
       ? this.themePinnedMode as ThemeMode
       : null;
-    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, pinned);
+  }
+
+  private isDark(): boolean {
+    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, this.pinnedMode());
   }
 
   private palette(): ThemePalette {
@@ -687,8 +692,10 @@ struct Index {
     return true;
   }
 
-  // Light status-bar glyphs over dark grounds, dark ones over light grounds.
+  // Light status-bar glyphs over dark grounds, dark ones over light grounds. The system's own dialogs
+  // and menus get the same mode.
   syncStatusBar(): void {
+    systemColorMode.show(resolveThemeColorModePolicy(this.store.themePreference, this.pinnedMode()).effectiveOverride);
     const win = AppStorage.get<window.Window>(MAIN_WINDOW_KEY);
     if (win === undefined) return;
     const dark = this.isDark();
