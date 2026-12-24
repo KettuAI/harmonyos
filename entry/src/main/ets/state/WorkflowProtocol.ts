@@ -62,6 +62,7 @@ import type {
   WorkflowStepBy,
   WorkflowStepLite,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import { parseTaskKeptWorktrees } from '../../../../../kettu_kit/src/main/ets/index';
 
 type WireObj = Record<string, unknown>;
 
@@ -886,6 +887,8 @@ export function parseTaskView(value: unknown, hostId: string, hostName: string):
   if (workflowHash !== undefined) view.workflowHash = workflowHash;
   if (raw.pins !== undefined) view.pins = parsePinsMap(raw.pins);
   if (deliverables !== undefined) view.deliverables = deliverables;
+  const keptWorktrees = parseTaskKeptWorktrees(raw.keptWorktrees);
+  if (keptWorktrees !== undefined) view.keptWorktrees = keptWorktrees;
   return view;
 }
 
