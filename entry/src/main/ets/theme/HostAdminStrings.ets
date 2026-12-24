@@ -416,6 +416,7 @@ export interface HostAdminStrings {
   remoteActivityLogTitle: string;
   remoteActivityEmpty: string;
   remoteOnComputerNote: string;
+  ownRelayOnComputer: string;
   remoteActivityFailed: string;
   activityUntitled: string;
   activityPaired: string;
@@ -862,6 +863,7 @@ const EN: HostAdminStrings = {
   remoteActivityLogTitle: 'Recent activity (30 days)',
   remoteActivityEmpty: 'No remote activity recorded in the last 30 days.',
   remoteOnComputerNote: 'Adding a device with a code, changing relays, removing another device and resetting remote access are done on the computer.',
+  ownRelayOnComputer: 'Your own relay is set up on the computer.',
   remoteActivityFailed: 'Could not read this computer’s activity.',
   activityUntitled: 'Untitled session',
   activityPaired: 'Added to this computer',
@@ -1307,6 +1309,7 @@ const ZH: HostAdminStrings = {
   remoteActivityLogTitle: '近期连接活动（30 天）',
   remoteActivityEmpty: '最近 30 天内无远程访问记录。',
   remoteOnComputerNote: '用配对码添加设备、更改中继、移除其他设备和重置远程访问，都要在电脑上操作。',
+  ownRelayOnComputer: '自建中继要在电脑上设置。',
   remoteActivityFailed: '无法读取这台电脑的活动记录。',
   activityUntitled: '未命名会话',
   activityPaired: '已添加到此电脑',

@@ -821,6 +821,16 @@ export struct HostViewPage {
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('globe', hostAdminStrings(this.strings.language).hostManageSharing, 'sharing');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                Row({ space: 12 }) {
+                  KettuIcon({ icon: 'relay', iconSize: 18, tint: this.palette.ink3 });
+                  Text(hostAdminStrings(this.strings.language).ownRelayOnComputer)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .layoutWeight(1);
+                }
+                .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+                .width('100%');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('apps', hostAdminStrings(this.strings.language).hostManagePlugins, 'plugins');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('download', hostAdminStrings(this.strings.language).hostManageUpdates, 'updates', this.updateBadgeText());

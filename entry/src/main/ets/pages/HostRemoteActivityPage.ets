@@ -353,6 +353,13 @@ export struct HostRemoteActivityPage {
                     .fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
                     .onClick((): void => { void this.store.retryHostRemoteRelay(this.hostId); });
                 }.width('100%');
+
+                Divider().color(this.palette.lineSubtle);
+                Row({ space: 10 }) {
+                  KettuIcon({ icon: 'relay', iconSize: 17, tint: this.palette.ink3 });
+                  Text(hostAdminStrings(this.strings.language).ownRelayOnComputer)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink3).layoutWeight(1);
+                }.width('100%');
               }
               .padding(14).borderRadius(14).backgroundColor(this.palette.card)
               .border({ width: 0.5, color: this.palette.line }).width('100%');
