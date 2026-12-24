@@ -1,25 +1,23 @@
 // Wire protocol parsers for Kettu Host Agents, Harnesses, Providers, Environment,
-// Claude settings, Light Agents, and Auto-Compact RPCs & live events.
+// Light Agents & live events.
 
 import type {
   AgentAccountInfo,
   AgentApiKeyInfo,
   AgentCliInfo,
+  AgentDotColor,
   AgentInstallMethod,
   AgentPackageInfo,
   AgentProviderAccount,
   AgentProviderInfo,
   AgentProviderMethod,
   AgentTaskInfo,
-  AutoCompactRow,
-  AutoCompactSettings,
-  ClaudeCompactRow,
-  ClaudeSettings,
   HarnessUninstallPlan,
   HostEnvironmentInfo,
   LightAgentChoice,
   RichAgentStatus,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import { AGENT_DOT_COLORS } from '../../../../../kettu_kit/src/main/ets/index';
 
 type WireObject = Record<string, unknown>;
 
@@ -117,8 +115,9 @@ function parseProvider(v: unknown): AgentProviderInfo | undefined {
   return {
     id,
     name: str(o.name) || id,
-    connected: bool(o.connected, false),
+    connected: bool(o.connected, accounts.length > 0),
     enabled: bool(o.enabled, true),
+    takesKey: Array.isArray(o.methods) && o.methods.some((m: unknown): boolean => obj(m)?.type === 'key'),
     apiKey: parseApiKey(o.apiKey),
     account: parseAccount(o.account),
     accounts,
@@ -141,16 +140,13 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
   const cli: AgentCliInfo | undefined = cliObj !== undefined ? {
     found: bool(cliObj.found, cliObj.installed !== undefined && cliObj.installed !== null),
     path: optStr(cliObj.path),
-    version: optStr(cliObj.version) ?? (typeof cliObj.installed === 'string' ? cliObj.installed : undefined),
+    version: optStr(cliObj.version) ?? optStr(obj(cliObj.installed)?.version) ?? optStr(cliObj.installed),
     source: optStr(cliObj.source),
   } : undefined;
 
   const pkg: AgentPackageInfo | undefined = pkgObj !== undefined ? {
     installed: bool(pkgObj.installed, false),
     version: optStr(pkgObj.version),
-    latest: optStr(pkgObj.latest),
-    updateAvailable: typeof pkgObj.updateAvailable === 'boolean' ? pkgObj.updateAvailable : undefined,
-    skippedVersion: optStr(pkgObj.skippedVersion),
   } : undefined;
 
   const installMethods: AgentInstallMethod[] = [];
@@ -183,7 +179,7 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     status: str(taskObj.status) || str(taskObj.state) || 'running',
     message: optStr(taskObj.message) ?? optStr(taskObj.error),
     startedAt: optNum(taskObj.startedAt),
-    lines: strArray(taskObj.lines ?? taskObj.log),
+    lines: strArray(taskObj.lines ?? taskObj.log ?? taskObj.progress),
   } : undefined;
 
   const missing = stateStr === 'not-installed' || stateStr === 'node-missing' || stateStr === 'node-outdated';
@@ -191,8 +187,18 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     ? o.available
     : (!missing && o.registered !== false && (pkg?.installed !== false || cli?.found === true));
 
-  const latestVersion = optStr(o.latestVersion) ?? pkg?.latest;
-  const updateAvailable = bool(o.updateAvailable, pkg?.updateAvailable === true);
+  // The user's own program comes first: updating it brings the package along.
+  const cliUpdate = optStr(obj(cliObj?.update)?.version);
+  const pkgUpdate = obj(o.release) !== undefined || pkgObj !== undefined ? obj(o.update) : undefined;
+  const runs = cliObj !== undefined ? cli?.version : optStr(o.version);
+  const carried = optStr(pkgUpdate?.cliVersion);
+  // An update that brings no newer agent is named by the version of its package.
+  const latestVersion = cliUpdate ??
+    (obj(o.release) === undefined && carried !== undefined && carried !== runs ? carried : optStr(pkgUpdate?.adapterVersion));
+  const offered = latestVersion !== undefined;
+  // With its checks off the computer marks every update as skipped, so that says nothing about this one.
+  const checksOff = o.updateChecksOff === true;
+  const updateAvailable = offered && !checksOff && o.updateSkipped !== true;
 
   return {
     id,
@@ -202,12 +208,13 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     available,
     enabled: o.disabled !== true && o.enabled !== false,
     custom: bool(o.custom, false),
-    color: optStr(o.color),
+    added: o.isDefault === false && obj(o.plugin) === undefined,
+    harnessId: optStr(o.harnessId) ?? id.split('~')[0],
+    color: AGENT_DOT_COLORS.find((dot: AgentDotColor): boolean => dot.id === o.color)?.hex,
     command: optStr(o.command),
-    binary: optStr(o.binary) ?? cli?.path,
-    defaultMode: optStr(o.defaultMode),
-    defaultModel: optStr(o.defaultModel),
-    defaultEffort: optStr(o.defaultEffort),
+    binary: optStr(o.binaryOverride),
+    program: optStr(obj(o.program)?.command),
+    takesProgram: o.program !== null,
     cli,
     pkg,
     apiKey: parseApiKey(o.apiKey),
@@ -216,13 +223,12 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     installMethods,
     task,
     updateAvailable,
+    updateOnOwnPage: updateAvailable || (offered && checksOff),
+    updateRoute: cliUpdate !== undefined ? 'cli' : (offered ? 'package' : undefined),
     latestVersion,
-    skippedVersion: optStr(o.skippedVersion) ?? pkg?.skippedVersion,
     supportsUninstall: bool(o.supportsUninstall, pkg?.installed === true || o.custom === true),
-    supportsApiKey: bool(o.supportsApiKey, o.apiKey !== undefined),
-    supportsLogout: bool(o.supportsLogout, o.account !== undefined),
-    supportsClaudeSettings: typeof o.supportsClaudeSettings === 'boolean' ? o.supportsClaudeSettings : id === 'claude',
-    supportsAutoCompact: typeof o.supportsAutoCompact === 'boolean' ? o.supportsAutoCompact : undefined,
+    supportsApiKey: bool(o.supportsApiKey, obj(o.apiKey) !== undefined),
+    supportsLogout: o.canLogout === true,
     error: optStr(o.error) ?? task?.message,
   };
 }
@@ -279,50 +285,26 @@ export function parseLightAgents(raw: unknown): LightAgentChoice[] {
   return out;
 }
 
-export function parseClaudeSettings(raw: unknown): ClaudeSettings {
-  const o = obj(raw) ?? {};
-  const overrides: ClaudeCompactRow[] = [];
-  if (Array.isArray(o.modelOverrides)) {
-    for (let i = 0; i < o.modelOverrides.length; i++) {
-      const r = obj(o.modelOverrides[i]);
-      if (r === undefined) continue;
-      const model = optStr(r.model);
-      if (model === undefined) continue;
-      overrides.push({
-        model,
-        tokens: optNum(r.tokens),
-        percent: optNum(r.percent),
-      });
-    }
-  }
-  return {
-    alwaysThinkingEnabled: typeof o.alwaysThinkingEnabled === 'boolean' ? o.alwaysThinkingEnabled : undefined,
-    autoCompactPercent: optNum(o.autoCompactPercent),
-    modelOverrides: overrides,
-    rawKnown: o !== undefined && Object.keys(o).length > 0,
-  };
+/** The harnesses that carry agents besides their own one. */
+const HARNESSES_WITH_ADDED_AGENTS: string[] = [
+  'claude-code', 'codex', 'deepseek', 'codebuddy', 'antigravity', 'zcode', 'kiro', 'trae',
+];
+
+/** The harnesses on the computer an agent can be added to, by their own agents. */
+export function harnessesToAddTo(agents: RichAgentStatus[]): RichAgentStatus[] {
+  return agents.filter((agent: RichAgentStatus): boolean =>
+    !agent.added && agent.available && HARNESSES_WITH_ADDED_AGENTS.includes(agent.harnessId));
 }
 
-export function parseAutoCompactSettings(raw: unknown): AutoCompactSettings {
-  const o = obj(raw) ?? {};
-  const rows: AutoCompactRow[] = [];
-  if (Array.isArray(o.rows)) {
-    for (let i = 0; i < o.rows.length; i++) {
-      const r = obj(o.rows[i]);
-      if (r === undefined) continue;
-      const agentId = optStr(r.agentId) ?? optStr(r.id);
-      if (agentId === undefined) continue;
-      rows.push({
-        agentId,
-        agentName: str(r.agentName) || str(r.name) || agentId,
-        enabled: bool(r.enabled, false),
-        thresholdPercent: optNum(r.thresholdPercent) ?? optNum(r.percent),
-        thresholdTokens: optNum(r.thresholdTokens) ?? optNum(r.tokens),
-      });
-    }
-  }
-  return {
-    enabled: bool(o.enabled, false),
-    rows,
-  };
+/** The harnesses whose agents have a mode for new sessions on the computer; it refuses one for any other. */
+const START_MODE_HARNESSES: string[] = ['claude-code', 'codex', 'deepseek', 'antigravity', 'grok', 'pi', 'omp'];
+
+export function takesStartMode(harnessId: string): boolean {
+  return START_MODE_HARNESSES.includes(harnessId);
+}
+
+/** The computer keeps one list of the agents turned off, and takes it whole. */
+export function agentsTurnedOff(current: string[], agentId: string, enabled: boolean): string[] {
+  const others = current.filter((id: string): boolean => id !== agentId);
+  return enabled ? others : [...others, agentId];
 }

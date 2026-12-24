@@ -21,6 +21,8 @@ import { parseMobileDeviceWireEvent } from '../state/MobileDeviceProtocol';
 import {
   buildTerminalsRevokeAccessParams,
   parseTerminalWireEvent,
+  terminalsOfSession,
+  withTerminalInfo,
 } from '../state/TerminalProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -58,6 +60,8 @@ export struct SurfacesPage {
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @Prop embedded: boolean = false;
+  /** Opened from a Bot chat: only what belongs to that chat, not all that is open in its folder. */
+  @Prop botChat: boolean = false;
   onClose?: () => void;
   onReferenceInConversation?: (text: string) => void;
 
@@ -172,6 +176,7 @@ export struct SurfacesPage {
     return this.devices.filter((d: MobileDeviceInfo): boolean => {
       if (d.id === this.openingDeviceId) return true;
       if (rawSid.length > 0 && d.sessionId === rawSid) return true;
+      if (this.botChat) return false;
       if (d.operator !== undefined) return true;
       return false;
     });
@@ -203,14 +208,9 @@ export struct SurfacesPage {
     const tEv = parseTerminalWireEvent(ev.type, ev.raw);
     if (tEv !== null) {
       if (tEv.kind === 'terminal.info' && tEv.info !== undefined) {
-        const idx = this.terminals.findIndex((t: TerminalInfoFull): boolean => t.id === tEv.info!.id);
-        if (idx >= 0) {
-          const next = this.terminals.slice();
-          next[idx] = tEv.info;
-          this.terminals = next;
-        } else {
-          this.terminals = this.terminals.concat([tEv.info]);
-        }
+        this.terminals = withTerminalInfo(this.terminals, tEv.info, this.botChat ? this.rawSessionId() : null);
+        // The first one of the chat takes the place of the words that there is none.
+        if (this.botChat && !this.loading && this.selectedKind === 'none') this.pickDefaultSelection();
       } else if (tEv.kind === 'terminal.removed' && tEv.id !== undefined) {
         this.terminals = this.terminals.filter((t: TerminalInfoFull): boolean => t.id !== tEv.id);
         if (this.selectedKind === 'terminal' && this.selectedId === tEv.id) {
@@ -241,14 +241,16 @@ export struct SurfacesPage {
     if (applyInitialFocus) this.loading = true;
     try {
       const results = await Promise.all([
-        this.store.listTerminalsFull(this.hostId, this.projectPath.length > 0 ? this.projectPath : undefined)
-          .catch((): TerminalInfoFull[] => []),
+        this.store.listTerminalsFull(
+          this.hostId,
+          this.projectPath.length > 0 && !this.botChat ? this.projectPath : undefined,
+        ).catch((): TerminalInfoFull[] => []),
         this.store.listMobileDevicesFull(this.hostId)
           .catch((): MobileDeviceInfo[] => []),
         this.store.fetchDevicesEnvironment(this.hostId)
           .catch((): MobileDeviceEnvironment | null => null),
       ]);
-      this.terminals = results[0];
+      this.terminals = this.botChat ? terminalsOfSession(results[0], this.rawSessionId()) : results[0];
       this.devices = results[1];
       this.environment = results[2];
       if (applyInitialFocus || this.selectedKind === 'none') {
@@ -275,6 +277,11 @@ export struct SurfacesPage {
       if (this.terminals.length > 0) {
         this.selectedKind = 'terminal';
         this.selectedId = this.terminals[0].id;
+        return;
+      }
+      if (this.botChat) {
+        this.selectedKind = 'none';
+        this.selectedId = '';
         return;
       }
     }
@@ -740,10 +747,13 @@ export struct SurfacesPage {
               KettuIcon({ icon: this.selectedKind === 'picker' ? 'phone' : 'terminal', iconSize: 28, tint: this.palette.faint });
               Text(this.selectedKind === 'picker'
                 ? formatLiveCopy(this.copy().devicesOnHost, 'host', this.hostName())
-                : this.copy().nothingOpenInSession)
+                : (this.botChat ? this.copy().noTerminalInChat : this.copy().nothingOpenInSession))
                 .fontSize(15).fontWeight(600).fontColor(this.palette.ink).textAlign(TextAlign.Center);
               if (this.selectedKind === 'picker') {
                 Text(this.copy().deviceBootingHint)
+                  .fontSize(12.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
+              } else if (this.botChat) {
+                Text(this.copy().noTerminalInChatHint)
                   .fontSize(12.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
               }
               Button(this.copy().newTerminal)

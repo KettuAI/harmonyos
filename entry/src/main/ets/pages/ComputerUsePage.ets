@@ -25,19 +25,13 @@ import type {
   HostComputerUseSettings,
   SessionComputerUseState,
 } from '@kettu/kit';
-import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import type { AppStore } from '../state/AppStore';
 import { HostCallError } from '../state/HostSessions';
-import type { HostWireEvent } from '../state/LiveSessions';
-import { mediaBytesToDataUrl } from '../state/MediaProtocol';
 import {
   buildComputerSessionParams,
-  buildComputerTypeParams,
   buildComputerUseTogglePatch,
-  extractComputerFromHostEvent,
-  parseComputerFromSessionSnapshot,
-  parseLiveScreenshotFrame,
 } from '../state/MobileDeviceProtocol';
-import { buildSessionsSnapshotParams } from '../state/SwarmProtocol';
+import type { ComputerHolder } from '../state/MobileDeviceProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -68,7 +62,7 @@ function rawIdFromFullSession(fullSessionId: string): string {
 
 @Component
 export struct ComputerLiveView {
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('followComputer') store: AppStore;
   @Prop hostId: string = '';
   @Prop sessionId: string = '';
   @Prop palette: ThemePalette;
@@ -77,35 +71,25 @@ export struct ComputerLiveView {
   @Prop embedded: boolean = false;
   onClose?: () => void;
 
-  @State private loading: boolean = true;
-  @State private computer: SessionComputerUseState | null = null;
   @State private lastApp: string = '';
-  @State private frameDataUrl: string = '';
   @State private tapGuardOpen: boolean = false;
   @State private controlBusy: boolean = false;
   @State private toggleBusy: boolean = false;
-  @State private typeDraft: string = '';
-  private unsub: HostEventUnsubscribe | null = null;
-  private pollTimer: number = -1;
-  private screenshotUnsupported: boolean = false;
 
   aboutToAppear(): void {
-    this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
-      if (hId !== this.hostId) return;
-      this.handleHostEvent(ev);
-    });
-    void this.loadState();
-    this.pollTimer = setInterval((): void => {
-      void this.refreshLiveFrame();
-    }, 2000);
+    this.followComputer();
+    void this.store.loadHostAdminCore(this.hostId).catch((): void => {});
   }
 
-  aboutToDisappear(): void {
-    clearInterval(this.pollTimer);
-    if (this.unsub !== null) {
-      this.unsub();
-      this.unsub = null;
-    }
+  followComputer(): void {
+    const app = this.computer()?.app ?? '';
+    if (app.length > 0 && app !== this.lastApp) this.lastApp = app;
+    if (this.tapGuardOpen && !this.agentOperating()) this.tapGuardOpen = false;
+  }
+
+  /** What the open session says of its hold on the computer, which its patches keep up to date. */
+  private computer(): SessionComputerUseState | undefined {
+    return this.store.activeSessionId === this.sessionId ? this.store.activeThread.computer : undefined;
   }
 
   private copy(): TerminalDevicesCopy {
@@ -132,79 +116,28 @@ export struct ComputerLiveView {
     return this.store.hostSettingsByHost[this.hostId]?.computerUse?.enabled ?? false;
   }
 
+  /** A computer without a screen of its own has nothing to turn on. */
+  private canUseComputer(): boolean {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostDetailsByHost[this.hostId]?.computerUse === true;
+  }
+
   private isLive(): boolean {
-    return this.computer !== null;
+    return this.computer() !== undefined;
   }
 
   private agentOperating(): boolean {
-    return this.computer !== null && !this.computer.heldByYou;
+    const computer = this.computer();
+    return computer !== undefined && !computer.heldByYou;
   }
 
   private userControls(): boolean {
-    return this.computer !== null && this.computer.heldByYou;
+    return this.computer()?.heldByYou === true;
   }
 
   private activeAppName(): string {
-    if (this.computer !== null && (this.computer.app ?? '').length > 0) return this.computer.app!;
-    return this.hostName();
-  }
-
-  private applyComputerState(next: SessionComputerUseState | null): void {
-    this.computer = next;
-    if (next !== null && (next.app ?? '').length > 0) {
-      this.lastApp = next.app!;
-    }
-    if (!this.agentOperating()) {
-      this.tapGuardOpen = false;
-    }
-    if (this.isLive()) {
-      void this.refreshLiveFrame();
-    }
-  }
-
-  private handleHostEvent(ev: HostWireEvent): void {
-    const update = extractComputerFromHostEvent(ev.type, ev.raw, this.rawSessionId(), this.sessionId);
-    if (update !== null) {
-      this.applyComputerState(update.state);
-    }
-  }
-
-  private async loadState(): Promise<void> {
-    this.loading = true;
-    try {
-      void this.store.loadHostAdminCore(this.hostId).catch((): void => {});
-      if (this.rawSessionId().length > 0) {
-        const snap = await this.store.requestHost(
-          this.hostId,
-          'sessions.snapshot',
-          buildSessionsSnapshotParams(this.rawSessionId()),
-        );
-        this.applyComputerState(parseComputerFromSessionSnapshot(snap));
-      }
-    } catch {
-      // Fall back gracefully to idle view.
-    } finally {
-      this.loading = false;
-    }
-  }
-
-  private async refreshLiveFrame(): Promise<void> {
-    if (this.screenshotUnsupported || !this.isLive() || this.rawSessionId().length === 0) return;
-    try {
-      const raw = await this.store.requestHost(
-        this.hostId,
-        'computer.screenshot',
-        buildComputerSessionParams(this.rawSessionId()),
-      );
-      const frame = parseLiveScreenshotFrame(raw);
-      if (frame !== null) {
-        this.frameDataUrl = mediaBytesToDataUrl(frame.data, frame.mime);
-      }
-    } catch (err) {
-      if (err instanceof HostCallError && err.code === 'unknown_method') {
-        this.screenshotUnsupported = true;
-      }
-    }
+    return this.computer()?.app ?? this.hostName();
   }
 
   private async handleTakeOver(): Promise<void> {
@@ -213,7 +146,6 @@ export struct ComputerLiveView {
     this.tapGuardOpen = false;
     try {
       await this.store.requestHost(this.hostId, 'computer.takeOver', buildComputerSessionParams(this.rawSessionId()));
-      await this.loadState();
     } catch (err) {
       if (err instanceof HostCallError && err.code === 'unknown_method') {
         this.store.showToast(formatLiveCopy(this.copy().liveControlNeedsNewer, 'host', this.hostName()));
@@ -230,7 +162,6 @@ export struct ComputerLiveView {
     this.controlBusy = true;
     try {
       await this.store.computerHandBack(this.hostId, this.rawSessionId());
-      await this.loadState();
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : String(err));
     } finally {
@@ -243,27 +174,10 @@ export struct ComputerLiveView {
     this.controlBusy = true;
     try {
       await this.store.computerStop(this.hostId, this.rawSessionId());
-      await this.loadState();
     } catch (err) {
       this.store.showToast(err instanceof Error ? err.message : String(err));
     } finally {
       this.controlBusy = false;
-    }
-  }
-
-  private async handleSendType(): Promise<void> {
-    const text = this.typeDraft;
-    if (text.length === 0 || this.controlBusy) return;
-    this.typeDraft = '';
-    try {
-      await this.store.requestHost(this.hostId, 'computer.type', buildComputerTypeParams(this.rawSessionId(), text));
-      setTimeout((): void => { void this.refreshLiveFrame(); }, 250);
-    } catch (err) {
-      if (err instanceof HostCallError && err.code === 'unknown_method') {
-        this.store.showToast(formatLiveCopy(this.copy().liveControlNeedsNewer, 'host', this.hostName()));
-      } else {
-        this.store.showToast(err instanceof Error ? err.message : String(err));
-      }
     }
   }
 
@@ -294,8 +208,8 @@ export struct ComputerLiveView {
             Text(this.isLive() ? this.activeAppName() : this.copy().computerTitle)
               .fontSize(16).fontWeight(600).fontColor(this.palette.ink)
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-            if (this.isLive() && (this.computer?.windowTitle ?? '').length > 0) {
-              Text(this.computer!.windowTitle!)
+            if (this.isLive() && (this.computer()?.windowTitle ?? '').length > 0) {
+              Text(this.computer()!.windowTitle!)
                 .fontSize(11.5).fontColor(this.palette.ink3)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
             }
@@ -317,10 +231,7 @@ export struct ComputerLiveView {
         Divider().color(this.palette.lineSubtle);
       }
 
-      if (this.loading) {
-        Column() { TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 22 }); }
-          .layoutWeight(1).width('100%').justifyContent(FlexAlign.Center);
-      } else if (this.isLive()) {
+      if (this.isLive()) {
         // Active live computer window stage
         Stack({ alignContent: Alignment.Bottom }) {
           SurfaceDiagonalTray({ palette: this.palette, isDark: this.isDark });
@@ -334,7 +245,7 @@ export struct ComputerLiveView {
                 KettuIcon({ icon: 'hand', iconSize: 13, tint: this.palette.control });
               }
               Text(this.agentOperating()
-                ? (this.computer?.action === 'reading' ? this.copy().computerReadingWindow : this.copy().computerUsingApp)
+                ? (this.computer()?.action === 'read' ? this.copy().computerReadingWindow : this.copy().computerUsingApp)
                 : formatLiveCopy(formatLiveCopy(this.copy().computerYouControl, 'app', this.activeAppName()), 'host', this.hostName()))
                 .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.palette.ink)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -346,19 +257,16 @@ export struct ComputerLiveView {
 
             // Window preview frame with outer fox-orange halo
             Stack({ alignContent: Alignment.TopEnd }) {
-              if (this.frameDataUrl.length > 0) {
-                Image(this.frameDataUrl)
-                  .width('100%').height('100%').objectFit(ImageFit.Contain);
-              } else {
-                Column({ space: 10 }) {
-                  KettuIcon({ icon: 'computer', iconSize: 32, tint: this.agentOperating() ? this.palette.fox : this.palette.control });
-                  Text(formatLiveCopy(formatLiveCopy(this.copy().computerWorkingInApp, 'agent', this.agentName()), 'app', this.activeAppName()))
-                    .fontSize(15).fontWeight(600).fontColor(this.palette.ink).textAlign(TextAlign.Center);
-                  Text(formatLiveCopy(this.copy().computerWindowRunsLive, 'host', this.hostName()))
-                    .fontSize(12.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
-                }
-                .width('100%').height('100%').padding(24).justifyContent(FlexAlign.Center);
+              Column({ space: 10 }) {
+                KettuIcon({ icon: 'computer', iconSize: 32, tint: this.agentOperating() ? this.palette.fox : this.palette.control });
+                Text(this.agentOperating()
+                  ? formatLiveCopy(formatLiveCopy(this.copy().computerWorkingInApp, 'agent', this.agentName()), 'app', this.activeAppName())
+                  : formatLiveCopy(formatLiveCopy(this.copy().computerYouControl, 'app', this.activeAppName()), 'host', this.hostName()))
+                  .fontSize(15).fontWeight(600).fontColor(this.palette.ink).textAlign(TextAlign.Center);
+                Text(formatLiveCopy(this.copy().computerWindowRunsLive, 'host', this.hostName()))
+                  .fontSize(12.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center);
               }
+              .width('100%').height('100%').padding(24).justifyContent(FlexAlign.Center);
 
               if (this.agentOperating()) {
                 Column() {
@@ -383,9 +291,6 @@ export struct ComputerLiveView {
               if (this.agentOperating()) this.tapGuardOpen = true;
             });
 
-            Text(formatLiveCopy(this.copy().computerPrivacyNote, 'agent', this.agentName()))
-              .fontSize(11.5).fontColor(this.palette.ink3).textAlign(TextAlign.Center)
-              .padding({ left: 20, right: 20 });
           }
           .width('100%')
           .height('100%')
@@ -416,34 +321,7 @@ export struct ComputerLiveView {
             .onClick((): void => { this.tapGuardOpen = false; });
           }
 
-          // Bottom operator bar + remote typing input when user controls
           Column({ space: 8 }) {
-            if (this.userControls()) {
-              Row({ space: 8 }) {
-                TextInput({
-                  text: this.typeDraft,
-                  placeholder: formatLiveCopy(this.copy().typeIntoWindow, 'app', this.activeAppName()),
-                })
-                  .fontSize(13.5).fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
-                  .borderRadius(12).padding({ left: 12, right: 12, top: 8, bottom: 8 }).layoutWeight(1)
-                  .onChange((v: string): void => { this.typeDraft = v; })
-                  .onSubmit((): void => { void this.handleSendType(); });
-                Button('↵')
-                  .height(36).fontSize(15).fontWeight(600)
-                  .fontColor(this.palette.onFill).backgroundColor(this.palette.control).borderRadius(12)
-                  .onClick((): void => { void this.handleSendType(); });
-              }
-              .width('94%')
-              .padding(8)
-              .borderRadius(16)
-              .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-                policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-                colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-                inactiveColor: this.palette.card,
-              })
-              .border({ width: 0.5, color: this.palette.line });
-            }
-
             SurfaceOperatorCard({
               mode: this.agentOperating() ? 'agent' : 'you',
               title: this.agentOperating()
@@ -499,29 +377,31 @@ export struct ComputerLiveView {
               .border({ width: 0.5, color: this.palette.line });
             }
 
-            Column({ space: 8 }) {
-              Row({ space: 12 }) {
-                Text(formatLiveCopy(this.copy().computerToggleOnHost, 'host', this.hostName()))
-                  .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.computerEnabledOnHost() })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(!this.toggleBusy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.computerEnabledOnHost()) {
-                      void this.toggleHostComputerUse(isOn);
-                    }
-                  });
-              }
-              .width('100%')
-              .padding({ left: 14, right: 14, top: 10, bottom: 10 })
-              .borderRadius(14)
-              .backgroundColor(this.palette.card)
-              .border({ width: 0.5, color: this.palette.line })
-              .alignItems(VerticalAlign.Center);
+            if (this.canUseComputer()) {
+              Column({ space: 8 }) {
+                Row({ space: 12 }) {
+                  Text(formatLiveCopy(this.copy().computerToggleOnHost, 'host', this.hostName()))
+                    .fontSize(14.5).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).layoutWeight(1);
+                  Toggle({ type: ToggleType.Switch, isOn: this.computerEnabledOnHost() })
+                    .selectedColor(this.palette.switchOn)
+                    .enabled(!this.toggleBusy)
+                    .onChange((isOn: boolean): void => {
+                      if (isOn !== this.computerEnabledOnHost()) {
+                        void this.toggleHostComputerUse(isOn);
+                      }
+                    });
+                }
+                .width('100%')
+                .padding({ left: 14, right: 14, top: 10, bottom: 10 })
+                .borderRadius(14)
+                .backgroundColor(this.palette.card)
+                .border({ width: 0.5, color: this.palette.line })
+                .alignItems(VerticalAlign.Center);
 
-              Text(this.copy().computerOwnerFootnote)
-                .fontSize(12).lineHeight(18).fontColor(this.palette.ink3).padding({ left: 4, right: 4 });
-            }.width('100%');
+                Text(this.copy().computerOwnerFootnote)
+                  .fontSize(12).lineHeight(18).fontColor(this.palette.ink3).padding({ left: 4, right: 4 });
+              }.width('100%');
+            }
           }
           .width('100%')
           .padding(16);
@@ -555,6 +435,8 @@ export struct ComputerUsePage {
   @State olderHost: boolean = false;
   @State busyControl: boolean = false;
   @State toggleBusy: boolean = false;
+  /** The session that uses the computer, which handing back and stopping go to. */
+  @State holder: ComputerHolder | undefined = undefined;
 
   aboutToAppear(): void {
     void this.load();
@@ -568,6 +450,7 @@ export struct ComputerUsePage {
       const sup = this.support();
       if (sup === 'supported') {
         await this.store.refreshHostComputerUse(this.hostId);
+        void this.findHolder();
       }
     } catch (err) {
       if (err instanceof HostCallError && err.code === 'unknown_method') {
@@ -635,15 +518,28 @@ export struct ComputerUsePage {
     return s.computerUseLinuxNoDisplay;
   }
 
+  private async findHolder(): Promise<void> {
+    this.holder = await this.store.computerHolder(this.hostId);
+  }
+
+  private holderText(): string {
+    const holder = this.holder;
+    if (holder === undefined) return '';
+    const title = this.store.findSession(`${this.hostId}/${holder.sessionId}`)?.title ?? '';
+    return [title, holder.state.app ?? ''].filter((part: string): boolean => part.length > 0).join(' · ');
+  }
+
   private async triggerHandBack(): Promise<void> {
-    if (this.busyControl) return;
+    const holder = this.holder;
+    if (this.busyControl || holder === undefined) return;
     this.busyControl = true;
     try {
-      await this.store.computerHandBack(this.hostId);
+      await this.store.computerHandBack(this.hostId, holder.sessionId);
       showAppToast(hostAdminStrings(this.strings.language).computerUseHandBack, '', undefined, 'check-circle');
-    } catch {
-      // Ignore if no active session.
+    } catch (err) {
+      showAppToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
     } finally {
+      await this.findHolder();
       this.busyControl = false;
     }
   }
@@ -662,14 +558,16 @@ export struct ComputerUsePage {
   }
 
   private async triggerStop(): Promise<void> {
-    if (this.busyControl) return;
+    const holder = this.holder;
+    if (this.busyControl || holder === undefined) return;
     this.busyControl = true;
     try {
-      await this.store.computerStop(this.hostId);
+      await this.store.computerStop(this.hostId, holder.sessionId);
       showAppToast(hostAdminStrings(this.strings.language).computerUseEmergencyStop, '', undefined, 'stop-circle');
-    } catch {
-      // Ignore if no active session.
+    } catch (err) {
+      showAppToast(err instanceof Error ? err.message : String(err), '', undefined, 'alert');
     } finally {
+      await this.findHolder();
       this.busyControl = false;
     }
   }
@@ -928,7 +826,7 @@ export struct ComputerUsePage {
             .width('100%');
 
             // Active session emergency controls
-            if (this.cuaSettings().enabled) {
+            if (this.holder !== undefined) {
               Column({ space: 8 }) {
                 Text(hostAdminStrings(this.strings.language).computerUseControlsTitle)
                   .fontSize(scaledFont(12.5, this.store.textSizeIndex))
@@ -936,14 +834,25 @@ export struct ComputerUsePage {
                   .fontColor(this.palette.ink3)
                   .padding({ left: 4 });
 
+                if (this.holderText().length > 0) {
+                  Text(this.holderText())
+                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink2)
+                    .maxLines(2)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .padding({ left: 4, right: 4 });
+                }
+
                 Row({ space: 10 }) {
-                  Button(hostAdminStrings(this.strings.language).computerUseHandBack)
-                    .height(42).borderRadius(12).layoutWeight(1)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink).backgroundColor(this.palette.card)
-                    .border({ width: 0.5, color: this.palette.line })
-                    .enabled(!this.busyControl)
-                    .onClick((): void => { void this.triggerHandBack(); });
+                  if (this.holder?.state.heldByYou === true) {
+                    Button(hostAdminStrings(this.strings.language).computerUseHandBack)
+                      .height(42).borderRadius(12).layoutWeight(1)
+                      .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.ink).backgroundColor(this.palette.card)
+                      .border({ width: 0.5, color: this.palette.line })
+                      .enabled(!this.busyControl)
+                      .onClick((): void => { void this.triggerHandBack(); });
+                  }
 
                   Button(hostAdminStrings(this.strings.language).computerUseEmergencyStop)
                     .height(42).borderRadius(12).layoutWeight(1)
