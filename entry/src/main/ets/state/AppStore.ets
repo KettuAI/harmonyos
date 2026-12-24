@@ -609,8 +609,8 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { resolveRunningSendMode } from '@kettu/kit';
-import type { RunningSendMode } from '@kettu/kit';
+import { hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
+import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -655,6 +655,10 @@ export interface AppTurnCompletedEvent {
   agentName?: string;
   summaryText: string;
   isError: boolean;
+  /** What the change is worth saying; a finished or failed turn when absent. */
+  notice?: TurnNoticeKind;
+  /** The background tasks left, when they can be counted. */
+  backgroundTasks?: number;
   isRoutine?: boolean;
   isSubtask?: boolean;
   isBot?: boolean;
@@ -6446,7 +6450,7 @@ export class AppStore {
     const status = this.getThread(id).status;
     const session = this.findSession(id);
     return status === 'running' || status === 'awaiting_permission' ||
-      (status === undefined && (session?.phase === 'running' || session?.needsYouReason === 'awaiting_permission'));
+      (status === undefined && session !== undefined && (hasOpenTurn(session) || session.needsYouReason === 'awaiting_permission'));
   }
 
   isLive(id: string): boolean {
@@ -7240,10 +7244,9 @@ export class AppStore {
     for (let i = 0; i < nextHostList.length; i++) {
       const next = nextHostList[i];
       const prev = prevById.get(next.id);
-      if (prev === undefined || prev.phase !== 'running') continue;
-      if (next.phase !== 'idle' && next.phase !== 'error') continue;
-      if (next.lastTurnReason === 'cancelled' || next.lastTurnReason === 'stopped') continue;
-      const isError = next.phase === 'error' || next.lastTurnReason === 'error';
+      if (prev === undefined) continue;
+      const notice = turnNotice(prev, next);
+      if (notice === null) continue;
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
@@ -7254,7 +7257,9 @@ export class AppStore {
         sessionTitle: next.title,
         agentName: next.agentName,
         summaryText: next.description ?? '',
-        isError,
+        isError: notice === 'failed',
+        notice,
+        backgroundTasks: next.backgroundTasks,
         isRoutine: next.origin === 'routine' || next.routine !== undefined,
         isSubtask,
         isBot,

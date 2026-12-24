@@ -209,7 +209,8 @@ export interface GitHubStarState {
   checkedAt?: number;
 }
 
-export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
+/** `background`: it replied, or holds its turn open, and waits on background tasks. */
+export type SessionPhase = 'needs_you' | 'running' | 'background' | 'idle' | 'error';
 export type SessionStatus = 'starting' | 'auth_required' | 'ready' | 'running' | 'awaiting_permission' | 'failed' | 'closed';
 export type PermissionMode = 'default' | 'accept_edits' | 'plan' | 'auto';
 export type EffortLevel = 'low' | 'medium' | 'high' | 'max';
@@ -388,6 +389,8 @@ export interface SessionSummary {
   waitsOnBackground?: boolean;
   /** Whether background work is running; absent from hosts too old to tell. */
   backgroundWork?: boolean;
+  /** How many background tasks it waits on, scheduled wake-ups left out; absent when it waits on none or nobody can count them. */
+  backgroundTasks?: number;
   /** A restart, an update or a crash cut its running turn off. */
   interrupted?: boolean;
   plan?: PlanProgress;

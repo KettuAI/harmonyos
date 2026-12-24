@@ -14,6 +14,7 @@ import {
   isBotDeliveryMerged,
   isPendingBotWorktreeDelivery,
   isRunActive,
+  isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
   workflowLocaleName,
@@ -541,7 +542,7 @@ export function buildPanoramaLiveJobs(
     if (!allowHost(sess.hostId)) continue;
     if (seenSessionIds.has(sess.id)) continue;
     const waiting = sess.phase === 'needs_you' || sess.pendingRequestCount > 0 || sess.status === 'awaiting_permission';
-    const running = sess.phase === 'running' || sess.status === 'running' || sess.status === 'starting';
+    const running = isSessionAtWork(sess);
     const paused = !waiting && !running && (sess.lastTurnReason === 'interrupted' || sess.lastTurn?.reason === 'interrupted');
     if (!waiting && !running && !paused) continue;
     seenSessionIds.add(sess.id);

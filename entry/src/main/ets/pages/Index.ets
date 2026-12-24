@@ -11,6 +11,7 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import {
   AccountViewState,
   initialAccountState,
+  isQuietTurnNotice,
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
@@ -1333,7 +1334,8 @@ struct Index {
       foreground: boolean,
       activeSessionId: string | null,
     ): void => {
-      if (foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
+      const quiet = ev.notice !== undefined && isQuietTurnNotice(ev.notice);
+      if (!quiet && foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
         return;
       }
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
@@ -1345,6 +1347,8 @@ struct Index {
         agentName: ev.agentName,
         summaryText: ev.summaryText,
         isError: ev.isError,
+        notice: ev.notice,
+        backgroundTasks: ev.backgroundTasks,
         isRoutine: ev.isRoutine,
         isSubtask: ev.isSubtask,
         isBot: ev.isBot,
