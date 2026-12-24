@@ -526,6 +526,7 @@ import {
   buildDeviceInputParams,
   buildDeviceSessionParams,
   buildDeviceSetAppearanceParams,
+  findComputerHolder,
   parseMobileDeviceAllowed,
   parseMobileDeviceAppearance,
   parseMobileDeviceChrome,
@@ -535,6 +536,7 @@ import {
   parseMobileDeviceScreen,
   parseMobileDeviceScreenshot,
 } from './MobileDeviceProtocol';
+import type { ComputerHolder } from './MobileDeviceProtocol';
 import {
   buildAcceptMcpToolsParams,
   buildLegacyMcpFullPatchParams,
@@ -10186,16 +10188,25 @@ export class AppStore {
     return res.computerUseStatus;
   }
 
-  async computerHandBack(hostId: string, sessionId?: string): Promise<void> {
+  async computerHandBack(hostId: string, sessionId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.computerHandBack(sessionId));
     await this.refreshHostComputerUse(hostId).catch((): void => {});
   }
 
-  async computerStop(hostId: string, sessionId?: string): Promise<void> {
+  async computerStop(hostId: string, sessionId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.computerStop(sessionId));
     await this.refreshHostComputerUse(hostId).catch((): void => {});
+  }
+
+  /** The session that uses this computer now. Only one does at a time, and only while it works. */
+  async computerHolder(hostId: string): Promise<ComputerHolder | undefined> {
+    const atWork = this.allHostSessions(hostId)
+      .filter((s: SessionSummary): boolean => s.archivedAt === undefined && hasOpenTurn(s))
+      .map((s: SessionSummary): string => rawSessionIdOf(s.id));
+    return findComputerHolder(atWork, (id: string): Promise<Object | null> =>
+      this.requestHost(hostId, 'sessions.snapshot', buildSessionsSnapshotParams(id)));
   }
 
   // Host Live Load Lease Watcher (iOS PR #1)

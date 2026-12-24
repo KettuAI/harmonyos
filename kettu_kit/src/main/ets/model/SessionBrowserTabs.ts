@@ -33,58 +33,6 @@ export interface SessionBrowserTab {
   loading?: boolean;
 }
 
-export type BrowserPageSizePreset = 'desktop' | 'tablet' | 'phone';
-
-export interface BrowserPageSizeSpec {
-  preset: BrowserPageSizePreset;
-  width: number;
-  height: number;
-  dimensionsText: string;
-}
-
-export const BROWSER_PAGE_SIZES: BrowserPageSizeSpec[] = [
-  { preset: 'desktop', width: 1280, height: 800, dimensionsText: '1280 × 800' },
-  { preset: 'tablet', width: 768, height: 1024, dimensionsText: '768 × 1024' },
-  { preset: 'phone', width: 390, height: 844, dimensionsText: '390 × 844' },
-];
-
-export function browserPageSizeSpec(preset: BrowserPageSizePreset): BrowserPageSizeSpec {
-  if (preset === 'tablet') return BROWSER_PAGE_SIZES[1];
-  if (preset === 'phone') return BROWSER_PAGE_SIZES[2];
-  return BROWSER_PAGE_SIZES[0];
-}
-
-export interface BrowserViewportFit {
-  width: number;
-  height: number;
-  scale: number;
-  percent: number;
-}
-
-/** Computes uniform down-scaling (never upscaling) of a fixed browser viewport inside a stage container. */
-export function computeBrowserViewportFit(
-  viewportWidth: number,
-  viewportHeight: number,
-  containerWidth: number,
-  containerHeight: number,
-): BrowserViewportFit {
-  if (viewportWidth <= 0 || viewportHeight <= 0 || containerWidth <= 0 || containerHeight <= 0) {
-    return {
-      width: Math.max(1, containerWidth),
-      height: Math.max(1, containerHeight),
-      scale: 1,
-      percent: 100,
-    };
-  }
-  const scale = Math.min(1, Math.min(containerWidth / viewportWidth, containerHeight / viewportHeight));
-  return {
-    width: Math.max(1, Math.round(viewportWidth * scale)),
-    height: Math.max(1, Math.round(viewportHeight * scale)),
-    scale,
-    percent: Math.max(1, Math.round(scale * 100)),
-  };
-}
-
 export function browserTabDisplayName(tab: SessionBrowserTab): string {
   if (tab.title !== undefined && tab.title.length > 0) return tab.title;
   if (tab.url !== undefined && tab.url.length > 0) return tab.url;
