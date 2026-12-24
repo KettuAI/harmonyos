@@ -19,6 +19,7 @@ import {
   isMemoryLayerDegraded,
   isMemoryLayerExternal,
   resolveMemoryLayerStatus,
+  waitingOnBackgroundText,
 } from '@kettu/kit';
 import type {
   BotChannelView,
@@ -256,6 +257,9 @@ export struct BotPage {
       }
       if (sess.phase === 'running') {
         return s.workingEllipsis;
+      }
+      if (sess.phase === 'background') {
+        return waitingOnBackgroundText(this.lang());
       }
       const preview: string = (sess.description ?? '').trim();
       if (preview.length > 0) return preview;

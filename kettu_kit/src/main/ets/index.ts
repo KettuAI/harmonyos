@@ -53,6 +53,8 @@ export * from './model/ThreadRefs';
 export * from './model/SessionSanitizer';
 export * from './model/Conversation';
 export * from './model/TurnSettlement';
+export * from './model/SessionWork';
+export * from './model/EmptyReply';
 export * from './model/PromptSuggestion';
 export * from './model/Rewind';
 export * from './model/SessionBrowserTabs';
