@@ -8,9 +8,8 @@ import type {
   SessionThread,
   SessionWorktree,
   ThreadEntry,
-  WorktreeInspection,
-  WorktreeRemoveChoice,
 } from './DomainModels';
+import { isWindowsPath, quoteForFolder } from './ShellQuote';
 
 export type SessionMenuLanguage = 'en' | 'zh-CN';
 
@@ -49,18 +48,6 @@ export interface GitHubPrRef {
   number: number;
 }
 
-function isWindowsPath(folder: string): boolean {
-  return /^[a-zA-Z]:[\\/]/.test(folder) || folder.startsWith('\\\\');
-}
-
-function quotePosix(arg: string): string {
-  return /^[\w@%+=:,./-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
-}
-
-function quoteWindows(arg: string): string {
-  return /^[\w@%+=:,./\\-]+$/.test(arg) ? arg : `"${arg.replace(/"/g, '""')}"`;
-}
-
 /** Working folder for a session: its live worktree path when set, otherwise its project path. */
 export function sessionFolderOf(summary?: SessionSummary, thread?: SessionThread): string {
   if (isWorktreeLive(summary?.worktree) && summary?.worktree !== undefined) {
@@ -87,8 +74,8 @@ export function resumeCommandOf(summary: SessionSummary): string | null {
     return null;
   }
   const windows = isWindowsPath(folder);
-  const quotedFolder = windows ? quoteWindows(folder) : quotePosix(folder);
-  const quotedId = windows ? quoteWindows(acpId) : quotePosix(acpId);
+  const quotedFolder = quoteForFolder(folder, folder);
+  const quotedId = quoteForFolder(acpId, folder);
   const cd = `${windows ? 'pushd' : 'cd'} ${quotedFolder} && `;
   if (summary.agentId === 'claude-code') {
     return `${cd}claude --resume ${quotedId}`;
@@ -150,15 +137,6 @@ export function canRemoveWorktree(worktree?: SessionWorktree): boolean {
     return false;
   }
   return worktree.state === 'ready' || worktree.state === 'setup-failed' || worktree.state === 'missing';
-}
-
-/** Mirrors iOS `WorktreeInspection.choice`. */
-export function worktreeRemoveChoice(inspected: WorktreeInspection): WorktreeRemoveChoice {
-  const clean = inspected.uncommitted === 0 && (inspected.unpushed === 0 || inspected.merged);
-  if (!clean) {
-    return 'atStake';
-  }
-  return inspected.merged && inspected.branchExists ? 'branch' : 'worktree';
 }
 
 /** Raw session ID without `<hostId>/` prefix. */

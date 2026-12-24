@@ -348,6 +348,7 @@ import {
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
   WorktreeInspection,
+  WorktreeSavedCommits,
   CommunityListingDetail,
   CommunityWorkflowDetail,
   InspectedPluginPlan,
@@ -438,7 +439,7 @@ import type { AttachmentSource } from './AttachmentPicker';
 import type {
   AccountAttachResult, AgentStartOptions, ArtifactContent, ArtifactFile, PublishedArtifactMark, AttachmentRecord,
   ConversationSearch, FileSearchResult, GitChangedFile, GitFileDiffResult, GitPullRequestDetail, HostFileContent,
-  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest,
+  HostFileList, HostFolderListing, HostMobileDevice, HostTerminalInfo, HostWireEvent, LiveAgent, LiveAgentStatus, LiveProject, LiveSessionRequest, TaskWorktreeRemoved,
   LiveSessions, LiveSessionUpdate, ModelRequestsOverviewData, ModelRequestsPageData, PluginMentionSearchResult, PluginRefSource,
   ProjectUpdatePatch, RewoundContentResult, SearchRoutine, SessionFindResult, TaskOutputResult, TaskUpdatePatch,
 } from './LiveSessions';
@@ -2983,6 +2984,27 @@ export class AppStore {
     throw new Error('Missing task view');
   }
 
+  /** What removing a worktree an ended task left on disk would lose. */
+  async inspectTaskWorktree(hostId: string, taskId: string, lane: string): Promise<WorktreeInspection> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.inspectTaskWorktree(taskId, lane));
+    if (res.worktreeInspection === undefined) throw new Error('Missing worktree inspection');
+    return res.worktreeInspection;
+  }
+
+  async removeTaskWorktree(hostId: string, taskId: string, lane: string,
+    inspected: WorktreeInspection): Promise<TaskWorktreeRemoved> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.removeTaskWorktree(taskId, lane, inspected));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+    }
+    return res.taskWorktreeRemoved ?? { kept: [], saved: [] };
+  }
+
   async saveTaskWorkflow(hostId: string, taskId: string): Promise<WorkflowEntry> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
@@ -4676,9 +4698,11 @@ export class AppStore {
     return res.botChanged;
   }
 
-  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction): Promise<BotRequest> {
+  /** `inspected` is what the user was shown before a discard that loses work. */
+  async botDeliveryAction(hostId: string, requestId: string, action: BotDeliveryAction,
+    inspected?: WorktreeInspection): Promise<BotRequest> {
     const client = this.requireBotClient(hostId);
-    const res = await client.call(client.wire.botDeliveryAction(requestId, action));
+    const res = await client.call(client.wire.botDeliveryAction(requestId, action, inspected));
     if (res.botRequest === undefined) throw new Error('Missing request in deliveryAction response');
     this.upsertBotRequest(res.botRequest);
     return res.botRequest;
@@ -7657,6 +7681,45 @@ export class AppStore {
     if (target === undefined) throw new Error('Host is offline');
     const update = await target.client.call(target.client.wire.removeWorktree(target.id, deleteBranch, inspected));
     return update.summary ?? null;
+  }
+
+  /** The commits a session's removed worktree left; none when its computer does not answer. */
+  async savedWorktreeCommits(fullSessionId: string): Promise<WorktreeSavedCommits[]> {
+    const target = this.target(fullSessionId);
+    if (target === undefined) return [];
+    try {
+      return (await target.client.call(target.client.wire.sessionSummary(target.id))).savedCommits ?? [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Ends the terminals open in a folder and those of the sessions working in it, sub-sessions
+   * included, as the desktop does before it removes the folder.
+   */
+  async endWorktreeTerminals(hostId: string, path: string, sessionIds: string[]): Promise<void> {
+    if (path.length === 0 || this.hostById(hostId)?.terminalAllowed !== true) return;
+    const known = this.sessions.concat(this.subSessions, this.archivedSessions, this.botSessions, this.taskSessions);
+    const working = new Set<string>(sessionIds);
+    let size = 0;
+    while (size !== working.size) {
+      size = working.size;
+      for (const session of known) {
+        if (session.parentId !== undefined && working.has(session.parentId)) working.add(session.id);
+      }
+    }
+    let terminals: TerminalInfoFull[] = [];
+    try {
+      terminals = await this.listTerminalsFull(hostId);
+    } catch { /* Without the list, the computer decides. */ }
+    for (const terminal of terminals) {
+      if (terminal.exitCode !== undefined) continue;
+      if (terminal.projectPath !== path && !working.has(`${hostId}/${terminal.sessionId ?? ''}`)) continue;
+      try {
+        await this.terminalKill(hostId, terminal.id);
+      } catch { /* It ended by itself. */ }
+    }
   }
 
   async watchPanelGit(hostId: string, folder: string): Promise<GitPanelStatus | undefined> {
