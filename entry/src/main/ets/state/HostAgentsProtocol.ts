@@ -288,6 +288,13 @@ export function harnessesToAddTo(agents: RichAgentStatus[]): RichAgentStatus[] {
     !agent.added && agent.available && HARNESSES_WITH_ADDED_AGENTS.includes(agent.harnessId));
 }
 
+/** The harnesses whose agents have a mode for new sessions on the computer; it refuses one for any other. */
+const START_MODE_HARNESSES: string[] = ['claude-code', 'codex', 'deepseek', 'antigravity', 'grok', 'pi', 'omp'];
+
+export function takesStartMode(harnessId: string): boolean {
+  return START_MODE_HARNESSES.includes(harnessId);
+}
+
 /** The computer keeps one list of the agents turned off, and takes it whole. */
 export function agentsTurnedOff(current: string[], agentId: string, enabled: boolean): string[] {
   const others = current.filter((id: string): boolean => id !== agentId);

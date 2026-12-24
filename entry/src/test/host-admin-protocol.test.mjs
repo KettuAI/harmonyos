@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
-import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus } from '../main/ets/state/HostAgentsProtocol.ts';
+import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus, takesStartMode } from '../main/ets/state/HostAgentsProtocol.ts';
 import { encodeHostSettingsPatch, parseHostSettings, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
 import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
@@ -557,6 +558,24 @@ test('an agent is turned off, and its new sessions get a mode, in the settings t
   assert.deepEqual(agentsTurnedOff(['codex'], 'codex', false), ['codex']);
   assert.deepEqual(agentsTurnedOff(['codex', 'gemini'], 'codex', true), ['gemini']);
   assert.deepEqual(encodeHostSettingsPatch({ disabledAgents: [], startModes: { codex: null } }), { disabledAgents: [], startModes: { codex: null } });
+});
+
+test('a mode for new sessions is offered only where the computer takes one', () => {
+  assert.deepEqual(['claude-code', 'codex', 'opencode', 'gemini', 'added-by-a-plugin'].map(takesStartMode), [true, true, false, false, false]);
+  const page = readFileSync(new URL('../main/ets/pages/HostAgentDetailPage.ets', import.meta.url), 'utf8');
+  assert.match(/private modes\(\)[\s\S]*?\n  \}/.exec(page)[0], /if \(!takesStartMode\(/);
+});
+
+test('the sheets of the pages for agents bring their own close button, so the system adds none', () => {
+  for (const name of ['HostAgentsPage', 'HostAgentDetailPage']) {
+    const page = readFileSync(new URL(`../main/ets/pages/${name}.ets`, import.meta.url), 'utf8');
+    const sheets = page.match(/\.bindSheet\([\s\S]*?\n\s*\}\);/g);
+    assert.ok(sheets.length > 0);
+    for (const sheet of sheets) assert.match(sheet, /showClose: false/);
+    // Nothing is left to show once the task is over, so its log closes.
+    const log = sheets.find((sheet) => sheet.includes('LogSheetModal'));
+    if (log !== undefined) assert.match(log, /task !== undefined/);
+  }
 });
 
 test('changes to an agent have the shape the computer takes', () => {

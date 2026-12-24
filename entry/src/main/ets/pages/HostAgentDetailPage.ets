@@ -22,6 +22,7 @@ import type { AppStore } from '../state/AppStore';
 import type { AgentStartOptions } from '../state/BotProtocol';
 import { formatAutoCompactLine } from '../state/SessionInfoModel';
 import type { AutoCompactRow, AutoCompactSettings } from '../state/SessionInfoModel';
+import { takesStartMode } from '../state/HostAgentsProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -265,8 +266,9 @@ export struct HostAgentDetailPage {
     showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
   }
 
-  /** The permission modes the agent itself lists; none until it has been started once. */
+  /** The permission modes the agent itself lists; none until it has been started once, or when it takes no default. */
   private modes(): ConfigChoice[] {
+    if (!takesStartMode(this.agent()?.harnessId ?? '')) return [];
     const options = (this.store.agentOptionsByHost[this.hostId] ?? [])
       .find((o: AgentStartOptions): boolean => o.agentId === this.agentId);
     return options?.config.find((c: SessionConfig): boolean => c.category === 'mode')?.choices ?? [];
@@ -834,12 +836,15 @@ export struct HostAgentDetailPage {
       Column().width(0).height(0).bindSheet($$this.showKeySheet, this.KeySheetModal, {
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
       });
-      Column().width(0).height(0).bindSheet($$this.showLogSheet, this.LogSheetModal, {
+      Column().width(0).height(0).bindSheet(this.showLogSheet && this.agent()?.task !== undefined, this.LogSheetModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
+        onDisappear: (): void => { this.showLogSheet = false; },
       });
     }
     .width('100%')
