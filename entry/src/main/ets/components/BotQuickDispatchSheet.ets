@@ -403,7 +403,7 @@ export struct BotQuickDispatchSheet {
           status: this.liveBot().needsYouCount > 0 ? 'needs_you' : this.liveBot().status,
           fallbackName: this.liveBot().name,
           ground: this.palette.desk,
-          customImageUrl: this.store.botAvatars[`${this.hostId}/${this.liveBot().id}`] ?? '',
+          customImageUrl: this.store.botAvatarUrl(this.hostId, this.liveBot().id),
           palette: this.palette,
           isDark: this.isDark,
           reduceMotion: this.store.reduceMotion,

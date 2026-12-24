@@ -10,6 +10,7 @@ import {
 import type {
   RoundView,
   StepPick,
+  TaskKeptWorktree,
   TaskDeliverable,
   TaskNeedSummary,
   TaskSummary,
@@ -17,12 +18,14 @@ import type {
   WorkflowStep,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { taskWorktreeQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
   taskStatusLabel,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { countedWords, worktreeStrings } from '../theme/WorktreeStrings';
 import { KettuIcon } from '../components/KettuIcon';
 import { StepPickSheet } from '../components/StepPickSheet';
 import { TaskDeliverablesList } from '../components/TaskDeliverables';
@@ -30,6 +33,7 @@ import { TaskDock } from '../components/TaskDock';
 import { TaskFlowchart } from '../components/TaskFlowchart';
 import { TaskTimeline } from '../components/TaskTimeline';
 import { TurnDots } from '../components/TurnDots';
+import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
 
@@ -190,6 +194,20 @@ export struct TaskScreen {
     await this.runAction(async (): Promise<void> => {
       await this.store.addTaskNote(this.hostId, this.taskId, text);
     });
+  }
+
+  /** How many worktrees the ended task left on disk. */
+  private keptCount(): number {
+    return this.isTaskActive() ? 0 : (this.taskView()?.keptWorktrees?.length ?? 0);
+  }
+
+  private askRemoveWorktree(kept: TaskKeptWorktree): void {
+    const question = taskWorktreeQuestion(this.store, this.hostId, this.taskId, kept,
+      this.summary()?.branch ?? '', this.lang);
+    question.onRemoved = (text: string): void => {
+      if (text.length > 0) this.store.showToast(text);
+    };
+    askWorktreeRemoval(question);
   }
 
   build() {
@@ -359,6 +377,7 @@ export struct TaskScreen {
                 this.onOpenDocument(this.hostId, this.taskId, artifactId, version, title, reviewRoundId ?? '');
               },
               onOpenLink: this.onOpenLink,
+              onRemoveWorktree: (kept: TaskKeptWorktree): void => this.askRemoveWorktree(kept),
             })
             .layoutWeight(1);
           }
@@ -367,6 +386,27 @@ export struct TaskScreen {
       .width('100%')
       .height('100%')
       .backgroundColor(this.palette.desk);
+
+      // The worktrees an ended task left, which opens them
+      if (this.activeTab === 'flowchart' && this.keptCount() > 0) {
+        Row({ space: 7 }) {
+          KettuIcon({ icon: 'folder', iconSize: 15, tint: this.palette.ink2 });
+          Text(countedWords(this.keptCount(), worktreeStrings(this.lang).taskKeptOne,
+            worktreeStrings(this.lang).taskKeptMany))
+            .fontSize(14.5)
+            .fontColor(this.palette.ink)
+            .maxLines(1);
+          KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.ink3 });
+        }
+        .height(38)
+        .padding({ left: 13, right: 10 })
+        .borderRadius(19)
+        .backgroundColor(this.palette.card)
+        .border({ width: 0.5, color: this.palette.line })
+        // Above the flowchart's zoom buttons.
+        .margin({ bottom: this.bottomAreaClearance() + 64 })
+        .onClick((): void => { this.activeTab = 'timeline'; });
+      }
 
       // Bottom TaskDock or Note composer
       if (this.taskView() !== undefined && this.taskView()!.needs.length > 0) {

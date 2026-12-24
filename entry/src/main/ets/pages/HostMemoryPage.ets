@@ -8,6 +8,7 @@
 // - Import from local agent files via MemoryImportSheet
 
 import {
+  botFaceKey,
   botMemoryScope,
   buildDefaultMemoryProviderUpdate,
   buildLayerMemoryOverrideUpdate,
@@ -959,7 +960,7 @@ export struct HostMemoryPage {
                         this.selectedBotId = bot.id;
                         void this.loadScopeEntries(false);
                       });
-                  }, (bot: BotView): string => bot.id);
+                  }, (bot: BotView): string => `${bot.id}:${botFaceKey(bot)}`);
                 }
               }
               .scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%');

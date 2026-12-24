@@ -56,6 +56,7 @@ import {
 } from '../theme/BotV2Strings';
 import type { BotPanelTab, BotSettingsTab } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BackgroundDots } from './BackgroundWait';
 import { BotAvatarView } from './BotAvatarView';
 import {
   BotSourceBadge,
@@ -140,7 +141,7 @@ export struct BotAVProfileHeader {
             status: this.waitingCount() > 0 ? 'needs_you' : this.bot.status,
             fallbackName: this.bot.name,
             ground: this.palette.desk,
-            customImageUrl: this.store.botAvatars[`${this.hostId}/${this.bot.id}`] ?? '',
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.bot.id),
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
@@ -1228,6 +1229,8 @@ export struct BotChatSwitcherSheet {
             dotGridSize: 12,
             reduceMotion: this.store.reduceMotion,
           });
+        } else if (this.sessionFor(chat)?.phase === 'background') {
+          BackgroundDots({ palette: this.palette });
         } else if (this.sessionFor(chat)?.phase === 'needs_you' || (this.sessionFor(chat)?.pendingRequestCount ?? 0) > 0) {
           Column().width(8).height(8).borderRadius(4).backgroundColor(this.palette.attDot);
         } else if (chat.kind === 'channel') {

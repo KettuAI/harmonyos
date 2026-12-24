@@ -193,6 +193,7 @@ export struct OverviewResolvedView {
         if (this.botFor(entry) !== undefined) {
           BotAvatarView({
             avatar: this.botFor(entry)!.avatar,
+            customImageUrl: this.store.botAvatarUrl(this.botFor(entry)!.hostId, this.botFor(entry)!.id),
             avatarSize: 30,
             status: 'idle',
             fallbackName: this.botFor(entry)!.name,

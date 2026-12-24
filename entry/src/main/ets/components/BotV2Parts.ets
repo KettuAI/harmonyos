@@ -37,6 +37,7 @@ import {
   sshLevelTone,
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { worktreeStrings } from '../theme/WorktreeStrings';
 import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
@@ -278,10 +279,7 @@ export struct BotDeliveryDetailBlock {
     if (this.delivery.choice === 'merge') {
       return this.s().mergedInto.replace('{base}', this.delivery.base ?? 'base');
     }
-    if (this.delivery.choice === 'push_pr') {
-      return this.s().pushedBranchForPr;
-    }
-    return this.s().changesDiscarded;
+    return this.s().pushedBranchForPr;
   }
 
   build() {
@@ -388,6 +386,12 @@ export struct BotDeliveryDetailBlock {
 
       if (this.delivery.empty === true) {
         Text(this.s().noFileChanges)
+          .fontSize(scaledFont(12.5, this.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%');
+      } else if (this.delivery.choice === 'discard') {
+        Text(this.delivery.cleanedAt === undefined
+          ? worktreeStrings(this.lang).discardedKept : worktreeStrings(this.lang).discardedCleaned)
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontColor(this.palette.ink3)
           .width('100%');

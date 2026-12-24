@@ -17,6 +17,7 @@ import {
   isOfficialDisabledFor,
   shortGitOid,
   shouldBlockNewSessionSignIn,
+  waitingOnBackgroundText,
 } from '@kettu/kit';
 import type {
   AgentProvidersConfig,
@@ -222,6 +223,7 @@ export struct NewSessionPickUpBlock {
     const hs = homeNewSessionStrings(this.lang);
     if (s.phase === 'needs_you' || s.pendingRequestCount > 0) return hs.statusWaiting;
     if (s.phase === 'running') return hs.statusWorking;
+    if (s.phase === 'background') return waitingOnBackgroundText(this.lang);
     if (s.status === 'auth_required') return hs.statusSignIn;
     if (s.phase === 'error' || s.status === 'failed') return hs.statusError;
     return relativeTimeCompact(s.updatedAt, this.lang);

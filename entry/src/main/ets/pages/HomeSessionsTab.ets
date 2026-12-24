@@ -18,6 +18,7 @@ import {
   buildHomeGroups,
   buildHomeProjectsSnapshot,
   computeHomeProjectReorder,
+  hasOpenTurn,
   homeHostFoldKey,
   homeNodeTitle,
   homeNodeUnseen,
@@ -801,7 +802,8 @@ export struct HomeSessionsTab {
     }
     if (node.session === undefined) return;
     const kids = userSubSessionsOf(this.store, node.session.id);
-    const hasRunningKid = kids.some((k: SessionSummary): boolean => k.phase === 'running' || k.phase === 'needs_you');
+    const hasRunningKid = kids.some((k: SessionSummary): boolean => 
+      k.phase === 'running' || k.phase === 'background' || k.phase === 'needs_you');
     if (kids.length > 0 && hasRunningKid) {
       this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
       return;
@@ -905,7 +907,7 @@ export struct HomeSessionsTab {
         childSigs.push(this.treeSessionRowKey(visible[i], hostOnline));
       }
     }
-    return `tblk:${item.id}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${item.project?.pinnedAt ?? 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
+    return `tblk:${item.id}:${item.project?.name ?? ''}:${item.project?.icon?.kind ?? ''}:${item.project?.icon?.value ?? ''}:${expanded ? 1 : 0}:${item.nodes.length}:${item.updatedAt}:${item.line.kind}:${item.hasUnread ? 1 : 0}:${item.project?.pinnedAt ?? 0}:${hostOnline ? 1 : 0}:${showHostPill ? 1 : 0}:${this.tick}|${childSigs.join(';')}`;
   }
 
   private hostGroupBrowseKey(group: HomeHostProjectGroup, index: number): string {
@@ -1104,7 +1106,7 @@ export struct HomeSessionsTab {
   @Builder
   private SessionFullContextMenu(node: HomeNode) {
     Menu() {
-      if (node.session !== undefined && node.session.phase === 'running') {
+      if (node.session !== undefined && hasOpenTurn(node.session)) {
         MenuItemGroup() {
           MenuItem({ content: homeNewSessionStrings(this.lang()).stopAction })
             .onClick((): void => {

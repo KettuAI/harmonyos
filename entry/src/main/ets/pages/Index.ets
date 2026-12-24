@@ -11,6 +11,7 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import {
   AccountViewState,
   initialAccountState,
+  isQuietTurnNotice,
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
@@ -122,6 +123,7 @@ import { TabTopBar } from '../components/TabTopBar';
 import { ThemeBackgroundLayer } from '../components/ThemeBackgroundLayer';
 import { ToastOverlay } from '../components/ToastOverlay';
 import { askLinkConfirmation, LinkConfirmationOverlay } from '../components/LinkConfirmationSheet';
+import { WorktreeRemovalHost } from '../components/WorktreeRemovalSheet';
 import { AppLockOverlay, PrivacyBlurVeil } from '../components/AppLockOverlay';
 import { LaunchSplash } from '../components/LaunchSplash';
 import { PairingRequestSheet } from '../components/PairingRequestSheet';
@@ -1354,7 +1356,8 @@ struct Index {
       foreground: boolean,
       activeSessionId: string | null,
     ): void => {
-      if (foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
+      const quiet = ev.notice !== undefined && isQuietTurnNotice(ev.notice);
+      if (!quiet && foreground && activeSessionId !== null && ev.sessionId === activeSessionId) {
         return;
       }
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
@@ -1366,6 +1369,8 @@ struct Index {
         agentName: ev.agentName,
         summaryText: ev.summaryText,
         isError: ev.isError,
+        notice: ev.notice,
+        backgroundTasks: ev.backgroundTasks,
         isRoutine: ev.isRoutine,
         isSubtask: ev.isSubtask,
         isBot: ev.isBot,
@@ -2903,6 +2908,12 @@ struct Index {
           palette: this.palette(),
           textSizeIndex: this.store.textSizeIndex,
           bottomOffset: this.toastBottomOffset(),
+        });
+
+        WorktreeRemovalHost({
+          store: this.store,
+          palette: this.protectedPalette(),
+          lang: this.strings().language,
         });
 
         LinkConfirmationOverlay({

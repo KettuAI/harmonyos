@@ -215,17 +215,10 @@ export class HostLink {
     const officialBlocked = this.options.isOfficialRelayAllowed !== undefined &&
       !this.options.isOfficialRelayAllowed();
     // Sever any disallowed standby relay immediately (e.g. official standby while on direct LAN).
-    if (this.standby !== null) {
-      const standbyOrigin = this.standby.origin ??
-        (this.standby.pathKey.startsWith('relay ') ? this.standby.pathKey.slice(6) : undefined);
-      const standbyDisallowed = (officialBlocked && !this.standby.isOwnRelay) ||
-        host?.relay === undefined ||
-        (standbyOrigin !== undefined && !this.isRelayOriginAllowed(standbyOrigin, host.relay));
-      if (standbyDisallowed) {
-        const standby = this.standby;
-        this.standby = null;
-        standby.disconnect();
-      }
+    if (this.standby !== null && !this.isStandbyAllowed(this.standby)) {
+      const standby = this.standby;
+      this.standby = null;
+      standby.disconnect();
     }
     if (!this.welcomed) {
       this.networkChanged(this.cellularOnly);
@@ -256,6 +249,17 @@ export class HostLink {
       }
     }
     this.compareSoon();
+  }
+
+  /** Whether a relay may be kept as the standby by the choices as they are now. */
+  private isStandbyAllowed(standby: HostConnection): boolean {
+    const relay = this.host?.relay;
+    if (relay === undefined) return false;
+    if (!standby.isOwnRelay && this.options.isOfficialRelayAllowed !== undefined &&
+      !this.options.isOfficialRelayAllowed()) return false;
+    const origin = standby.origin ??
+      (standby.pathKey.startsWith('relay ') ? standby.pathKey.slice(6) : undefined);
+    return origin === undefined || this.isRelayOriginAllowed(origin, relay);
   }
 
   private currentNow(): number {
@@ -1017,7 +1021,8 @@ export class HostLink {
           preferredTried = true;
         }
         attempted = true;
-        if (!active) {
+        // The official relay may have been turned off, or the account signed out, while this one joined.
+        if (!active || !this.isStandbyAllowed(candidate)) {
           this.candidates.delete(candidate);
           candidate.disconnect();
           return;
@@ -1026,7 +1031,8 @@ export class HostLink {
           await candidate.connectPrepared({
             resume: current.resumeCursor, cellularOnly: this.cellularOnly, standby: 'join',
           });
-          if (candidate.isStandby && generation === this.pathGeneration && this.connection === current && !this.moving) {
+          if (candidate.isStandby && generation === this.pathGeneration && this.connection === current && !this.moving &&
+            this.isStandbyAllowed(candidate)) {
             this.standby = candidate;
             candidate.setForeground(this.foreground);
             return;

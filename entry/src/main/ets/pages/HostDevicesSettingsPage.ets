@@ -6,6 +6,7 @@ import type { HostWireEvent } from '../state/LiveSessions';
 import { parseMobileDeviceWireEvent } from '../state/MobileDeviceProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { deviceProblemLines } from '../state/MobileDeviceProblems';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from '../components/KettuIcon';
@@ -159,7 +160,9 @@ export struct HostDevicesSettingsPage {
             if (this.env !== null && this.env.problems.length > 0) {
               Column({ space: 4 }) {
                 Text(this.copy().beforeUsingDevice).fontSize(12.5).fontWeight(600).fontColor(this.palette.warning);
-                Text(this.env.problems.join(' · ')).fontSize(12).fontFamily(MONO_FONT_FAMILY).fontColor(this.palette.ink2);
+                ForEach(deviceProblemLines(this.env.problems, this.language), (line: string) => {
+                  Text(line).fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink2).width('100%');
+                }, (line: string): string => line);
               }.width('100%').padding(12).borderRadius(12).backgroundColor(this.palette.warningTint).alignItems(HorizontalAlign.Start);
             }
             if (this.allowedIds.length === 0) {

@@ -93,6 +93,11 @@ export struct WorkflowLibraryPage {
     return out;
   }
 
+  /** Read again for the inner list, which would otherwise keep the workflows its heading was drawn with. */
+  private workflowsInGroup(group: string): WorkflowEntry[] {
+    return this.grouped().find((grp: WorkflowGroup): boolean => grp.group === group)?.items ?? [];
+  }
+
   private async doRefresh(): Promise<void> {
     if (this.hostId.length === 0) return;
     this.refreshing = true;
@@ -266,7 +271,7 @@ export struct WorkflowLibraryPage {
 
                       Column({ space: 8 }) {
                         ForEach(
-                          grp.items,
+                          this.workflowsInGroup(grp.group),
                           (wf: WorkflowEntry) => {
                             this.WorkflowTile(wf);
                           },
