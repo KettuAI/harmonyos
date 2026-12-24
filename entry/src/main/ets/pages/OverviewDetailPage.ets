@@ -12,8 +12,10 @@
 
 import {
   AnswerNotShown,
+  AnswerPause,
   DrawnItem,
   ReviewDesk,
+  askedRequestOf,
   agentInboxPreferredImageBlob,
   agentInboxRecommendedOption,
   batchAllowOnceOption,
@@ -25,6 +27,8 @@ import {
   formatWaitingDuration,
   homeMessageViewModeOf,
   parseMarkdown,
+  boxAllowStep,
+  permissionOpenKey,
   permissionRiskOf,
   planBuildOptions,
   planFeedbackOption,
@@ -35,11 +39,13 @@ import {
 } from '@kettu/kit';
 import type {
   AgentInboxAnswer,
+  AllowStep,
   AgentInboxFact,
   AgentInboxItem,
   AgentInboxOption,
   AgentInboxTone,
   AnswerCheck,
+  AskedRequest,
   BotDeliveryAction,
   BotDeliveryCheck,
   BotRequest,
@@ -55,13 +61,16 @@ import type {
   ReviewView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem } from '../state/RequestStore';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { stringsFor } from '../theme/Strings';
 import { fmtOverviewCount, overviewStrings } from '../theme/OverviewStrings';
+import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from '../components/AnswerSwitch';
 import { AgentBubble } from '../components/AgentMark';
 import { BotAvatarView } from '../components/BotAvatarView';
 import { BotChannelReplyCard, BotWorkRequestCard } from '../components/BotThreadCardsV2';
@@ -72,6 +81,7 @@ import type { DockAction } from '../components/DockActionRow';
 import { ElicitationCard } from '../components/ElicitationCards';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
+import { PermissionTargetBox } from '../components/PermissionTargetBox';
 import { OverviewContextSheet } from '../components/OverviewContextSheet';
 import type { OverviewContextTab } from '../components/OverviewContextSheet';
 import {
@@ -85,6 +95,7 @@ import {
   reviewItemRevision,
   reviewItemSubtitle,
   reviewItemTagLabel,
+  reviewItemIsMonoTitle,
   reviewItemTakes,
   reviewItemTitle,
   reviewItemTone,
@@ -132,6 +143,7 @@ export struct OverviewDetailPage {
   @State view: ReviewView<UnifiedReviewItem> = { index: -1, count: 0, gone: false };
   @State selectedOptionId: string = '';
   @State noteText: string = '';
+  @State openedKey: string = '';
   @State submitting: boolean = false;
   @State dockHeight: number = 0;
   @State dockRowWidth: number = 0;
@@ -154,15 +166,38 @@ export struct OverviewDetailPage {
   /** Counts how often the item was drawn anew because the screen did not match its buttons. */
   @State redraws: number = 0;
   private refreshTimer: number = -1;
+  /** What the page shows began to ask something else by itself a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    const item = this.view.item;
+    if (waits && item !== undefined) {
+      showSwitchedTitle(this.getUIContext(), reviewItemTitle(item, this.lang), this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
 
   aboutToAppear(): void {
     this.desk.open(this.rowId, this.queueItems());
     this.view = this.desk.view;
+    this.pause.show(this.askedNow());
     this.syncDraftForActiveItem();
   }
 
   aboutToDisappear(): void {
     clearTimeout(this.refreshTimer);
+    this.pause.dispose();
+  }
+
+  private askedNow(): AskedRequest | undefined {
+    const item = this.view.item;
+    if (item === undefined) return undefined;
+    const need = item.needItem;
+    if (need?.request !== undefined) return askedRequestOf(need.sessionId ?? need.id, need.request);
+    const id = reviewItemAnswerId(item);
+    const name = item.botRequest?.id ?? item.inboxItem?.id ?? '';
+    return { key: id.length > 0 ? id : item.key, answers: [name], loading: id.length === 0 };
   }
 
   onTargetChanged(): void {
@@ -191,6 +226,8 @@ export struct OverviewDetailPage {
     if (!same || before.index !== next.index || before.count !== next.count || before.gone !== next.gone) {
       this.view = next;
     }
+    if (moved) this.pause.choose();
+    this.pause.show(this.askedNow());
     if (moved) {
       this.contextSheetOpen = false;
       this.compareDecision = null;
@@ -214,6 +251,7 @@ export struct OverviewDetailPage {
    * the same. Otherwise nothing is sent and the page shows how things are now.
    */
   private mayAnswer(item: UnifiedReviewItem): boolean {
+    if (this.answersWait) return false;
     if (this.desk.mayAnswer(item, this.drawn.id, this.queueItems())) return true;
     this.reloadItem();
     return false;
@@ -350,6 +388,14 @@ export struct OverviewDetailPage {
     return req !== undefined && req.kind === 'plan' && req.entry?.permission?.plan !== undefined;
   }
 
+  private targetOpen(perm: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(perm);
+  }
+
+  private allowStep(perm: PermissionRequest): AllowStep {
+    return boxAllowStep(perm, this.targetOpen(perm), false);
+  }
+
   private findAllowAlwaysOption(perm: PermissionRequest): PermissionOption | undefined {
     for (let i = 0; i < perm.options.length; i++) {
       const opt = perm.options[i];
@@ -375,6 +421,11 @@ export struct OverviewDetailPage {
     const s = overviewStrings(this.lang);
     const note = this.noteText.trim();
     const isDeny = option.tone === 'danger' || option.kind === 'reject_once' || option.kind === 'reject_always';
+    if (option.optionId !== batchDenyOption(perm)?.optionId && this.allowStep(perm) !== 'now') {
+      this.submitting = false;
+      this.openedKey = permissionOpenKey(perm);
+      return;
+    }
     try {
       const err = await this.store.resolvePermissionWithReason(
         need.sessionId,
@@ -926,13 +977,19 @@ export struct OverviewDetailPage {
         Divider().color(this.palette.lineSubtle);
 
         // Type-specific single-layer reading body
-        if (item.kind === 'blocking' && item.needItem !== undefined) {
-          this.BlockingBody(item, item.needItem);
-        } else if (item.kind === 'bot_delivery' && item.botRequest !== undefined) {
-          this.BotDeliveryBody(item.botRequest);
-        } else if (item.kind === 'message' && item.inboxItem !== undefined) {
-          this.AgentInboxBody(item, item.inboxItem);
+        Column() {
+          if (item.kind === 'blocking' && item.needItem !== undefined) {
+            this.BlockingBody(item, item.needItem);
+          } else if (item.kind === 'bot_delivery' && item.botRequest !== undefined) {
+            this.BotDeliveryBody(item.botRequest);
+          } else if (item.kind === 'message' && item.inboxItem !== undefined) {
+            this.AgentInboxBody(item, item.inboxItem);
+          }
         }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .enabled(!this.answersWait)
+        .opacity(this.answersWait && !this.showsUnifiedBottomDock(item) ? ANSWER_WAIT_OPACITY : 1);
       }
       .width('100%')
       .constraintSize({ maxWidth: 680 })
@@ -988,8 +1045,11 @@ export struct OverviewDetailPage {
         itemId: this.desk.idOf(item),
         palette: this.palette,
         textSizeIndex: this.textStep(),
+        // The whole command stands in the body.
+        lines: reviewItemIsMonoTitle(item, this.lang) ? 3 : 1000,
         drawn: this.drawn,
-      });
+      })
+        .opacity(this.titleOpacity);
 
       if (reviewItemSubtitle(item, this.store.hosts.length > 1).length > 0) {
         Text(reviewItemSubtitle(item, this.store.hosts.length > 1))
@@ -1101,6 +1161,7 @@ export struct OverviewDetailPage {
         isDark: this.isDark,
         hideReplyInstead: true,
         inSheet: true,
+        onOpenRequest: (): void => { if (need.sessionId !== undefined) this.onOpenSession(need.sessionId); },
         check: this.checkFor(item),
         onAnswered: (): void => {
           this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
@@ -1259,19 +1320,17 @@ export struct OverviewDetailPage {
 
       // Command / target facts
       Column({ space: 8 }) {
-        if (perm.command !== undefined && perm.command.trim().length > 0) {
-          this.FactRow(overviewStrings(this.lang).detailFactCommand, perm.command.trim(), true);
-        } else if (perm.filePath !== undefined && perm.filePath.length > 0) {
-          this.FactRow(overviewStrings(this.lang).detailFactDirectory, perm.filePath, true);
-        }
+        PermissionTargetBox({
+          request: perm,
+          folder: need.folder,
+          open: this.targetOpen(perm),
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textStep(),
+          onOpenChange: (open: boolean): void => { this.openedKey = open ? permissionOpenKey(perm) : ''; },
+        });
         if (need.folder.length > 0) {
           this.FactRow(overviewStrings(this.lang).detailFactDirectory, need.folder, true);
-        }
-        if (perm.reason !== undefined && perm.reason.trim().length > 0) {
-          Text(perm.reason.trim())
-            .fontSize(scaledFont(13.5, this.textStep()))
-            .lineHeight(scaledFont(19.5, this.textStep()))
-            .fontColor(this.palette.ink2);
         }
       }
       .width('100%')
@@ -1705,6 +1764,8 @@ export struct OverviewDetailPage {
           this.AgentInboxDockButtons(item, item.inboxItem);
         }
       }
+      .enabled(!this.answersWait)
+      .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
       .width('100%')
       .constraintSize({ maxWidth: 680 })
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -1729,6 +1790,13 @@ export struct OverviewDetailPage {
     if (batchDenyOption(perm) !== undefined) {
       actions.push({ id: 'deny', label: s.detailDeny, tone: 'danger' });
     }
+    const step = this.allowStep(perm);
+    if (step !== 'now') {
+      const rs = requestStrings(this.lang);
+      if (step === 'open') actions.push({ id: 'open', label: rs.targetOpen, tone: 'main' });
+      if (step === 'elsewhere') actions.push({ id: 'open', label: rs.open, tone: 'main' });
+      return actions;
+    }
     const always = this.findAllowAlwaysOption(perm);
     if (always !== undefined) {
       const label = always.optionId === '__kettu_allow_session__' ? s.detailAllowSession : s.detailAllowAlways;
@@ -1747,6 +1815,11 @@ export struct OverviewDetailPage {
   private onPermissionAction(item: UnifiedReviewItem, need: NeedItem, perm: PermissionRequest, id: string): void {
     if (id === 'later') {
       void this.deferActiveItem(item);
+      return;
+    }
+    if (id === 'open') {
+      if (this.allowStep(perm) !== 'elsewhere') this.openedKey = permissionOpenKey(perm);
+      else if (need.sessionId !== undefined) this.onOpenSession(need.sessionId);
       return;
     }
     let option: PermissionOption | undefined = undefined;

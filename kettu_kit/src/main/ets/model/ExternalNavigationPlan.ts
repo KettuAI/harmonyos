@@ -381,8 +381,7 @@ export type ExternalDeepLinkKind =
   | 'routine'
   | 'usage'
   | 'overview'
-  | 'new_session'
-  | 'notification_action';
+  | 'new_session';
 
 export interface ExternalDeepLink {
   kind: ExternalDeepLinkKind;
@@ -394,11 +393,6 @@ export interface ExternalDeepLink {
   botId?: string;
   chatId?: string;
   routineId?: string;
-  requestId?: string;
-  notificationId?: number;
-  action?: NotificationActionKind;
-  replyText?: string;
-  optionIndex?: number;
 }
 
 export interface NotificationDeepLinkParams {
@@ -410,10 +404,6 @@ export interface NotificationDeepLinkParams {
   botId?: string;
   chatId?: string;
   routineId?: string;
-  requestId?: string;
-  notificationId?: number;
-  action?: NotificationActionKind;
-  optionIndex?: number;
 }
 
 const CUSTOM_SCHEME_PREFIX: string = 'sh.kettu.harmonyos://';
@@ -476,9 +466,6 @@ export function buildNotificationDeepLinkUri(params: NotificationDeepLinkParams)
     case 'pairing_requests':
       hostSegment = 'pairing-requests';
       break;
-    case 'notification_action':
-      hostSegment = 'notification-action';
-      break;
     default:
       hostSegment = 'overview';
       break;
@@ -491,36 +478,14 @@ export function buildNotificationDeepLinkUri(params: NotificationDeepLinkParams)
   appendQueryPart(queryParts, 'botId', params.botId);
   appendQueryPart(queryParts, 'chatId', params.chatId);
   appendQueryPart(queryParts, 'routineId', params.routineId);
-  appendQueryPart(queryParts, 'requestId', params.requestId);
-  appendQueryPart(queryParts, 'action', params.action);
-  if (params.notificationId !== undefined && Number.isFinite(params.notificationId)) {
-    appendQueryPart(queryParts, 'notifId', String(Math.floor(params.notificationId)));
-  }
-  if (params.optionIndex !== undefined && Number.isFinite(params.optionIndex)) {
-    appendQueryPart(queryParts, 'optionIndex', String(Math.floor(params.optionIndex)));
-  }
   return queryParts.length > 0
     ? `${CUSTOM_SCHEME_PREFIX}${hostSegment}?${queryParts.join('&')}`
     : `${CUSTOM_SCHEME_PREFIX}${hostSegment}`;
 }
 
-function parseActionKind(raw: string | undefined): NotificationActionKind | undefined {
-  if (raw === 'open' || raw === 'allow' || raw === 'deny' || raw === 'reply' || raw === 'mute') {
-    return raw;
-  }
-  return undefined;
-}
-
-function parseOptionalInt(raw: string | undefined): number | undefined {
-  if (raw === undefined || raw.length === 0) return undefined;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) ? Math.floor(parsed) : undefined;
-}
-
 /**
  * Parses an incoming HarmonyOS Want URI (and optional Want parameter map) into a structured
- * `ExternalDeepLink`. Handles pairing links (`https://kettu.sh/pair#...`), deep links
- * (`sh.kettu.harmonyos://...`), and interactive notification action payloads.
+ * `ExternalDeepLink`: a pairing link, or the page to open.
  */
 export function parseExternalDeepLink(
   rawUri: string | undefined,
@@ -557,8 +522,6 @@ export function parseExternalDeepLink(
     return undefined;
   };
 
-  const explicitAction = parseActionKind(read('kettuNotifAction', 'action'));
-  const replyText = read('kettuReplyText', 'replyText');
   const hostId = read('kettuHostId', 'hostId');
   const sessionId = read('kettuSessionId', 'sessionId');
   const entryId = read('kettuEntryId', 'entryId');
@@ -566,29 +529,9 @@ export function parseExternalDeepLink(
   const botId = read('kettuBotId', 'botId');
   const chatId = read('kettuChatId', 'chatId');
   const routineId = read('kettuRoutineId', 'routineId');
-  const requestId = read('kettuRequestId', 'requestId');
-  const notificationId = parseOptionalInt(read('kettuNotifId', 'notifId'));
-  const optionIndex = parseOptionalInt(read('kettuOptionIndex', 'optionIndex'));
 
-  if (routeHost === 'notification-action' || explicitAction !== undefined) {
-    const action: NotificationActionKind = explicitAction ?? (replyText !== undefined ? 'reply' : 'open');
-    const link: ExternalDeepLink = {
-      kind: 'notification_action',
-      action,
-    };
-    if (uri.length > 0) link.rawUri = uri;
-    if (hostId !== undefined) link.hostId = hostId;
-    if (sessionId !== undefined) link.sessionId = sessionId;
-    if (entryId !== undefined) link.entryId = entryId;
-    if (taskId !== undefined) link.taskId = taskId;
-    if (botId !== undefined) link.botId = botId;
-    if (routineId !== undefined) link.routineId = routineId;
-    if (requestId !== undefined) link.requestId = requestId;
-    if (notificationId !== undefined) link.notificationId = notificationId;
-    if (replyText !== undefined) link.replyText = replyText;
-    if (optionIndex !== undefined) link.optionIndex = optionIndex;
-    return link;
-  }
+  // The buttons of notifications an earlier version of the app posted.
+  if (routeHost === 'notification-action') routeHost = sessionId !== undefined ? 'session' : 'overview';
 
   if (routeHost === 'session' && sessionId !== undefined) {
     const link: ExternalDeepLink = { kind: 'session', sessionId };

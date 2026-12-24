@@ -1,4 +1,4 @@
-// The title of the item on the Overview detail page.
+// The title of the item on the Overview detail page and in the panel of waiting requests.
 
 import type { DrawnItem } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
@@ -15,6 +15,9 @@ export struct ReviewItemTitle {
   @Prop @Watch('onItemChanged') itemId: string;
   @Prop palette: ThemePalette;
   @Prop textSizeIndex: number = 2;
+  @Prop lines: number = 1000;
+  @Prop titleSize: number = 19;
+  @Prop weight: FontWeight = FontWeight.Bold;
   drawn: DrawnItem | undefined = undefined;
   private token: number = 0;
 
@@ -32,9 +35,11 @@ export struct ReviewItemTitle {
 
   build() {
     Text(this.title)
-      .fontSize(scaledFont(19, this.textSizeIndex))
-      .fontWeight(FontWeight.Bold)
+      .fontSize(scaledFont(this.titleSize, this.textSizeIndex))
+      .fontWeight(this.weight)
       .fontColor(this.palette.ink)
-      .lineHeight(scaledFont(25, this.textSizeIndex));
+      .lineHeight(scaledFont(this.titleSize + 6, this.textSizeIndex))
+      .maxLines(this.lines)
+      .textOverflow({ overflow: TextOverflow.Ellipsis });
   }
 }
