@@ -34,3 +34,19 @@ test('a size picked in the app stays the same when the system asks for more than
   assert.equal(type.scaledFont(16, 2), 16);
   assert.equal(type.systemScaleStepIndex(), type.TEXT_SCALE_STEPS.length - 1);
 });
+
+test('the slider follows the size of the system while Appearance is open', () => {
+  const page = read('entry/src/main/ets/pages/SettingsPage.ets');
+  assert.match(page, /@StorageLink\(SYSTEM_FONT_SCALE_KEY\) @Watch\('placeSlider'\) systemFontScale/);
+  const body = /  placeSlider\(\): void \{\n([\s\S]*?)\n  \}/.exec(page)[1];
+  const place = new Function('systemScaleStepIndex', body);
+  const shown = { store: { textSizeFollowsSystem: true, textSizeIndex: 4 }, systemFontScale: 1.3 };
+  place.call(shown, type.systemScaleStepIndex);
+  assert.equal(shown.sliderPos, type.TEXT_SCALE_STEPS.length - 1);
+  shown.systemFontScale = 0.85;
+  place.call(shown, type.systemScaleStepIndex);
+  assert.equal(shown.sliderPos, type.systemScaleStepIndex(0.85));
+  shown.store.textSizeFollowsSystem = false;
+  place.call(shown, type.systemScaleStepIndex);
+  assert.equal(shown.sliderPos, 4);
+});
