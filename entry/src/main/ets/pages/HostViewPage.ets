@@ -34,6 +34,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { LiveProject } from '../state/LiveSessions';
+import { SettingsScroll } from '../state/SettingsScroll';
 import {
   emptyRelaySnapshot,
   RELAY_REGION_STATE_KEY,
@@ -91,6 +92,10 @@ export struct HostViewPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
+  /** The page is built anew when the one opened from it closes, so its place is kept outside it. */
+  routeId: number = 0;
+  scroll: SettingsScroll<number> = new SettingsScroll<number>();
+  private readonly scroller: Scroller = new Scroller();
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
@@ -555,7 +560,7 @@ export struct HostViewPage {
         onBack: (): void => this.onBack(),
       });
 
-      Scroll() {
+      Scroll(this.scroller) {
         Column({ space: 16 }) {
           if (this.host() !== undefined) {
             // Diagnostics active banners (recording / debug mode)
@@ -1115,7 +1120,9 @@ export struct HostViewPage {
       }
       .align(Alignment.Top)
       .layoutWeight(1)
-      .scrollBar(BarState.Off);
+      .scrollBar(BarState.Off)
+      .initialOffset({ xOffset: 0, yOffset: this.scroll.offsetOf(this.routeId) })
+      .onDidScroll((): void => this.scroll.moved(this.routeId, this.scroller.currentOffset().yOffset));
 
       // Separate zero-size sheet anchors so ArkUI binds each modal independently.
       Column().width(0).height(0).bindSheet($$this.showRenameSheet, this.RenameSheet, {
