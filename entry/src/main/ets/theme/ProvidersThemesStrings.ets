@@ -253,6 +253,7 @@ export interface ProvidersThemesCopy {
   appIconTitle: string;
   appIconClassicSection: string;
   appIconOrigamiSection: string;
+  appIconCurledSection: string;
   appIconCurrentBadge: string;
   appIconHarmonyNote: string;
 
@@ -582,8 +583,9 @@ const EN: ProvidersThemesCopy = {
   appIconTitle: 'App icon',
   appIconClassicSection: 'Classic',
   appIconOrigamiSection: 'Origami',
+  appIconCurledSection: 'Curled Fox',
   appIconCurrentBadge: 'Current',
-  appIconHarmonyNote: 'Preview the full Kettu icon collection. Dynamic launcher icon switching on HarmonyOS uses your selected preference when supported by the system.',
+  appIconHarmonyNote: 'Kettu saves your choice here. The icon on your home screen stays the same.',
 
   remoteAccessTitle: 'Remote Access',
   remoteEnabledTitle: 'Remote access',
@@ -909,8 +911,9 @@ const ZH: ProvidersThemesCopy = {
   appIconTitle: '应用图标',
   appIconClassicSection: '经典',
   appIconOrigamiSection: '折纸',
+  appIconCurledSection: '卷尾狐',
   appIconCurrentBadge: '当前',
-  appIconHarmonyNote: '浏览完整 Kettu 图标合集；在系统支持动态桌面图标切换时将应用您的选择。',
+  appIconHarmonyNote: 'Kettu 会保存你的选择，系统桌面图标保持不变。',
 
   remoteAccessTitle: '远程访问',
   remoteEnabledTitle: '远程访问',
@@ -1063,17 +1066,20 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
   },
 ];
 
+export type AppIconGroup = 'classic' | 'origami' | 'curled';
+
 export interface AppIconOption {
   id: string;
   nameEn: string;
   nameZh: string;
-  group: 'classic' | 'origami';
-  bgHex: string;
-  accentHex: string;
-  markHex: string;
+  group: AppIconGroup;
+  preview?: Resource;
+  bgHex?: string;
+  accentHex?: string;
+  markHex?: string;
 }
 
-/** 15-icon catalog aligned with mobile hi-fi & iOS PR #222 (Classic 6 + Origami 9). */
+/** The first option is the fallback for an unknown or missing preference. */
 export const APP_ICON_CATALOG: AppIconOption[] = [
   // Classic (6)
   { id: 'classic-light', nameEn: 'Kettu Light', nameZh: '经典浅色', group: 'classic', bgHex: '#F9F9F8', accentHex: '#2563EB', markHex: '#18181A' },
@@ -1092,4 +1098,9 @@ export const APP_ICON_CATALOG: AppIconOption[] = [
   { id: 'origami-crimson', nameEn: 'Crimson', nameZh: '绯红', group: 'origami', bgHex: '#881337', accentHex: '#FDA4AF', markHex: '#FFF1F2' },
   { id: 'origami-paper', nameEn: 'Paper', nameZh: '宣纸白', group: 'origami', bgHex: '#F5F5F4', accentHex: '#57534E', markHex: '#1C1917' },
   { id: 'origami-obsidian', nameEn: 'Obsidian', nameZh: '黑曜石', group: 'origami', bgHex: '#09090B', accentHex: '#3C85E9', markHex: '#FFFFFF' },
+  // Curled Fox (4)
+  { id: 'curled-orange-paper', nameEn: 'Curled Fox Warm', nameZh: '卷尾暖橙', group: 'curled', preview: $r('app.media.curled_orange_paper') },
+  { id: 'curled-orange-ink', nameEn: 'Curled Fox Night', nameZh: '卷尾夜橙', group: 'curled', preview: $r('app.media.curled_orange_ink') },
+  { id: 'curled-paper-ink', nameEn: 'Curled Fox Snow', nameZh: '卷尾白狐', group: 'curled', preview: $r('app.media.curled_paper_ink') },
+  { id: 'curled-ink-paper', nameEn: 'Curled Fox Ink', nameZh: '卷尾墨狐', group: 'curled', preview: $r('app.media.curled_ink_paper') },
 ];
