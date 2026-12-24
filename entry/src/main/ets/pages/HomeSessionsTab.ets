@@ -53,7 +53,7 @@ import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
-import { projectStrings } from '../theme/ProjectStrings';
+import { needsYouWords, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from '../components/AgentMark';
@@ -1582,7 +1582,7 @@ export struct HomeSessionsTab {
           .alignItems(VerticalAlign.Center);
 
           if (node.session?.needsYouReason !== undefined && node.session.needsYouReason.length > 0) {
-            Text(node.session.needsYouReason)
+            Text(needsYouWords(node.session.needsYouReason, this.lang()))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.att)
               .maxLines(1)
