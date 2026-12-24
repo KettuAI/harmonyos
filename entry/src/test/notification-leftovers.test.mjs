@@ -10,7 +10,7 @@ import { AttachmentDraft, restoredTile } from '../main/ets/state/AttachmentDraft
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
 import { buildGlobalNeedItems, isSessionPending, pendingAskReadKey } from '../main/ets/state/RequestStore.ts';
 import { PublishedNotices } from '../main/ets/state/PublishedNotices.ts';
-import { noticedRequest } from '../main/ets/state/NotificationAnswers.ts';
+import { noticeActionOf, noticedRequest, NoticeSubjects, typedReply } from '../main/ets/state/NotificationAnswers.ts';
 
 const read = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
 const body = (path) => stripTypeScriptTypes(read(path).replace(/^@Observed\r?\n/gm, ''))
@@ -41,6 +41,7 @@ function phone() {
   const start = () => {
     const names = {
       ...kit, preferences, notificationManager: manager, PublishedNotices,
+      noticeActionOf, NoticeSubjects, typedReply, util: { generateRandomUUID: () => randomUUID() },
       hilog: { info() {}, warn() {} },
       wantAgent: { getWantAgent: async (info) => info, OperationType: {}, WantAgentFlags: {} },
       systemTabletStrings: () => new Proxy({}, { get: (_t, name) => String(name) }),
@@ -107,8 +108,11 @@ test('notifications that are not of a request are never touched', async () => {
 test('a notification taken away while the app was closed is forgotten, and so is one the user opened', async () => {
   const at = phone();
   const first = at.start();
-  await sync(first, [need('h1', 's1', 'a'), need('h1', 's2', 'b')], () => true);
-  await first.cancelNotificationId([...at.shade.keys()].find((id) => id !== 900001));
+  const permission = { permission: { requestId: 'p1', title: 'npm test', toolKind: 'execute', rawInput: 'npm test',
+    options: [{ optionId: 'yes', label: 'Allow', kind: 'allow_once' }] } };
+  await sync(first, [need('h1', 's1', 'a', { request: { id: 'a', kind: 'permission', entry: permission } }), need('h1', 's2', 'b')], () => true);
+  const { key } = JSON.parse(at.stored.get('notifSubjects'))[0];
+  assert.notEqual(first.takePress({ kettuNotice: key, kettuNotifAction: 'deny' }), null);
   assert.equal(JSON.parse(at.stored.get('notifPublished')).length, 1, 'the one that was opened');
   at.shade.clear();
   const app = at.start();
@@ -144,7 +148,7 @@ function appStore() {
     ...kit, HostCallError, HostSessions, AttachmentDraft, restoredTile, withSessionChanges, withThread,
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, showAppToast() {}, askLinkConfirmation: () => true,
     writeAppearancePref() {}, APPEARANCE_KEY_HOST_FILTER: 'hostFilter', APPEARANCE_KEY_HOME_BOT_ORDER: 'homeBotOrder',
-    util: { generateRandomUUID: randomUUID }, ...drafts,
+    util: { generateRandomUUID: () => randomUUID() }, ...drafts,
     PreferencesDraftStorage: class { read() { return ''; } async write() {} },
     accountSession: { state: { status: 'signedOut' } }, relayRegions: { officialPinOf: () => null },
   };
@@ -187,6 +191,8 @@ test('what waits on a computer is known once it is connected and all its lists a
   assert.equal(store.waitsKnown(place('h1/s1'), []), false, 'the paired computers are not read yet');
   store.pairedHostsRead = true;
   assert.equal(store.waitsKnown(place('h1/s1'), []), true, 'no longer paired');
+  store.unreadableHostIds = ['h1'];
+  assert.equal(store.waitsKnown(place('h1/s1'), []), false, 'still paired, but it cannot be read');
 });
 
 test('a session that waits is known once its requests are read', () => {
@@ -221,14 +227,14 @@ test('a button of a notification answers its own request and no other', () => {
   assert.equal(noticedRequest(items, 'h1/s1', 'q1'), question);
   assert.equal(noticedRequest(items, 'h1/s1', 'q0'), undefined, 'an earlier question of the same session');
   assert.equal(noticedRequest(items, 'h1/s2', 'q1'), undefined);
-  assert.equal(noticedRequest(items, 'h1/s1', undefined), undefined, 'a button that names none answers none');
+  assert.equal(noticedRequest(items, 'h1/s1', ''), undefined, 'a button that names none answers none');
 });
 
 test('the page answers from a notification by its request, and says when that is gone', () => {
   const page = read('pages/Index.ets');
-  const handler = page.slice(page.indexOf('handleNotificationActionLink(link: ExternalDeepLink)'), page.indexOf('private stepAdjacentSession'));
-  assert.equal([...handler.matchAll(/noticedRequest\(this\.store\.globalNeedItems\(\), fullSessionId, link\.requestId\)/g)].length, 1);
+  const handler = page.slice(page.indexOf('handleNoticePress(press: NoticePress)'), page.indexOf('private stepAdjacentSession'));
+  assert.equal([...handler.matchAll(/noticedRequest\(this\.store\.globalNeedItems\(\), sessionId, press\.requestId\)/g)].length, 1);
   assert.doesNotMatch(handler, /items\.find\(/);
-  assert.match(handler, /if \(target === undefined\) this\.tellIfGone\(fullSessionId, link\.requestId\);/);
+  assert.match(handler, /if \(target === undefined\) this\.tellIfGone\(sessionId, press\.requestId\);/);
   assert.match(page, /activeSessionId,\s*\(notice: PublishedNotice\): boolean => this\.store\.waitsKnown\(notice, items\)\);/);
 });
