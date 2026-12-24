@@ -39,7 +39,7 @@ import type {
 import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams,
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
   parseSessionBrowserTabs, parseSshBuiltInTool, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
@@ -3379,6 +3379,15 @@ export class LiveSessions {
     });
   }
 
+  /** Sends the message again whose turn ended at the `turn_end` entry `entryId` with nothing. */
+  retryEmptyReply(sessionId: string, entryId: string, requestId: string): LiveSessionRequest {
+    return this.request('sessions.retryEmpty', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      requestId,
+    });
+  }
+
   putBackSession(sessionId: string): LiveSessionRequest {
     return this.request('sessions.putBack', { sessionId: identifier(sessionId) });
   }
@@ -5564,6 +5573,9 @@ export class LiveSessions {
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       waitingBackground: raw.session.waitingBackground === true ? true : undefined,
+      emptyReplies: emptyReplies(raw.entries, {
+        origin: rawOrigin, waitingBackground: raw.session.waitingBackground === true,
+      }),
       noRewind: raw.session.noRewind === true ? true : undefined,
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,

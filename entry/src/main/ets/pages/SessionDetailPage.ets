@@ -67,6 +67,7 @@ import { scaledFont } from '../theme/Typography';
 import { botV2Strings } from '../theme/BotV2Strings';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
 import { ArchivedBar } from '../components/ArchivedBar';
+import { EmptyReplyNotice } from '../components/EmptyReplyNotice';
 import { BotWorkReadOnlyBar } from '../components/BotThreadCardsV2';
 import { ComposerBar } from '../components/ComposerBar';
 import { ContextSheet } from '../components/ContextSheet';
@@ -1741,6 +1742,15 @@ export struct SessionDetailPage {
                     },
                   });
                 } else {
+                  if (row.entries[0]?.kind === 'turn_end') {
+                    EmptyReplyNotice({
+                      store: this.store,
+                      sessionId: this.sessionId,
+                      endId: row.entries[0].id,
+                      palette: this.palette,
+                      strings: this.strings,
+                    });
+                  }
                   ThreadEntryView({
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     isDark: this.isDark,

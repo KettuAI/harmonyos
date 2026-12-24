@@ -66,6 +66,8 @@ interface SessionStrings {
   history: string;
   loading: string;
   actionFailed: string;
+  emptyReplyTitle: string;
+  emptyReplyHostTooOld: string;
   draftFailed: string;
   deliveryUnknown: string;
   compacted: string;
@@ -427,6 +429,8 @@ const EN: SessionStrings = {
   showMore: 'Show more', showLess: 'Show less', remove: 'Remove', edit: 'Edit',
   paused: 'Paused', resume: 'Resume', more: 'More', session: 'Session details', reload: 'Reload',
   bottom: 'Go to latest message', history: 'Load older messages', loading: 'Loading…',
+  emptyReplyTitle: 'The agent returned nothing.',
+  emptyReplyHostTooOld: 'Kettu on that computer is too old to send it again. Update it there.',
   actionFailed: 'The computer couldn’t complete this action.', draftFailed: 'Couldn’t save the draft on this device.',
   deliveryUnknown: 'A previous send could not be confirmed. Check the conversation before sending the restored draft.',
   compacted: 'Context compacted', unsupported: 'Available in Kettu on your computer', subagent: 'Sub-agent',
@@ -719,6 +723,8 @@ const ZH: SessionStrings = {
   showMore: '显示更多', showLess: '收起', remove: '移除', edit: '编辑',
   paused: '已暂停', resume: '继续', more: '更多', session: '会话信息', reload: '重新加载',
   bottom: '回到底部', history: '加载更早的消息', loading: '正在加载…',
+  emptyReplyTitle: '智能体没有返回内容。',
+  emptyReplyHostTooOld: '那台电脑上的 Kettu 版本太旧，无法重新发送，请先在那边更新。',
   actionFailed: '电脑未能完成此操作。', draftFailed: '无法在此设备上保存草稿。',
   deliveryUnknown: '上次发送的结果尚未确认，请核对会话后再发送已恢复的草稿。',
   compacted: '上下文已压缩', unsupported: '可在电脑版 Kettu 上查看', subagent: '子智能体',

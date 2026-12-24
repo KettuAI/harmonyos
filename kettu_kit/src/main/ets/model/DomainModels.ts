@@ -1,5 +1,6 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
+import type { EmptyReply } from './EmptyReply';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
@@ -890,6 +891,8 @@ export interface SessionThread {
   suggestion?: string;
   status?: SessionStatus;
   waitingBackground?: boolean;
+  /** The turns that ended though the agent returned nothing. */
+  emptyReplies?: EmptyReply[];
   noRewind?: boolean;
   rewound?: SessionRewound;
   heldOutside?: boolean;

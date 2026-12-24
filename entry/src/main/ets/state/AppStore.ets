@@ -587,6 +587,7 @@ import { HostCallError, HostSessions } from './HostSessions';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
+import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { PreferencesDraftStorage } from './DraftStore';
 import { ComposerDrafts, withRefs } from './ComposerDrafts';
@@ -609,7 +610,7 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
+import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
@@ -1138,6 +1139,8 @@ export class AppStore {
   private hostGeneration: number = 0;
   private openGeneration: number = 0;
   threadError: string | null = null;
+  readonly emptyRetries: EmptyReplyRetries = new EmptyReplyRetries();
+  emptyRetryRevision: number = 0;
   readySession: string | null = null;
   hostStorageError: boolean = false;
   failedListHosts: string[] = [];
@@ -7385,6 +7388,36 @@ export class AppStore {
     } catch {
       if (generation === this.openGeneration && this.signal(this.activeHost) === 'connected') this.threadError = id;
     }
+  }
+
+  isSessionArchived(id: string): boolean {
+    return this.findSession(id)?.archivedAt !== undefined;
+  }
+
+  /** Whether the message of an empty reply can go again now: connected, and no turn runs. */
+  canRetryEmptyReply(id: string): boolean {
+    const thread = this.getThread(id);
+    return this.isLive(id) && thread.heldOutside !== true && (thread.status === 'ready' || thread.status === 'closed');
+  }
+
+  /** Has the computer send the message again whose turn ended at `endId` with nothing. */
+  async retryEmptyReply(id: string, endId: string): Promise<void> {
+    const target = this.target(id);
+    if (target === undefined || !this.canRetryEmptyReply(id)) return;
+    await this.emptyRetries.press(id, endId, (): string => util.generateRandomUUID(),
+      async (requestId: string): Promise<void> => {
+        await target.client.call(target.client.wire.retryEmptyReply(target.id, endId, requestId));
+      },
+      (): void => { this.emptyRetryRevision++; });
+  }
+
+  /** Why the last press of Retry sent nothing; empty when it did not fail. */
+  emptyRetryFailure(id: string, endId: string, language: AppLanguage): string {
+    const error = this.emptyRetries.failure(id, endId);
+    if (error === undefined) return '';
+    const strings = sessionStrings(language);
+    if (this.isMethodUnavailable(error)) return strings.emptyReplyHostTooOld;
+    return error instanceof HostCallError && error.message.length > 0 ? error.message : strings.actionFailed;
   }
 
   async retrySession(id: string): Promise<void> {
