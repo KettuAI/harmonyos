@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import * as drafts from '../main/ets/state/ComposerDrafts.ts';
@@ -114,6 +114,21 @@ test('every event that is read is passed on, and the store takes each of its fie
   for (const type of ['git.pr', 'themes.changed', 'terminal.output', 'device.changed', 'market.changed']) {
     assert.equal(published({ type }).length, 1, `${type} was lost`);
   }
+});
+
+test('a page hears every event it listens for, after the store has taken it', () => {
+  const wanted = new Set(['pages', 'components'].flatMap((folder) => readdirSync(new URL(`../main/ets/${folder}`, import.meta.url))
+    .filter((name) => name.endsWith('.ets'))
+    .flatMap((name) => [...read(`${folder}/${name}`).matchAll(/\bev\.type === '([^']+)'/g)].map((m) => m[1]))));
+  for (const type of ['providers.changed', 'agentProviders.changed', 'routine.run']) assert.ok(wanted.has(type), type);
+  const unheard = [...wanted].filter((type) => published({ type, ...EVENTS[type] })[0]?.hostEvent?.type !== type);
+  assert.deepEqual(unheard, []);
+
+  const { store, hosts } = connect('h1');
+  const heard = [];
+  store.onHostEvent((hostId, ev) => heard.push([hostId, ev.type, store.routineFor('h1', 'r1')?.prompt]));
+  hosts.h1.event({ type: 'routine.changed', routine: routine({ prompt: 'New' }) });
+  assert.deepEqual(heard, [['h1', 'routine.changed', 'New']]);
 });
 
 test('an event that says nothing or is unknown is not passed on', () => {
