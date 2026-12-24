@@ -67,6 +67,11 @@ export interface ProvidersThemesCopy {
   providersModelIdPlaceholder: string;
   providersModelNamePlaceholder: string;
   providersContextTitle: string;
+  providersSaveUnread: string;
+  providersSaveFailed: string;
+  providersSaveModelGone: string;
+  providersSaveModelExists: string;
+  providersSaveProviderGone: string;
   providersUsedInSection: string;
   providersUsedInFooter: string;
   providersTurnOnAll: string;
@@ -386,6 +391,11 @@ const EN: ProvidersThemesCopy = {
   providersModelIdPlaceholder: 'Model ID (e.g. gpt-5.2)',
   providersModelNamePlaceholder: 'Display name (optional)',
   providersContextTitle: 'Context window',
+  providersSaveUnread: 'Nothing was saved, because the provider couldn’t be read from the computer: {error}',
+  providersSaveFailed: 'Couldn’t save the change: {error}',
+  providersSaveModelGone: 'Nothing was saved. {model} is no longer on this provider.',
+  providersSaveModelExists: 'Nothing was added. {model} is already on this provider.',
+  providersSaveProviderGone: 'Nothing was saved. {name} is no longer on this computer.',
   providersUsedInSection: 'Agents that use it',
   providersUsedInFooter: 'Turned on, its models join that agent’s model menu.',
   providersTurnOnAll: 'Turn on for all',
@@ -699,6 +709,11 @@ const ZH: ProvidersThemesCopy = {
   providersModelIdPlaceholder: '模型 ID（如 gpt-5.2）',
   providersModelNamePlaceholder: '显示名称（可选）',
   providersContextTitle: '上下文窗口',
+  providersSaveUnread: '没有保存：没能从电脑上读到这个供应商（{error}）',
+  providersSaveFailed: '没能保存这次修改：{error}',
+  providersSaveModelGone: '没有保存：这个供应商里已经没有 {model}。',
+  providersSaveModelExists: '没有添加：这个供应商里已经有 {model}。',
+  providersSaveProviderGone: '没有保存：这台电脑上已经没有「{name}」。',
   providersUsedInSection: '使用它的智能体',
   providersUsedInFooter: '打开后，它的模型会加入该智能体的模型菜单。',
   providersTurnOnAll: '全部打开',

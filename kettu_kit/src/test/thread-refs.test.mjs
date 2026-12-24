@@ -1,8 +1,9 @@
 // Cases ported from Kettu's `src/shared/thread-refs.test.ts`, then how a reply's Markdown carries them.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
-  isBareThreadRefLabel, markdownSpans, parseInlineThreadRef, parseMarkdown, parseThreadRefLink, placeThreadRefs,
+  encodeBase64Url, isBareThreadRefLabel, markdownSpans, ownHostIdOf, parseInlineThreadRef, parseMarkdown, parseThreadRefLink, placeThreadRefs,
   requestRefMark, sessionRefMark, ThreadRefIndex,
 } from '../main/ets/index.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
@@ -87,6 +88,32 @@ test('a link that names a computer is held to it, and one that names none starts
   assert.equal(index([], [work]).find(parseThreadRefLink(`kettu://request/${HOST}/${REQUEST}`), HERE)?.hostId, HOST);
   assert.equal(index([], [work]).find(parseThreadRefLink(`kettu://request/${HERE}/${REQUEST}`), HERE)?.hostId, HOST);
   assert.equal(index([], [work]).find(parseThreadRefLink(`kettu://request/other/${REQUEST}`), HERE), null);
+});
+
+test('a link may name a computer by the id it has for itself', async () => {
+  const key = Uint8Array.from({ length: 32 }, (_, i) => i);
+  const app = encodeBase64Url(key);
+  const own = createHash('sha256').update(key).digest('hex').slice(0, 32);
+  assert.equal(await ownHostIdOf(app), own);
+  assert.equal(await ownHostIdOf('demo-mac'), null);
+
+  const there = session({ hostId: app });
+  const listed = (requests, sessions = [there, session()]) => {
+    const out = index(sessions, requests);
+    out.setHostIds(new Map([[own, app]]));
+    return out;
+  };
+  const named = (name) => parseThreadRefLink(`kettu://session/${name}/${SESSION}`);
+  assert.equal(listed([]).find(named(own), HERE)?.session, there);
+  assert.equal(listed([]).find(named(app), HERE)?.session, there);
+  assert.equal(listed([]).find(named(HOST), HERE), null);
+  // Work that another computer keeps names the one it runs on the same way.
+  const work = request({ targetHostId: own, sessionId: SESSION });
+  for (const name of [own, app, HERE]) {
+    assert.deepEqual(listed([work]).find(parseThreadRefLink(`kettu://request/${name}/${REQUEST}`), HERE),
+      { hostId: app, session: there, request: work }, name);
+  }
+  assert.equal(listed([work], []).find(named(own), HERE)?.request, work);
 });
 
 test('only a label that is an id, a link or empty gives way to the live title', () => {

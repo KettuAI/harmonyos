@@ -10,6 +10,7 @@ import {
   startValues,
 } from '../main/ets/index.ts';
 import { AttachmentDraft } from '../../../entry/src/main/ets/state/AttachmentDraft.ts';
+import * as drafts from '../../../entry/src/main/ets/state/ComposerDrafts.ts';
 import { HostCallError, HostSessions } from '../../../entry/src/main/ets/state/HostSessions.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import * as requestStore from '../../../entry/src/main/ets/state/RequestStore.ts';
@@ -226,7 +227,7 @@ test('AppStore tracks prepared session config updates and cleans up on discard/r
 
   const deps = {
     ...kit, ...requestStore, AttachmentDraft, withSessionChanges, HostCallError, HostSessions,
-    readDraft: () => ({ text: '', held: [] }), writeDraft: async () => {},
+    ...drafts, PreferencesDraftStorage: class { read() { return ''; } async write() {} },
     accountSession: { state: { status: 'signedOut' } }, relayRegions: { setHostRoutePreference() {} },
     deviceInfo: { marketName: 'MatePad Pro', osFullName: 'HarmonyOS' },
     i18n: { System: { getSystemLanguage: () => 'zh-Hans-CN' } },
