@@ -92,7 +92,8 @@ function phone() {
       globalNeedItems: () => items,
       isHostConnected: () => store.online,
       resolvePermission: async (...args) => { done.push(['permission', ...args]); },
-      submitQuestion: async (id, requestId, given) => { done.push(['question', id, requestId, given[0].text]); },
+      taken: true,
+      submitTypedReply: async (id, requestId, text) => { done.push(['question', id, requestId, text]); return store.taken; },
       setSessionMuted: async (id, muted) => { if (store.online) done.push(['mute', id, muted]); return store.online; },
       draftText: (id) => drafts.get(id) ?? '', setDraft: (id, text) => drafts.set(id, text),
     };
@@ -162,6 +163,17 @@ test('a reply goes to no other question of the session, and its words are kept',
   app.drafts.set('mac/s1', 'Half a message');
   await app.press(reply, 'the dev branch');
   assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
+  assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
+});
+
+test('a reply the computer did not take opens the session with its words', async () => {
+  const on = phone();
+  const app = on.start([question()]);
+  app.store.taken = false;
+  await app.post(app.items);
+  app.drafts.set('mac/s1', 'Half a message');
+  await app.press(on.button('notifActionReply'), 'the dev branch');
+  assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', 'the dev branch'], ['open', 'mac/s1', 'entry-ask-1']]);
   assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
 });
 
