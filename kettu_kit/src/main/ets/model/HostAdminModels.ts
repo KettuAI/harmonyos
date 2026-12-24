@@ -356,6 +356,9 @@ export interface HostSettings {
   general: HostSettingsGeneral;
   harness: HostSettingsHarness;
   addedAgents: HostAddedAgent[];
+  disabledAgents: string[];
+  /** The mode new sessions start in, by agent. */
+  startModes: Record<string, string>;
   proxy: HostSettingsProxy;
   terminal: HostSettingsTerminal;
   git: HostSettingsGit;
@@ -444,6 +447,10 @@ export interface HostSettingsPatch {
   updates?: HostSettingsUpdatesPatch;
   usage?: HostSettingsUsagePatch;
   remote?: HostSettingsRemotePatch;
+  /** Replaces the whole list. */
+  disabledAgents?: string[];
+  /** By agent; null goes back to the agent's own. */
+  startModes?: Record<string, string | null>;
   idleSessions?: HostSettingsIdleSessionsPatch;
   workflow?: HostSettingsWorkflowPatch;
   cloud?: HostSettingsCloudPatch;
@@ -733,9 +740,6 @@ export interface AgentCliInfo {
 export interface AgentPackageInfo {
   installed: boolean;
   version?: string;
-  latest?: string;
-  updateAvailable?: boolean;
-  skippedVersion?: string;
 }
 
 export interface AgentApiKeyInfo {
@@ -789,6 +793,8 @@ export interface AgentProviderInfo {
   name: string;
   connected: boolean;
   enabled: boolean;
+  /** It signs in with a key. */
+  takesKey: boolean;
   apiKey?: AgentApiKeyInfo;
   account?: AgentAccountInfo;
   accounts: AgentProviderAccount[];
@@ -806,12 +812,17 @@ export interface RichAgentStatus {
   available: boolean;
   enabled: boolean;
   custom: boolean;
+  /** Added by the user beside the harness's own agent: only these have a color and can be removed. */
+  added: boolean;
+  harnessId: string;
   color?: string;
   command?: string;
+  /** The program picked for its harness, if one was. */
   binary?: string;
-  defaultMode?: string;
-  defaultModel?: string;
-  defaultEffort?: string;
+  /** What runs when none is picked; empty when the harness runs no program of its own. */
+  program?: string;
+  /** False only when the computer says its harness runs no program. */
+  takesProgram: boolean;
   cli?: AgentCliInfo;
   pkg?: AgentPackageInfo;
   apiKey?: AgentApiKeyInfo;
@@ -819,14 +830,16 @@ export interface RichAgentStatus {
   providers: AgentProviderInfo[];
   installMethods: AgentInstallMethod[];
   task?: AgentTaskInfo;
+  /** A newer version to show everywhere: found, not skipped, and the computer looks for updates by itself. */
   updateAvailable: boolean;
+  /** A newer version to show on the agent's own page, also one that was checked for by hand. */
+  updateOnOwnPage: boolean;
+  /** What installs it: the program the user installed themselves, or the package Kettu runs. */
+  updateRoute?: 'cli' | 'package';
   latestVersion?: string;
-  skippedVersion?: string;
   supportsUninstall: boolean;
   supportsApiKey: boolean;
   supportsLogout: boolean;
-  supportsClaudeSettings?: boolean;
-  supportsAutoCompact?: boolean;
   error?: string;
 }
 
@@ -855,59 +868,48 @@ export interface LightAgentChoice {
   models: string[];
 }
 
-export interface ClaudeCompactRow {
-  model: string;
-  tokens?: number;
-  percent?: number;
-}
-
-export interface ClaudeSettings {
-  alwaysThinkingEnabled?: boolean;
-  autoCompactPercent?: number;
-  modelOverrides: ClaudeCompactRow[];
-  rawKnown: boolean;
-}
-
-export interface AutoCompactRow {
-  agentId: string;
-  agentName: string;
-  enabled: boolean;
-  thresholdPercent?: number;
-  thresholdTokens?: number;
-}
-
-export interface AutoCompactSettings {
-  enabled: boolean;
-  rows: AutoCompactRow[];
-}
-
 export interface AgentDotColor {
   id: string;
   hex: string;
 }
 
+/** The dots the computer takes, by the names it takes them by. */
 export const AGENT_DOT_COLORS: AgentDotColor[] = [
-  { id: 'slate', hex: '#64748B' },
-  { id: 'ember', hex: '#D95D39' },
-  { id: 'amber', hex: '#D97706' },
-  { id: 'emerald', hex: '#10B981' },
-  { id: 'teal', hex: '#0D9488' },
-  { id: 'sky', hex: '#0284C7' },
-  { id: 'indigo', hex: '#4F46E5' },
-  { id: 'violet', hex: '#7C3AED' },
-  { id: 'rose', hex: '#E11D48' },
+  { id: 'teal', hex: '#2F8F83' },
+  { id: 'violet', hex: '#7A5CC0' },
+  { id: 'amber', hex: '#B07A12' },
+  { id: 'rose', hex: '#C0466C' },
+  { id: 'green', hex: '#4B8A39' },
+  { id: 'slate', hex: '#66707E' },
 ];
 
-export const COMPACT_PRESETS: number[] = [50, 65, 75, 80, 85, 90];
+/** The values offered for when an agent compacts on its own, within the range its harness takes. */
+export function compactSteps(unit: string, min: number, max: number): number[] {
+  let steps: number[] = [100000, 200000, 272000, 400000, 500000, 750000, 1000000];
+  if (unit === 'percent') steps = [50, 60, 70, 75, 80, 85, 90, 95];
+  else if (unit === 'reserve') steps = [8000, 16000, 32000, 64000, 100000];
+  return steps.filter((value: number): boolean => value >= min && value <= max);
+}
 
-export function parseCompactInput(text: string): number | undefined {
-  const cleaned = text.trim().replace('%', '');
-  if (cleaned.length === 0) return undefined;
-  const parsed = Number(cleaned);
-  if (!Number.isFinite(parsed)) return undefined;
-  const rounded = Math.round(parsed);
-  if (rounded < 10 || rounded > 99) return undefined;
-  return rounded;
+/** `272K`, `1.5M` or `272000` for tokens, `85` or `85%` for a percent; undefined when it is neither. */
+export function parseCompactInput(unit: string, text: string): number | undefined {
+  const typed = text.trim().replace(/[,_\s]/g, '');
+  if (unit === 'percent') {
+    const percent = /^(\d+)%?$/.exec(typed);
+    return percent === null ? undefined : Number(percent[1]);
+  }
+  const match = /^(\d+(?:\.\d+)?)([km])?$/i.exec(typed);
+  if (match === null) return undefined;
+  const suffix = (match[2] ?? '').toLowerCase();
+  return Math.round(Number(match[1]) * (suffix === 'k' ? 1000 : suffix === 'm' ? 1000000 : 1));
+}
+
+/** 85%, 272K, 1.5M; in full when a tenth of the unit cannot hold it. */
+export function compactLabel(unit: string, value: number): string {
+  if (unit === 'percent') return `${value}%`;
+  if (value >= 1000000 && value % 100000 === 0) return `${value / 1000000}M`;
+  if (value >= 1000 && value < 1000000 && value % 100 === 0) return `${value / 1000}K`;
+  return `${value}`;
 }
 
 // ---------------------------------------------------------------------------

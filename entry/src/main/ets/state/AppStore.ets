@@ -31,7 +31,6 @@ import {
   AgentDefaultProviderChoice,
   AgentProvidersConfig,
   ArtifactSummary,
-  AutoCompactSettings,
   BoundModelProvider,
   boundProvidersFor,
   classifyProviderSwitch,
@@ -127,7 +126,6 @@ import {
   ControlAskAnswer,
   ConversationRow,
   ConversationRows,
-  ClaudeSettings,
   CloudflareConnectionResult,
   DaemonClientInfo,
   deriveHostRelayCapabilities,
@@ -418,6 +416,8 @@ import {
   buildWorkflowEnabledParams,
   ListingChangePayload,
 } from './MarketplaceProtocol';
+import { agentsTurnedOff } from './HostAgentsProtocol';
+import type { AutoCompactSettings } from './SessionInfoModel';
 import { getAppVersionName } from './AppVersion';
 import { deviceKey } from './DeviceKey';
 import { refreshAccountComputers, refreshOwnRelayComputers } from './AccountComputers';
@@ -520,6 +520,7 @@ import {
   buildDeviceInputParams,
   buildDeviceSessionParams,
   buildDeviceSetAppearanceParams,
+  findComputerHolder,
   parseMobileDeviceAllowed,
   parseMobileDeviceAppearance,
   parseMobileDeviceChrome,
@@ -529,6 +530,7 @@ import {
   parseMobileDeviceScreen,
   parseMobileDeviceScreenshot,
 } from './MobileDeviceProtocol';
+import type { ComputerHolder } from './MobileDeviceProtocol';
 import {
   buildAcceptMcpToolsParams,
   buildLegacyMcpFullPatchParams,
@@ -1145,6 +1147,7 @@ export class AppStore {
   private fleetAutoConfirmedRequestIds: Set<string> = new Set();
 
   private readonly pairingQueue: PairingRequestQueue = new PairingRequestQueue();
+  private agentSwitches: Promise<void> = Promise.resolve();
   private pairingExpiryTimer: number = -1;
   private hostDeviceIds: Map<string, string> = new Map();
   private savedHosts: Map<string, PairedHost> = new Map();
@@ -10099,16 +10102,25 @@ export class AppStore {
     return res.computerUseStatus;
   }
 
-  async computerHandBack(hostId: string, sessionId?: string): Promise<void> {
+  async computerHandBack(hostId: string, sessionId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.computerHandBack(sessionId));
     await this.refreshHostComputerUse(hostId).catch((): void => {});
   }
 
-  async computerStop(hostId: string, sessionId?: string): Promise<void> {
+  async computerStop(hostId: string, sessionId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.computerStop(sessionId));
     await this.refreshHostComputerUse(hostId).catch((): void => {});
+  }
+
+  /** The session that uses this computer now. Only one does at a time, and only while it works. */
+  async computerHolder(hostId: string): Promise<ComputerHolder | undefined> {
+    const atWork = this.allHostSessions(hostId)
+      .filter((s: SessionSummary): boolean => s.archivedAt === undefined && hasOpenTurn(s))
+      .map((s: SessionSummary): string => rawSessionIdOf(s.id));
+    return findComputerHolder(atWork, (id: string): Promise<Object | null> =>
+      this.requestHost(hostId, 'sessions.snapshot', buildSessionsSnapshotParams(id)));
   }
 
   // Host Live Load Lease Watcher (iOS PR #1)
@@ -10538,10 +10550,19 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async setHostAgentEnabled(hostId: string, agentId: string, enabled: boolean): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.setAgentEnabled(agentId, enabled));
-    await this.refreshHostAgents(hostId).catch((): void => {});
+  /** One after the other, since each sends the whole list of the agents turned off. */
+  setHostAgentEnabled(hostId: string, agentId: string, enabled: boolean): Promise<void> {
+    const saving = this.agentSwitches.then(async (): Promise<void> => {
+      const client = this.requireHostClient(hostId);
+      const settings = (await client.call(client.wire.getHostSettings())).hostSettings;
+      if (settings === undefined) throw new Error('No settings');
+      await this.updateHostSettingsPatch(hostId, {
+        disabledAgents: agentsTurnedOff(settings.disabledAgents, agentId, enabled),
+      });
+      await this.refreshHostAgents(hostId);
+    });
+    this.agentSwitches = saving.catch((): void => {});
+    return saving;
   }
 
   async renameHostAgent(hostId: string, agentId: string, name: string): Promise<void> {
@@ -10551,34 +10572,28 @@ export class AppStore {
     this.usageLimitsFeed?.ensureHostAgents(hostId);
   }
 
-  async setHostAgentBinary(hostId: string, agentId: string, binary: string | null): Promise<void> {
+  async setHostAgentBinary(hostId: string, harnessId: string, path: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.setAgentBinary(agentId, binary));
-    await this.refreshHostAgents(hostId).catch((): void => {});
+    await client.call(client.wire.setAgentBinary(harnessId, path));
+    await this.refreshHostAgents(hostId);
   }
 
-  async setHostAgentColor(hostId: string, agentId: string, color: string | null): Promise<void> {
+  async setHostAgentColor(hostId: string, agentId: string, color: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.setAgentColor(agentId, color));
-    await this.refreshHostAgents(hostId).catch((): void => {});
+    await this.refreshHostAgents(hostId);
   }
 
-  async setHostAgentDefaultMode(hostId: string, agentId: string, mode: string | null): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.setAgentDefaultMode(agentId, mode));
-    await client.call(client.wire.getHostSettings()).catch((): void => {});
+  async setHostAgentStartMode(hostId: string, agentId: string, mode: string | null): Promise<void> {
+    const startModes: Record<string, string | null> = {};
+    startModes[agentId] = mode;
+    await this.updateHostSettingsPatch(hostId, { startModes });
   }
 
-  async setHostAgentDefaultModel(hostId: string, agentId: string, model: string | null): Promise<void> {
+  async addHostAgent(hostId: string, harnessId: string, name: string, folder: string | null): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.setAgentDefaultModel(agentId, model));
-    await client.call(client.wire.getHostSettings()).catch((): void => {});
-  }
-
-  async addHostCustomAgent(hostId: string, name: string, command: string, args: string[], color?: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.addCustomAgent(name, command, args, {}, color));
-    await this.refreshHostAgents(hostId).catch((): void => {});
+    await client.call(client.wire.addAgent(harnessId, name, folder));
+    await this.refreshHostAgents(hostId);
   }
 
   async removeHostCustomAgent(hostId: string, agentId: string): Promise<void> {
@@ -10607,13 +10622,13 @@ export class AppStore {
 
   async updateHostAgent(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.updateAgent(agentId));
-    await this.refreshHostAgents(hostId).catch((): void => {});
-  }
-
-  async updateHostAgentCli(hostId: string, agentId: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.updateAgentCli(agentId));
+    const agent = this.hostRichAgents(hostId).find((a: RichAgentStatus): boolean => a.id === agentId);
+    try {
+      await client.call(agent?.updateRoute === 'cli' ? client.wire.updateAgentCli(agentId) : client.wire.updateAgent(agentId));
+    } catch (error) {
+      const reason = (error as Error).message;
+      if (reason.length > 0) this.showToast(reason, '', undefined, 'alert');
+    }
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
@@ -10671,28 +10686,17 @@ export class AppStore {
     return res.lightAgents ?? [];
   }
 
-  async fetchHostClaudeSettings(hostId: string): Promise<ClaudeSettings | undefined> {
+  /** Undefined for an agent whose harness has no such setting. */
+  async fetchHostAutoCompact(hostId: string, agentId: string): Promise<AutoCompactSettings | undefined> {
     const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.claudeSettings());
-    return res.claudeSettings;
-  }
-
-  async setHostClaudeSetting(hostId: string, key: string, value: boolean | number | string | null): Promise<ClaudeSettings | undefined> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.setClaudeSetting(key, value));
-    return res.claudeSettings;
-  }
-
-  async fetchHostAutoCompact(hostId: string): Promise<AutoCompactSettings | undefined> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.autoCompactSettings());
+    const res = await client.call(client.wire.autoCompactSettings(agentId));
     return res.autoCompactSettings;
   }
 
-  async setHostAutoCompact(hostId: string, enabled: boolean, agentId?: string, thresholdPercent?: number | null): Promise<AutoCompactSettings | undefined> {
+  async setHostAutoCompact(hostId: string, agentId: string, value: number | null): Promise<AutoCompactSettings | undefined> {
     const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.setAutoCompact(enabled, agentId, thresholdPercent));
-    return res.autoCompactSettings;
+    await client.call(client.wire.setAutoCompact(agentId, value));
+    return this.fetchHostAutoCompact(hostId, agentId);
   }
 
   // ============================================================================

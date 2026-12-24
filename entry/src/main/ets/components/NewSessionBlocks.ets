@@ -129,7 +129,7 @@ export function buildAgentDisplayRows(
       isDefault: r.id === defaultAgentId,
       needsSignIn,
       updateAvailable: r.updateAvailable === true && installed,
-      latestVersion: r.latestVersion ?? r.pkg?.latest ?? '',
+      latestVersion: r.latestVersion ?? '',
       enabled: r.enabled,
       installed,
       busy,
@@ -1800,7 +1800,7 @@ export struct NewSessionAgentSheet {
                 this.onSelectAgent(row.id);
                 this.onDismiss();
               });
-            }, (row: AgentDisplayRow): string => `ready:${row.id}:${row.busy ? 1 : 0}:${row.needsSignIn ? 1 : 0}:${row.updateAvailable ? 1 : 0}`);
+            }, (row: AgentDisplayRow): string => `ready:${row.id}:${row.busy ? 1 : 0}:${row.needsSignIn ? 1 : 0}:${row.updateAvailable ? row.latestVersion : ''}`);
 
             // Turned off agents
             if (this.turnedOffRows().length > 0) {
