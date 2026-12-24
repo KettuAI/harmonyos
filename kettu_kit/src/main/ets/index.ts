@@ -62,6 +62,7 @@ export * from './model/ComposerQueueState';
 export * from './model/ComposerMentions';
 export * from './model/ComposerControls';
 export * from './model/QuestionAnswers';
+export * from './model/WorkbenchChanges';
 export * from './model/ConfigOptions';
 export * from './model/ModelFacts';
 export * from './model/ArtifactPaper';
