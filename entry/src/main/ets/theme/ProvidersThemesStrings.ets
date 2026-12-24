@@ -253,8 +253,11 @@ export interface ProvidersThemesCopy {
   appIconTitle: string;
   appIconClassicSection: string;
   appIconOrigamiSection: string;
+  appIconCurledSection: string;
   appIconCurrentBadge: string;
-  appIconHarmonyNote: string;
+  appIconNote: string;
+  appIconNeedsUpdate: string;
+  appIconFailed: string;
 
   // Owner-editable Remote Access (D2)
   remoteAccessTitle: string;
@@ -582,8 +585,11 @@ const EN: ProvidersThemesCopy = {
   appIconTitle: 'App icon',
   appIconClassicSection: 'Classic',
   appIconOrigamiSection: 'Origami',
+  appIconCurledSection: 'Curled Fox',
   appIconCurrentBadge: 'Current',
-  appIconHarmonyNote: 'Preview the full Kettu icon collection. Dynamic launcher icon switching on HarmonyOS uses your selected preference when supported by the system.',
+  appIconNote: 'Changes the icon on your home screen. It can take a moment to show.',
+  appIconNeedsUpdate: 'Changing the app icon needs HarmonyOS 7 or later.',
+  appIconFailed: "Couldn't change the icon",
 
   remoteAccessTitle: 'Remote Access',
   remoteEnabledTitle: 'Remote access',
@@ -909,8 +915,11 @@ const ZH: ProvidersThemesCopy = {
   appIconTitle: '应用图标',
   appIconClassicSection: '经典',
   appIconOrigamiSection: '折纸',
+  appIconCurledSection: '卷尾狐',
   appIconCurrentBadge: '当前',
-  appIconHarmonyNote: '浏览完整 Kettu 图标合集；在系统支持动态桌面图标切换时将应用您的选择。',
+  appIconNote: '会更换桌面上的 Kettu 图标，可能需要片刻才显示。',
+  appIconNeedsUpdate: '更换应用图标需要 HarmonyOS 7 或更高版本。',
+  appIconFailed: '没能更换图标',
 
   remoteAccessTitle: '远程访问',
   remoteEnabledTitle: '远程访问',
@@ -1061,35 +1070,4 @@ export const HELP_FAQ_ITEMS: HelpFaqItem[] = [
     questionZh: '自定义主题如何同步到这部手机？',
     answerZh: '在任一台已连接的 Kettu 电脑上安装的主题都会出现在「外观 › 主题」中；点击即可在手机端实时应用浅色与深色配色，也可随时恢复默认主题。',
   },
-];
-
-export interface AppIconOption {
-  id: string;
-  nameEn: string;
-  nameZh: string;
-  group: 'classic' | 'origami';
-  bgHex: string;
-  accentHex: string;
-  markHex: string;
-}
-
-/** 15-icon catalog aligned with mobile hi-fi & iOS PR #222 (Classic 6 + Origami 9). */
-export const APP_ICON_CATALOG: AppIconOption[] = [
-  // Classic (6)
-  { id: 'classic-light', nameEn: 'Kettu Light', nameZh: '经典浅色', group: 'classic', bgHex: '#F9F9F8', accentHex: '#2563EB', markHex: '#18181A' },
-  { id: 'classic-dark', nameEn: 'Kettu Dark', nameZh: '经典深色', group: 'classic', bgHex: '#141416', accentHex: '#4D8DFF', markHex: '#F4F4F5' },
-  { id: 'classic-cobalt', nameEn: 'Cobalt', nameZh: '钴蓝', group: 'classic', bgHex: '#2563EB', accentHex: '#93C5FD', markHex: '#FFFFFF' },
-  { id: 'classic-slate', nameEn: 'Slate', nameZh: '石墨灰', group: 'classic', bgHex: '#334155', accentHex: '#38BDF8', markHex: '#F8FAFC' },
-  { id: 'classic-ember', nameEn: 'Ember', nameZh: '余烬橙', group: 'classic', bgHex: '#D95D39', accentHex: '#FDE68A', markHex: '#FFFFFF' },
-  { id: 'classic-forest', nameEn: 'Forest', nameZh: '松林绿', group: 'classic', bgHex: '#166534', accentHex: '#86EFAC', markHex: '#FFFFFF' },
-  // Origami (9)
-  { id: 'origami-fox', nameEn: 'Origami Fox', nameZh: '折纸狐', group: 'origami', bgHex: '#FFF7ED', accentHex: '#EA580C', markHex: '#9A3412' },
-  { id: 'origami-midnight', nameEn: 'Midnight Fold', nameZh: '午夜折纸', group: 'origami', bgHex: '#0F172A', accentHex: '#60A5FA', markHex: '#E2E8F0' },
-  { id: 'origami-sakura', nameEn: 'Sakura', nameZh: '樱粉', group: 'origami', bgHex: '#FDF2F8', accentHex: '#EC4899', markHex: '#9D174D' },
-  { id: 'origami-mint', nameEn: 'Mint', nameZh: '薄荷青', group: 'origami', bgHex: '#ECFDF5', accentHex: '#10B981', markHex: '#065F46' },
-  { id: 'origami-indigo', nameEn: 'Indigo', nameZh: '靛蓝', group: 'origami', bgHex: '#312E81', accentHex: '#A5B4FC', markHex: '#EEF2FF' },
-  { id: 'origami-amber', nameEn: 'Amber', nameZh: '琥珀金', group: 'origami', bgHex: '#FEF3C7', accentHex: '#D97706', markHex: '#78350F' },
-  { id: 'origami-crimson', nameEn: 'Crimson', nameZh: '绯红', group: 'origami', bgHex: '#881337', accentHex: '#FDA4AF', markHex: '#FFF1F2' },
-  { id: 'origami-paper', nameEn: 'Paper', nameZh: '宣纸白', group: 'origami', bgHex: '#F5F5F4', accentHex: '#57534E', markHex: '#1C1917' },
-  { id: 'origami-obsidian', nameEn: 'Obsidian', nameZh: '黑曜石', group: 'origami', bgHex: '#09090B', accentHex: '#3C85E9', markHex: '#FFFFFF' },
 ];

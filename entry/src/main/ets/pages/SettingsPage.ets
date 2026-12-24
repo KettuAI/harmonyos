@@ -25,7 +25,6 @@ import { resolveEffectiveDeviceName } from '../state/DeviceNameModel';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
 import {
-  APPEARANCE_KEY_APP_ICON,
   APPEARANCE_KEY_READING_FONT,
   loadStoredStringPref,
   writeAppearancePref,
@@ -65,10 +64,17 @@ import {
   resolvePalette,
   resolveProtectedPalette,
 } from '../theme/Palette';
-import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import {
   APP_ICON_CATALOG,
+  APP_ICON_GROUPS,
+  AppIconGroup,
   AppIconOption,
+  canChangeAppIcon,
+  changeAppIcon,
+  currentAppIcon,
+} from '../state/AppIcon';
+import { marketplaceStrings } from '../theme/MarketplaceStrings';
+import {
   HELP_FAQ_ITEMS,
   HelpFaqItem,
   providersThemesStrings,
@@ -100,9 +106,7 @@ export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
   | 'notifications' | 'hostNotifications' | 'themeLibrary' | 'appIcon' | 'report';
 
-type AppIconGroup = 'classic' | 'origami';
 const READING_FONT_CHOICES: ReadingFontChoice[] = ['system', 'serif', 'mono'];
-const APP_ICON_GROUPS: AppIconGroup[] = ['classic', 'origami'];
 
 interface ReleaseNoteEntry {
   version: string;
@@ -460,7 +464,7 @@ export struct SettingsPage {
   @State previewWidth: number = 0;
   @State installedThemes: InstalledTheme[] = [];
   @State readingFont: ReadingFontChoice = 'system';
-  @State selectedAppIconId: string = 'classic-light';
+  @State selectedAppIcon: AppIconOption = APP_ICON_CATALOG[0];
   @State expandedFaqId: string = 'offline';
   @State diagCopied: boolean = false;
   @State reinstallingBrokenTheme: boolean = false;
@@ -471,7 +475,9 @@ export struct SettingsPage {
     themeStore.initialize();
     this.installedThemes = themeStore.installed.slice();
     this.readingFont = normalizeReadingFontChoice(loadStoredStringPref(APPEARANCE_KEY_READING_FONT, 'system'));
-    this.selectedAppIconId = loadStoredStringPref(APPEARANCE_KEY_APP_ICON, 'classic-light') || 'classic-light';
+    void currentAppIcon().then((icon: AppIconOption): void => {
+      this.selectedAppIcon = icon;
+    });
     void themeStore.refresh(this.store).then((): void => {
       this.installedThemes = themeStore.installed.slice();
     }).catch((): void => {});
@@ -505,23 +511,27 @@ export struct SettingsPage {
     return this.palette;
   }
 
-  private selectedIconOption(): AppIconOption {
-    for (let i = 0; i < APP_ICON_CATALOG.length; i++) {
-      if (APP_ICON_CATALOG[i].id === this.selectedAppIconId) return APP_ICON_CATALOG[i];
-    }
-    return APP_ICON_CATALOG[0];
-  }
-
   private selectReadingFont(choice: ReadingFontChoice): void {
     this.readingFont = choice;
     setActiveReadingFont(choice);
     writeAppearancePref(APPEARANCE_KEY_READING_FONT, choice);
   }
 
-  private selectAppIcon(icon: AppIconOption): void {
-    this.selectedAppIconId = icon.id;
-    writeAppearancePref(APPEARANCE_KEY_APP_ICON, icon.id);
-    this.toast(this.isZh() ? icon.nameZh : icon.nameEn);
+  private async selectAppIcon(icon: AppIconOption): Promise<void> {
+    if (!canChangeAppIcon() || icon.id === this.selectedAppIcon.id) return;
+    try {
+      await changeAppIcon(icon);
+      this.selectedAppIcon = icon;
+      this.toast(this.isZh() ? icon.nameZh : icon.nameEn);
+    } catch {
+      this.toast(providersThemesStrings(this.strings.language).appIconFailed);
+    }
+  }
+
+  private appIconGroupTitle(group: AppIconGroup): string {
+    const copy = providersThemesStrings(this.strings.language);
+    if (group === 'classic') return copy.appIconClassicSection;
+    return group === 'origami' ? copy.appIconOrigamiSection : copy.appIconCurledSection;
   }
 
   private isZh(): boolean {
@@ -2670,15 +2680,12 @@ export struct SettingsPage {
     .width('100%');
   }
 
-  // 15-icon App Icon Catalog (Classic 6 + Origami 9)
   @Builder
   private AppIconCatalogContent() {
     ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
       Column() {
         SettingsGroupHeader({
-          text: groupKey === 'classic'
-          ? providersThemesStrings(this.strings.language).appIconClassicSection
-          : providersThemesStrings(this.strings.language).appIconOrigamiSection,
+          text: this.appIconGroupTitle(groupKey),
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
         });
@@ -2688,32 +2695,16 @@ export struct SettingsPage {
               (opt: AppIconOption) => {
                 Column({ space: 6 }) {
                   Stack({ alignContent: Alignment.TopEnd }) {
-                    Stack({ alignContent: Alignment.Center }) {
-                      Column()
-                        .width(56)
-                        .height(56)
-                        .borderRadius(14)
-                        .backgroundColor(opt.bgHex)
-                        .border({
-                          width: this.selectedAppIconId === opt.id ? 2 : 0.75,
-                          color: this.selectedAppIconId === opt.id ? this.livePalette().control : this.livePalette().line,
-                        });
-                      KettuIcon({
-                        icon: opt.group === 'origami' ? 'sparkles' : 'apps',
-                        iconSize: 24,
-                        tint: opt.markHex,
+                    Image(opt.preview)
+                      .width(56)
+                      .height(56)
+                      .borderRadius(14)
+                      .border({
+                        width: this.selectedAppIcon.id === opt.id ? 2 : 0.75,
+                        color: this.selectedAppIcon.id === opt.id ? this.livePalette().control : this.livePalette().line,
                       });
-                      Column()
-                        .width(8)
-                        .height(8)
-                        .borderRadius(4)
-                        .backgroundColor(opt.accentHex)
-                        .position({ x: 38, y: 10 });
-                    }
-                    .width(56)
-                    .height(56);
 
-                    if (this.selectedAppIconId === opt.id) {
+                    if (this.selectedAppIcon.id === opt.id) {
                       Stack() {
                         KettuIcon({ icon: 'check', iconSize: 10, tint: '#FFFFFF' });
                       }
@@ -2729,15 +2720,17 @@ export struct SettingsPage {
 
                   Text(this.isZh() ? opt.nameZh : opt.nameEn)
                     .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontWeight(this.selectedAppIconId === opt.id ? 600 : FontWeight.Normal)
+                    .fontWeight(this.selectedAppIcon.id === opt.id ? 600 : FontWeight.Normal)
                     .fontColor(this.livePalette().ink)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });
                 }
-                .width('33.3%')
+                .width(groupKey === 'curled' ? '50%' : '33.3%')
                 .alignItems(HorizontalAlign.Center)
                 .padding({ top: 10, bottom: 10 })
-                .onClick((): void => this.selectAppIcon(opt));
+                .onClick((): void => {
+                  void this.selectAppIcon(opt);
+                });
               }, (opt: AppIconOption): string => opt.id);
           }
           .width('100%');
@@ -2749,7 +2742,9 @@ export struct SettingsPage {
     }, (groupKey: string): string => groupKey);
 
     SettingsGroupFooter({
-      text: providersThemesStrings(this.strings.language).appIconHarmonyNote,
+      text: canChangeAppIcon()
+        ? providersThemesStrings(this.strings.language).appIconNote
+        : providersThemesStrings(this.strings.language).appIconNeedsUpdate,
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
     });
@@ -3063,22 +3058,12 @@ export struct SettingsPage {
         .fontSize(scaledFont(16, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink)
         .layoutWeight(1);
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(22)
-          .height(22)
-          .borderRadius(6)
-          .backgroundColor(this.selectedIconOption().bgHex)
-          .border({ width: 0.5, color: this.livePalette().line });
-        KettuIcon({
-          icon: this.selectedIconOption().group === 'origami' ? 'sparkles' : 'apps',
-          iconSize: 12,
-          tint: this.selectedIconOption().markHex,
-        });
-      }
-      .width(22)
-      .height(22);
-      Text(this.isZh() ? this.selectedIconOption().nameZh : this.selectedIconOption().nameEn)
+      Image(this.selectedAppIcon.preview)
+        .width(22)
+        .height(22)
+        .borderRadius(6)
+        .border({ width: 0.5, color: this.livePalette().line });
+      Text(this.isZh() ? this.selectedAppIcon.nameZh : this.selectedAppIcon.nameEn)
         .fontSize(scaledFont(14, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink2);
       KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });
