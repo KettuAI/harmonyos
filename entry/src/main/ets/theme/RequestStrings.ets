@@ -53,6 +53,17 @@ export interface RequestStrings {
   batchOfflineError: string;
   batchFailedError: string;
   waitingForYou: string;
+  targetCommand: string;
+  targetFile: string;
+  targetFiles: string;
+  targetAddress: string;
+  targetTool: string;
+  targetInput: string;
+  targetShowAll: string;
+  /** Stands where Allow would, while not all of a request is shown. */
+  targetOpen: string;
+  allowUnseenBody: string;
+  allowAnyway: string;
   autoDenyIn: string;
   closesIn: string;
   requestOf: string;
@@ -81,6 +92,8 @@ export interface RequestStrings {
   withdrawn: string;
   failed: string;
   timedOut: string;
+  requestGone: string;
+  requestsGone: string;
 
   // Plan approval
   planLabel: string;
@@ -489,6 +502,16 @@ const EN: RequestStrings = {
   batchOfflineError: 'Computer is offline',
   batchFailedError: 'Failed to send response',
   waitingForYou: 'Waiting for your answer',
+  targetCommand: 'Command',
+  targetFile: 'File',
+  targetFiles: '{n} files',
+  targetAddress: 'Address',
+  targetTool: 'Tool',
+  targetInput: 'Input',
+  targetOpen: 'Open to read all of it',
+  allowUnseenBody: 'You can\'t see what it will do.',
+  allowAnyway: 'Allow anyway',
+  targetShowAll: 'Not all of it is shown. Show all (lines: {lines}, characters: {n})',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
   requestOf: '{index} of {total}',
@@ -516,6 +539,8 @@ const EN: RequestStrings = {
   withdrawn: 'Withdrawn',
   failed: 'Failed',
   timedOut: 'Timed out',
+  requestGone: 'This request was already answered or withdrawn.',
+  requestsGone: '{n} requests were already answered or withdrawn.',
 
   planLabel: 'Plan',
   planVersion: 'Plan {n}',
@@ -904,6 +929,16 @@ const ZH: RequestStrings = {
   batchOfflineError: '电脑当前离线',
   batchFailedError: '发送回复失败',
   waitingForYou: '等待你的确认',
+  targetCommand: '命令',
+  targetFile: '文件',
+  targetFiles: '{n} 个文件',
+  targetAddress: '地址',
+  targetTool: '工具',
+  targetInput: '输入',
+  targetOpen: '打开看全文',
+  allowUnseenBody: '看不到会执行什么。',
+  allowAnyway: '仍然允许',
+  targetShowAll: '没有显示完。查看全文（{lines} 行，{n} 个字符）',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',
   requestOf: '第 {index} / {total} 项',
@@ -931,6 +966,8 @@ const ZH: RequestStrings = {
   withdrawn: '已撤回',
   failed: '失败',
   timedOut: '已超时',
+  requestGone: '这个请求已在别处处理，或已撤回。',
+  requestsGone: '{n} 个请求已在别处处理，或已撤回。',
 
   planLabel: '计划',
   planVersion: '计划 {n}',

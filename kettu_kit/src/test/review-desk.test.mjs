@@ -4,7 +4,8 @@ import test from 'node:test';
 
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import {
-  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter, sendAnswer,
+  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, SECOND_TAP_MS, SecondTap, activeReviewFilter,
+  pagerIndex, requestTakes, sendAnswer,
 } from '../main/ets/index.ts';
 
 const item = (key, ask = key) => ({ key, ask });
@@ -289,4 +290,69 @@ test('the dock buttons reach both edges, in one row and in several', () => {
   );
   assert.match(row, /this\.wrapOf\(line\) === FlexWrap\.Wrap && this\.rowWidth > 0 \? this\.rowWidth \+ BUTTON_GAP : '100%'/);
   assert.match(row, /\.width\(this\.lineWidth\(line\)\)/);
+});
+
+test('a pager stays on the item shown, and takes the one in its place once that is gone', () => {
+  assert.equal(pagerIndex(['new', 'a', 'b'], 'a', 0), 1);
+  assert.equal(pagerIndex(['a', 'c'], 'b', 1), 1);
+  assert.equal(pagerIndex(['a'], 'b', 1), 0);
+  assert.equal(pagerIndex([], 'b', 1), 0);
+});
+
+test('a request takes only the answers sent with one of its own ids', () => {
+  const request = { id: 'p-1', entryId: 'e-1', kind: 'permission', entry: { permission: { requestId: 'r-1' } } };
+  assert.ok(['p-1', 'e-1', 'r-1'].every((id) => requestTakes(request, id)));
+  assert.ok(!requestTakes(request, 'r-2'));
+  assert.ok(!requestTakes(request, ''));
+  const delivery = { id: 'd-1', entryId: 'e-2', kind: 'bot_delivery', entry: { botDelivery: { requestId: 'q-1' } } };
+  assert.ok(requestTakes(delivery, 'q-1'));
+});
+
+test('the panel of waiting requests draws one item as a whole and checks every answer', () => {
+  const sheet = source('components/RequestSheet.ets');
+  assert.match(sheet, /ForEach\(\[this\.current\(\)!\], \(item: NeedItem\) => \{\s*this\.ItemPage\(item\);\s*\}, \(item: NeedItem\): string => this\.revisionOf\(item\)\);/);
+  const revision = sheet.slice(sheet.indexOf('private revisionOf('), sheet.indexOf('private checkFor('));
+  assert.ok(['this.redraws', 'this.answerIdOf(item)', 'item.title', 'item.hostOnline'].every((part) => revision.includes(part)));
+  const drawn = sheet.slice(sheet.indexOf('private JustSaidBlock('), sheet.indexOf('  build() {'));
+  assert.ok(!drawn.includes('this.current()'), 'the page of an item reads only that item');
+  assert.match(drawn, /ReviewItemTitle\(\{\s*title: item\.title,\s*itemId: this\.answerIdOf\(item\),/);
+
+  for (const card of ['RequestDock', 'BotChannelReplyCard', 'BotWorkRequestCard', 'BotDeliveryCard']) {
+    const at = sheet.indexOf(`        ${card}({`);
+    assert.ok(at > 0 && sheet.slice(at, sheet.indexOf('\n        });', at)).includes('check: this.checkFor(item),'), card);
+  }
+  for (const send of ['submitQuestion', 'submitElicitationForm', 'resolvePermission']) {
+    const calls = sheet.match(new RegExp(`store\\.${send}\\([^;]*?\\)\\),`, 'g'));
+    assert.ok(calls.length > 0 && calls.every((call) => /, check\)\),$/.test(call)), send);
+  }
+  assert.equal(sheet.match(/sendAnswer\(entryId, check, /g).length, 2);
+  assert.match(sheet, /check: this\.compareCheck,/);
+  const delivery = source('components/BotThreadCardsV2.ets');
+  assert.match(delivery, /botDeliveryAction\(this\.hostId, this\.entry\.requestId, action, undefined, this\.check\)/);
+});
+
+test('the second tap of a double tap does not answer the request that came up in between', () => {
+  const tap = new SecondTap();
+  tap.choose('a');
+  assert.ok(!tap.drops('a', 1000), 'the first request is answered at once');
+  tap.show('b', 1100);
+  assert.ok(tap.drops('b', 1100) && tap.drops('b', 1100 + SECOND_TAP_MS - 1));
+  assert.ok(!tap.drops('b', 1100 + SECOND_TAP_MS));
+  tap.show('b', 5000);
+  assert.ok(!tap.drops('b', 5000), 'the same request shown again does not wait again');
+  assert.ok(tap.drops('c', 6000), 'also when nobody said that another one shows');
+  tap.choose('d');
+  assert.ok(!tap.drops('d', 6001), 'one the user went to is answered at once');
+});
+
+test('the panel and the bottom of a session drop the second tap where an answer is sent', () => {
+  const sheet = source('components/RequestSheet.ets');
+  const check = sheet.slice(sheet.indexOf('private checkFor('), sheet.indexOf('private async answerOnCard('));
+  assert.match(check, /if \(this\.secondTap\.drops\(id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);\s*return;/);
+  assert.match(sheet, /this\.shownId = id;\s*this\.secondTap\.show\(this\.shownAnswerId\(\), Date\.now\(\)\);/);
+  assert.match(sheet, /this\.shownId = this\.items\(\)\[next\]\.id;\s*this\.secondTap\.choose\(this\.shownAnswerId\(\)\);/);
+  const dock = source('components/RequestDock.ets');
+  assert.match(dock, /if \(this\.secondTap\.drops\(req\.id, Date\.now\(\)\)\) throw new AnswerNotShown\(''\);/);
+  assert.match(dock, /this\.lastRequestId = req\.id;\s*this\.secondTap\.show\(req\.id, Date\.now\(\)\);/);
+  assert.match(dock, /this\.syncActiveRequestState\(\);\s*this\.secondTap\.choose\(this\.lastRequestId\);/);
 });

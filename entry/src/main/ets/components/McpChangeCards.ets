@@ -1,20 +1,20 @@
 // MCP & Project Settings detail dock bodies (1:1 port of Kettu for iOS McpDocks.swift)
 // plus shared MCP target-word formatter for McpChangeCard and RequestDock.
 
-import { projectMcpIsWhole } from '@kettu/kit';
+import { entryCommandText } from '@kettu/kit';
 import type {
   McpChangeEntry,
   McpChangeSwitch,
   McpChangeTarget,
   ProjectMcpEntry,
-  ProjectMcpItem,
-  ProjectMcpServer,
+  ThreadEntry,
 } from '@kettu/kit';
 import { mcpStrings } from '../theme/McpStrings';
 import type { ThemePalette } from '../theme/Palette';
 import { requestStrings } from '../theme/RequestStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { ExpandableCode } from './PermissionTargetBox';
 
 /** Formats a switch target scope into localized human words (matching iOS `McpTargetWords`). */
 export function mcpTargetWords(target: McpChangeTarget, lang: AppLanguage): string {
@@ -41,6 +41,8 @@ export struct McpChangeDock {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @Prop open: boolean = false;
+  onOpenChange: (open: boolean) => void = () => {};
 
   build() {
     Column({ space: 6 }) {
@@ -52,13 +54,20 @@ export struct McpChangeDock {
             .fontSize(scaledFont(11.5, this.textSizeIndex))
             .fontColor(this.palette.ink3)
             .width(62);
-          Text(this.entry.server.target)
-            .fontSize(scaledFont(12, this.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
+          Scroll() {
+            ExpandableCode({
+              content: this.entry.server.target,
+              open: this.open,
+              palette: this.palette,
+              lang: this.lang,
+              textSizeIndex: this.textSizeIndex,
+              onOpenChange: (open: boolean): void => this.onOpenChange(open),
+            });
+          }
+          .layoutWeight(1)
+          .constraintSize({ maxHeight: 200 })
+          .align(Alignment.Top)
+          .scrollBar(BarState.Auto);
         }
         .width('100%')
         .alignItems(VerticalAlign.Top);
@@ -108,7 +117,7 @@ export struct McpChangeDock {
               .fontColor(sw.to ? this.palette.ok : this.palette.ink2);
           }
           .width('100%');
-        }, (_sw: McpChangeSwitch, idx: number): string => `dock-mcp-${idx}`);
+        }, (sw: McpChangeSwitch, idx: number): string => `dock-mcp-${idx}-${JSON.stringify(sw)}`);
 
         if (this.entry.items.length > 4) {
           Text(`+${this.entry.items.length - 4}`)
@@ -133,6 +142,14 @@ export struct ProjectSettingsDock {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @Prop open: boolean = false;
+  onOpenChange: (open: boolean) => void = () => {};
+
+  /** Every server and setting a line each, the same text the buttons are decided by. */
+  private commandText(): string {
+    const entry: ThreadEntry = { id: this.entry.id, kind: 'project_mcp', createdAt: 0, projectMcp: this.entry };
+    return entryCommandText(entry);
+  }
 
   build() {
     Column({ space: 6 }) {
@@ -152,48 +169,21 @@ export struct ProjectSettingsDock {
         .width('100%');
       }
 
-      if (this.entry.servers.length > 0) {
-        ForEach(this.entry.servers.slice(0, 3), (srv: ProjectMcpServer) => {
-          Row({ space: 6 }) {
-            Text(srv.name)
-              .fontSize(scaledFont(12.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(1);
-            if (srv.target.length > 0) {
-              Text(srv.target)
-                .fontSize(scaledFont(11.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink3)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1);
-            }
-          }
-          .width('100%');
-        }, (srv: ProjectMcpServer): string => `${srv.name}:${srv.target}`);
-      }
-
-      if (projectMcpIsWhole(this.entry) && (this.entry.items?.length ?? 0) > 0) {
-        ForEach((this.entry.items ?? []).slice(0, 3), (item: ProjectMcpItem, idx: number) => {
-          Row({ space: 6 }) {
-            Text(item.kind)
-              .fontSize(scaledFont(10.5, this.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3)
-              .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-              .backgroundColor(this.palette.subtle)
-              .borderRadius(5);
-            Text(item.target)
-              .fontSize(scaledFont(11.5, this.textSizeIndex))
-              .fontFamily(MONO_FONT_FAMILY)
-              .fontColor(this.palette.ink)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-              .layoutWeight(1);
-          }
-          .width('100%');
-        }, (_item: ProjectMcpItem, idx: number): string => `dock-pmi-${idx}`);
+      if (this.commandText().length > 0) {
+        Scroll() {
+          ExpandableCode({
+            content: this.commandText(),
+            open: this.open,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+            onOpenChange: (open: boolean): void => this.onOpenChange(open),
+          });
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 200 })
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto);
       }
     }
     .width('100%')
