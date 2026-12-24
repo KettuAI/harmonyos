@@ -454,6 +454,8 @@ export interface TaskWorktreeRemoved {
 }
 
 export interface LiveSessionUpdate {
+  /** The computer's clock when it answered, as a snapshot of a session it holds says. */
+  hostNow?: number;
   result?: unknown;
   publishes?: boolean;
   publishedMarks?: PublishedArtifactMark[];
@@ -2274,6 +2276,24 @@ function wireEvent(event: WireObject): HostWireEvent {
   return { type: text(event.type), raw: event as Object };
 }
 
+/** Whether a request reads a session's thread, and not the computer's clock alone. */
+function readsThread(request: LiveSessionRequest): boolean {
+  return request.method === 'sessions.open' ||
+    (request.method === 'sessions.snapshot' && request.params?.from === undefined);
+}
+
+/**
+ * Whether the latest plan was made after the prompt that began the latest turn. A steered message
+ * joins the turn that runs. A plan from before the entries held here belongs to an earlier turn.
+ */
+function planIsOfLatestTurn(entries: WireObject[]): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind === 'plan') return true;
+    if (entries[i].kind === 'user' && entries[i].steered !== true) return false;
+  }
+  return false;
+}
+
 export class LiveSessions {
   private readonly hostId: string;
   private hostName: string;
@@ -3332,6 +3352,11 @@ export class LiveSessions {
     return this.request('sessions.snapshot', { sessionId });
   }
 
+  /** Asks for the computer's clock alone: a snapshot from past the end of a session, without its entries. */
+  readClock(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.snapshot', { sessionId: identifier(sessionId), from: Number.MAX_SAFE_INTEGER });
+  }
+
   unwatchSession(sessionId: string): LiveSessionRequest {
     identifier(sessionId);
     this.buffered.delete(sessionId);
@@ -4090,11 +4115,10 @@ export class LiveSessions {
   }
 
   private releaseBuffer(request: LiveSessionRequest): void {
-    if (request.method !== 'sessions.open' && request.method !== 'sessions.snapshot') return;
+    if (!readsThread(request)) return;
     const sessionId = text(request.params?.sessionId);
     for (const pending of this.pending.values()) {
-      if (pending.request.params?.sessionId === sessionId &&
-        (pending.request.method === 'sessions.open' || pending.request.method === 'sessions.snapshot')) return;
+      if (pending.request.params?.sessionId === sessionId && readsThread(pending.request)) return;
     }
     this.buffered.delete(sessionId);
   }
@@ -4121,7 +4145,7 @@ export class LiveSessions {
             code: text(error.code) || 'internal', message: text(error.message) || 'Host request failed', reason: text(data.reason) || undefined } };
         }
         if (pending.removed) return { ack: { requestId: id, method: request.method, sessionId } };
-        if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') resyncSessionId = sessionId;
+        if (readsThread(request)) resyncSessionId = sessionId;
         const update = this.response(pending, raw.result);
         update.result = raw.result;
         const ack: LiveSessionAck = { requestId: id, method: request.method, sessionId };
@@ -5405,8 +5429,12 @@ export class LiveSessions {
     if (request.method === 'agents.listSessions') {
       return { importableSessions: mapImportableSessions(result) };
     }
-    if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
+    if (request.method === 'sessions.snapshot' && !readsThread(request)) {
+      return { hostNow: optionalNumber(object(result).hostNow) };
+    }
+    if (readsThread(request)) {
       const raw = object(result);
+      const hostNow = optionalNumber(raw.hostNow);
       const sessionId = identifier(request.params?.sessionId);
       const session = object(raw.session);
       if (session.id !== sessionId) throw new Error('Snapshot session does not match request');
@@ -5421,12 +5449,13 @@ export class LiveSessions {
       const current = this.threads.get(sessionId);
       if (current !== undefined && current.seq > thread.seq) {
         this.releaseBuffer(request);
-        return {};
+        return { hostNow };
       }
       if (reset) this.optimistic.get(sessionId)?.reset();
       this.optimistic.get(sessionId)?.reconcile(thread.entries, this.deviceId);
       const update = this.publishThread(sessionId, thread);
       this.buffered.delete(sessionId);
+      update.hostNow = hostNow;
       return update;
     }
     if (request.method === 'sessions.page') {
@@ -5569,7 +5598,7 @@ export class LiveSessions {
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
       origin, parentId, subagentCanCancel, subagentDescription,
-      startedAt: number(raw.session.turnStartedAt) || undefined,
+      startedAt: number(raw.session.turnStartedAt) || undefined, planOwnTurn: planIsOfLatestTurn(raw.entries),
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
       usage: sessionUsage,

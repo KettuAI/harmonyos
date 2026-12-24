@@ -912,6 +912,8 @@ export interface SessionThread {
   subagentCanCancel?: boolean;
   subagentDescription?: string;
   startedAt?: number;
+  /** Whether `plan` was made in the latest turn: an unfinished plan of an earlier one is not its progress. */
+  planOwnTurn?: boolean;
   tokensUsed?: number;
   contextPercent?: number;
   usage?: SessionUsage;

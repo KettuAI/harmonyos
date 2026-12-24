@@ -616,7 +616,7 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { AnswerNotShown, sendAnswer } from '@kettu/kit';
+import { AnswerNotShown, clockOffsetOf, sendAnswer } from '@kettu/kit';
 import type { AnswerCheck } from '@kettu/kit';
 import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
@@ -927,6 +927,10 @@ export class AppStore {
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
+  /** What to add to each computer's times to get this phone's; a computer not in here has told no clock. */
+  clockOffsetByHost: Record<string, number> = {};
+  /** The computers whose clock was measured, or asked for, over the connection they have now. */
+  private clockAsked: Set<string> = new Set();
   private deviceListWatchersByHost: Map<string, MobileDeviceListWatcher> = new Map();
   artifacts: ArtifactSummary[] = [];
   deletedArtifacts: ArtifactSummary[] = [];
@@ -7317,6 +7321,8 @@ export class AppStore {
       this.refreshPendingAsks();
       this.swarmRevision++;
     }
+    if (update.hostNow !== undefined) this.takeHostClock(hostId, update.hostNow);
+    else if (listsDirty) this.measureHostClock(hostId);
     const thread = update.thread;
     if (thread) {
       const id = hostId + '/' + thread.sessionId;
@@ -8080,6 +8086,36 @@ export class AppStore {
         await this.loadHostList(host.id, client);
         void this.refreshTasks(host.id);
     }));
+  }
+
+  /** A computer's time by this phone's clock, for a time that runs on from it. */
+  onPhoneClock(hostId: string, at: number): number {
+    return at + (this.clockOffsetByHost[hostId] ?? 0);
+  }
+
+  /** What a computer's clock says now. */
+  hostClockNow(hostId: string): number {
+    return Date.now() - (this.clockOffsetByHost[hostId] ?? 0);
+  }
+
+  private takeHostClock(hostId: string, hostNow: number): void {
+    this.clockAsked.add(hostId);
+    const offset = clockOffsetOf(hostNow, Date.now());
+    if (offset === (this.clockOffsetByHost[hostId] ?? 0)) return;
+    this.clockOffsetByHost = recordSet(this.clockOffsetByHost, hostId, offset);
+  }
+
+  /** Lists show how long a session runs before any was opened: asks one that runs for the clock, once a connection. */
+  private measureHostClock(hostId: string): void {
+    const client = this.clients.get(hostId);
+    if (client === undefined || this.clockAsked.has(hostId) || !this.hostOnline(hostId)) return;
+    const running = [this.sessions, this.subSessions, this.taskSessions, this.botSessions]
+      .map((list: SessionSummary[]): SessionSummary | undefined =>
+        list.find((s: SessionSummary): boolean => s.hostId === hostId && s.phase === 'running'))
+      .find((s: SessionSummary | undefined): boolean => s !== undefined);
+    if (running === undefined) return;
+    this.clockAsked.add(hostId);
+    void client.call(client.wire.readClock(rawSessionIdOf(running.id))).catch((): void => {});
   }
 
   hostOnline(id: string): boolean {
@@ -9002,6 +9038,8 @@ export class AppStore {
     }
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
+    this.clockAsked.delete(host.id);
+    this.measureHostClock(host.id);
     if (this.usageLimitsFeed !== null) {
       this.usageLimitsFeed.ensureHostAgents(host.id);
     }
@@ -9319,6 +9357,8 @@ export class AppStore {
     this.clearLegacyBotAvatarHost(hostId);
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);
+    this.clockAsked.delete(hostId);
+    this.clockOffsetByHost = recordDropKey(this.clockOffsetByHost, hostId);
     relayRegions.setHostRoutePreference(hostId, 'auto');
     const link = this.connections.get(hostId);
     this.connections.delete(hostId);
