@@ -7,9 +7,9 @@ import {
   batchAllowOnceOption,
   batchDenyOption,
   isBatchSafePermission,
-  permissionSubject,
 } from './OpenRequests';
 import type { OpenRequest } from './OpenRequests';
+import { permissionTarget, permissionTargetLine } from './PermissionTarget';
 import { sanitizeSessionMarkdown } from './SessionSanitizer';
 
 export type InboxNeedFilter = 'all' | 'permissions' | 'questions' | 'plans';
@@ -69,15 +69,10 @@ function collapseSingleLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-export function extractPermissionCommand(permission: PermissionRequest, folder?: string): string {
-  if (permission.command !== undefined && permission.command.trim().length > 0) {
-    return collapseSingleLine(permission.command);
-  }
-  if (permission.toolKind === 'execute') {
-    const subj = permissionSubject(permission, folder);
-    if (subj.length > 0) return collapseSingleLine(subj);
-  }
-  return '';
+/** The command of a request on one line; empty when it runs none or none was sent. */
+export function extractPermissionCommand(permission: PermissionRequest, zh: boolean = false): string {
+  const target = permissionTarget(permission);
+  return target.kind === 'command' && !target.missing ? permissionTargetLine(target, zh) : '';
 }
 
 export function extractQuestionPrompt(entry?: ThreadEntry): string {

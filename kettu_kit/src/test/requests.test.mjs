@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   batchAllowOnceOption,
@@ -26,6 +27,7 @@ import {
   inboxFilterMatches,
   inboxNeedCategoryOf,
   isBatchSafePermission,
+  replyStandsBelow,
   isDestructivePermission,
   isNewMarketListing,
   isNewMarketVersion,
@@ -34,7 +36,7 @@ import {
   mcpChangeTurnsOn,
   parsePermissionRisk,
   permissionRiskOf,
-  permissionSubject,
+  permissionTarget,
   planBuildOptions,
   planDiffStats,
   planFeedbackOption,
@@ -139,7 +141,7 @@ test('OpenRequests classifies risky commands, plan modes, inline vs dock, and wo
   assert.equal(planFeedbackOption(planOpts)?.optionId, 'keep');
 
   assert.equal(
-    permissionSubject({ requestId: 'r', sessionId: 's', actionKind: 'edit', title: 'Edit', filePath: '/repo/app/src/a.ts', summary: '', options: [] }, '/repo/app'),
+    permissionTarget({ requestId: 'r', sessionId: 's', actionKind: 'edit', title: 'Edit', toolKind: 'edit', filePath: '/repo/app/src/a.ts', summary: '', options: [] }, '/repo/app').text,
     'src/a.ts',
   );
   assert.equal(isValidPublisherHandle('@kettu-dev'), true);
@@ -553,7 +555,7 @@ test('Overview Inbox request fan-out, filter counts, titles, last agent message,
   assert.deepEqual(countInboxFilterCategories(cats), { all: 3, permissions: 1, questions: 1, plans: 1 });
   assert.equal(inboxFilterMatches('permissions', 'all'), true);
   assert.equal(inboxFilterMatches('questions', 'permissions'), false);
-  assert.equal(extractPermissionCommand(permEntry.permission, '/repo/app'), 'pnpm vitest run src/main/relay');
+  assert.equal(extractPermissionCommand(permEntry.permission), '2 lines · pnpm vitest run ⏎ src/main/relay');
   assert.equal(extractQuestionPrompt(qEntry), 'Which database should we target?');
   assert.equal(extractPlanTitle(planEntry.permission.plan.markdown, 'Fallback'), 'Migrate inbox rows');
   assert.equal(formatWaitingDuration(1000, 1000 + 45_000, false), 'now');
@@ -724,4 +726,14 @@ test('a question that ended without an answer says why, and offers nothing to pi
   const { questionEnd: _absent, ...without } = ended(null, 'withdrawn');
   assert.deepEqual(read(ended('melted', 'withdrawn')), read(without));
   assert.deepEqual(read(ended(null, 'withdrawn')), read(without));
+});
+
+test('a line that wraps in large text gets the room of the button beside it', () => {
+  assert.equal(replyStandsBelow(1, false, true, 6), true);
+  assert.equal(replyStandsBelow(1, false, true, 2), false);
+  // A line that is cut needs no more room, and with a pager or a countdown the button never stands there.
+  assert.equal(replyStandsBelow(1, false, false, 6), false);
+  assert.deepEqual([replyStandsBelow(2, false, false, 2), replyStandsBelow(1, true, false, 2)], [true, true]);
+  const dock = readFileSync(new URL('../../../entry/src/main/ets/components/RequestDock.ets', import.meta.url), 'utf8');
+  assert.equal(dock.split('this.replyBelow()').length - 1, 2);
 });

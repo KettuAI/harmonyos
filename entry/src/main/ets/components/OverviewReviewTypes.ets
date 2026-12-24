@@ -17,6 +17,7 @@ import {
   isSessionAtWork,
   orderOverviewQueueItems,
   permissionRiskOf,
+  requestTakes,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
@@ -278,6 +279,14 @@ export function reviewItemAnswerId(item: UnifiedReviewItem): string {
       `${delivery.choice ?? ''}/${delivery.held === true}/${delivery.stoppedAt ?? 0}`;
   }
   return item.inboxItem?.id ?? '';
+}
+
+/** Whether `sentTo`, the id an answer is sent with, belongs to this item. */
+export function reviewItemTakes(item: UnifiedReviewItem, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const request = item.needItem?.request;
+  if (request !== undefined) return requestTakes(request, sentTo);
+  return sentTo === (item.botRequest !== undefined ? item.botRequest.id : item.inboxItem?.id);
 }
 
 /**
@@ -563,7 +572,7 @@ export function buildPanoramaLiveJobs(
       stepText,
       doneSteps: done,
       totalSteps: task.steps.length,
-      startedAt: task.createdAt,
+      startedAt: store.onPhoneClock(task.hostId, task.createdAt),
       updatedAt: task.updatedAt,
       sessionId: frontSessionId,
       taskId: task.id,
@@ -614,7 +623,7 @@ export function buildPanoramaLiveJobs(
       stepText,
       doneSteps: sess.plan?.done ?? 0,
       totalSteps: sess.plan?.total ?? 0,
-      startedAt: sess.startedAt ?? sess.updatedAt,
+      startedAt: store.onPhoneClock(sess.hostId, sess.startedAt ?? sess.updatedAt),
       updatedAt: sess.updatedAt,
       sessionId: sess.id,
       canStop: running,
@@ -646,7 +655,7 @@ export function buildPanoramaLiveJobs(
       stepText: run.status === 'starting' ? s.liveStatusStarting : (state === 'needs-you' ? s.liveStatusWaiting : s.liveStatusRunning),
       doneSteps: 0,
       totalSteps: 0,
-      startedAt: run.startedAt ?? routine.updatedAt,
+      startedAt: store.onPhoneClock(routine.hostId, run.startedAt ?? routine.updatedAt),
       updatedAt: Math.max(run.startedAt ?? 0, routine.updatedAt),
       sessionId: fullSid,
       routineId: routine.id,
