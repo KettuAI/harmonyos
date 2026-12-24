@@ -22,6 +22,7 @@ import {
   extractLastAgentMessage,
   formatWaitingDuration,
   homeMessageSecondary,
+  homeMessageViewModeOf,
   parseMarkdown,
   permissionRiskOf,
   planBuildOptions,
