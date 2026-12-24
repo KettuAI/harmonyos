@@ -32,7 +32,6 @@ import type {
   PairingQueueNotificationSummary,
   PendingPairingCard,
   PermissionOption,
-  QuestionAnswer,
   RecordedSpan,
   Routine,
   RoutineExample,
@@ -1753,9 +1752,8 @@ struct Index {
         }
       }
     }
-    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined) {
-      const answers: QuestionAnswer[] = [{ question: 0, choices: [], text: press.replyText }];
-      await this.store.submitQuestion(sessionId, entry.question.requestId, answers);
+    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined &&
+      await this.store.submitTypedReply(sessionId, entry.question.requestId, press.replyText)) {
       return;
     }
     this.openSessionWithExternalPlan(sessionId, press.entryId);

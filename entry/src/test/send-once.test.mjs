@@ -364,3 +364,39 @@ test('comments sent again are the same, though each prompt has a mark of its own
   const sheet = readFileSync(new URL('../main/ets/components/ArtifactSheets.ets', import.meta.url), 'utf8');
   assert.match(sheet, /prompt,\s+buildArtifactCommentsPrompt\([^)]*pending, ''\)/);
 });
+
+test('a reply typed on a notification answers its request once, and is kept unless it was taken', async (t) => {
+  const host = studio();
+  const store = phone(t, host).start();
+  const asked = [];
+  const answer = { result: null };
+  const handle = host.handle.bind(host);
+  host.handle = (request) => {
+    if (request.method !== 'permissions.respond') return handle(request);
+    asked.push([request.params.requestId, request.params.answers[0].text]);
+    if (answer.lost) throw new Error('host_restarted');
+    return answer.error === undefined ? { result: null } : { error: answer.error };
+  };
+  const reply = () => store.submitTypedReply('h1/s1', 'ask-1', 'the dev branch');
+
+  assert.equal(await reply(), true);
+  assert.deepEqual(asked, [['ask-1', 'the dev branch']]);
+  assert.equal(store.sessionIssue, '');
+
+  answer.error = { code: 'not_found', message: 'No such request' };
+  assert.equal(await reply(), false, 'answered elsewhere meanwhile');
+  assert.equal(store.sessionIssue, '');
+
+  answer.error = { code: 'busy', message: 'The session is busy' };
+  assert.equal(await reply(), false);
+  assert.equal(store.sessionIssue, 'action');
+
+  answer.lost = true;
+  assert.equal(await reply(), false);
+  assert.equal(store.sessionIssue, 'delivery', 'it may have arrived, so it is not said to have failed');
+
+  store.hosts = [{ ...store.hosts[0], signal: 'offline' }];
+  assert.equal(await reply(), false);
+  assert.equal(asked.length, 4, 'nothing goes out while the computer is away');
+  assert.deepEqual(host.ran, []);
+});

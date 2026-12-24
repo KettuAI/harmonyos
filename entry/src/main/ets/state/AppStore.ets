@@ -5593,6 +5593,8 @@ export class AppStore {
     buildRequest: (wire: LiveSessions, rawSessionId: string) => LiveSessionRequest,
     requestId: string,
     check?: AnswerCheck,
+    /** Told why the answer was not taken, also when the request waits no longer. */
+    refused?: (error: Error) => void,
   ): Promise<string | undefined> {
     const route = this.botWorkApprovalRouteFor(sessionId, requestKind);
     const primaryFullId = route !== undefined && route.kind === 'direct'
@@ -5613,7 +5615,10 @@ export class AppStore {
     } catch (error) {
       if (error instanceof AnswerNotShown) throw error as Error;
       const code = (error as HostCallError)?.code;
-      if (code === 'not_found') return undefined;
+      if (code === 'not_found') {
+        refused?.(error as Error);
+        return undefined;
+      }
       if (shouldFallbackFromBotWorkDirectError(code)) {
         if (route !== undefined &&
           route.fallbackHostId !== undefined &&
@@ -5627,10 +5632,14 @@ export class AppStore {
               return undefined;
             } catch (fallbackErr) {
               const fbCode = (fallbackErr as HostCallError)?.code;
-              if (fbCode === 'not_found') return undefined;
+              if (fbCode === 'not_found') {
+                refused?.(fallbackErr as Error);
+                return undefined;
+              }
               if (shouldFallbackFromBotWorkDirectError(fbCode)) {
                 this.markBotWorkDirectRestricted(sessionId);
               }
+              refused?.(fallbackErr as Error);
               this.issue(sessionId, 'action');
               const fbMsg = (fallbackErr as Error)?.message;
               return fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed';
@@ -5639,6 +5648,7 @@ export class AppStore {
         }
         this.markBotWorkDirectRestricted(sessionId);
       }
+      refused?.(error as Error);
       this.issue(sessionId, 'action');
       const msg = (error as Error)?.message;
       return msg !== undefined && msg.length > 0 ? msg : 'Request failed';
@@ -5937,6 +5947,25 @@ export class AppStore {
       requestId,
       check,
     );
+  }
+
+  /**
+   * Answers a question with what was typed on its notification. An answer goes by the id of its
+   * request, which the computer takes once. False when it was not taken, or nobody knows.
+   */
+  async submitTypedReply(sessionId: string, requestId: string, text: string): Promise<boolean> {
+    const answers: QuestionAnswer[] = [{ question: 0, choices: [], text }];
+    const refusals: Error[] = [];
+    const problem = await this.callSessionApprovalWithBotWorkFallback(
+      sessionId,
+      'questions',
+      (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.answer(rawSid, requestId, answers),
+      requestId,
+      undefined,
+      (error: Error): void => { refusals.push(error); },
+    );
+    if (refusals.some(mayHaveArrived)) this.issue(sessionId, 'delivery');
+    return problem === undefined && refusals.length === 0;
   }
 
   async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>,
