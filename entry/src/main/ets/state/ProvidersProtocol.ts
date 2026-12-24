@@ -249,6 +249,7 @@ export function parseHostModelProvider(raw: unknown): HostModelProvider | undefi
     enabled: o.disabled !== true && bool(o.enabled, true),
     hasKey: bool(key?.set, bool(o.hasKey, bool(o.apiKeySet, false))),
     keyHint: last4 !== undefined ? `…${last4}` : (optStr(o.keyHint) ?? optStr(o.apiKeyHint) ?? optStr(o.maskedKey)),
+    keyUnconfirmed: key?.set === true && key?.unconfirmed === true,
     endpoints: parseProviderEndpoints(o.endpoints, baseUrl),
     models: parseProviderModels(o.models),
     followPresetUpdates: optBool(o.followPresetUpdates),
@@ -683,6 +684,16 @@ export async function setModelProviderKey(
 ): Promise<HostModelProvider | undefined> {
   const params: WireObject = { providerId: id, apiKey };
   return parseHostModelProvider(await rpc('providers.setKey', params as Object));
+}
+
+/** Uses the saved key with `endpoints`; the computer refuses when they are not its addresses now. */
+export async function confirmModelProviderKey(
+  rpc: ProvidersRpcCaller,
+  id: string,
+  endpoints: ProviderEndpoints,
+): Promise<HostModelProvider | undefined> {
+  const params: WireObject = { providerId: id, endpoints: encodeEndpoints(endpoints) };
+  return parseHostModelProvider(await rpc('providers.confirmKey', params as Object));
 }
 
 export async function clearModelProviderKey(

@@ -89,7 +89,7 @@ import { Scrim } from '../components/Scrim';
 type NewSessionModeTab = 'session' | 'workflow';
 
 interface GitStatusWireParams {
-  path: string;
+  projectPath: string;
 }
 
 interface RawGitStatusChanges {
@@ -97,11 +97,16 @@ interface RawGitStatusChanges {
   unstaged?: number;
   untracked?: number;
   conflicted?: number;
+  /** Each changed file once; absent on older computers. */
+  changed?: number;
+}
+
+interface RawGitStatusHead {
+  branch?: string | null;
 }
 
 interface RawGitStatusPayload {
-  branch?: string;
-  changeCount?: number;
+  head?: RawGitStatusHead;
   changes?: RawGitStatusChanges;
 }
 
@@ -606,18 +611,16 @@ export struct NewSessionPage {
     if (this.host() === undefined || proj === undefined || !this.canPickWorktree()) return;
     const currentHost = this.hostId;
     const currentPath = proj.path;
-    const params: GitStatusWireParams = { path: currentPath };
+    const params: GitStatusWireParams = { projectPath: currentPath };
     try {
       const raw = await this.store.requestHost(currentHost, 'git.status', params);
       if (!this.visible || this.hostId !== currentHost || this.project()?.path !== currentPath) return;
       if (raw !== null && typeof raw === 'object') {
         const data = raw as RawGitStatusPayload;
-        this.gitBranch = typeof data.branch === 'string' ? data.branch : '';
-        if (typeof data.changeCount === 'number') {
-          this.gitChangeCount = data.changeCount;
-        } else if (data.changes !== undefined) {
+        this.gitBranch = data.head?.branch ?? '';
+        if (data.changes !== undefined) {
           const c = data.changes;
-          this.gitChangeCount = (c.staged ?? 0) + (c.unstaged ?? 0) + (c.untracked ?? 0) + (c.conflicted ?? 0);
+          this.gitChangeCount = c.changed ?? (c.staged ?? 0) + (c.unstaged ?? 0) + (c.untracked ?? 0) + (c.conflicted ?? 0);
         }
       }
     } catch {

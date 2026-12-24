@@ -150,7 +150,6 @@ import {
   GenUiStateMap,
   GitHubStarState,
   GitPanelStatus,
-  HarnessUninstallPlan,
   HarmonyTransportDialer,
   healPairedHostRelay,
   HOST_LOAD_RENEW_MS,
@@ -539,7 +538,6 @@ import {
   buildAcceptMcpToolsParams,
   buildLegacyMcpFullPatchParams,
   buildMarketplaceSetKeysParams,
-  buildMcpAddParams,
   buildMcpCallsParams,
   buildMcpConnectParams,
   buildMcpEditPutParams,
@@ -550,7 +548,6 @@ import {
   buildMcpOpenConnectParams,
   buildMcpPreviewParams,
   buildMcpServerIdParams,
-  buildMcpStopInstanceParams,
   buildMcpTargetParams,
   buildMcpTerminalOnParams,
   buildMcpTerminalResolveParams,
@@ -9675,9 +9672,9 @@ export class AppStore {
     return res.diagnosticsStatus;
   }
 
-  async startDiagnosticsRecording(hostId: string, sessionId?: string): Promise<HostDiagnosticsStatus | undefined> {
+  async startDiagnosticsRecording(hostId: string): Promise<HostDiagnosticsStatus | undefined> {
     const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.diagnosticsStartRecording(sessionId));
+    const res = await client.call(client.wire.diagnosticsStartRecording());
     return res.diagnosticsStatus;
   }
 
@@ -10309,12 +10306,6 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async fetchAgentUninstallPlan(hostId: string, agentId: string): Promise<HarnessUninstallPlan | undefined> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.uninstallAgentPlan(agentId));
-    return res.harnessUninstallPlan;
-  }
-
   async uninstallHostAgent(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.uninstallAgent(agentId));
@@ -10345,9 +10336,9 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async skipHostAgentUpdate(hostId: string, agentId: string, version: string): Promise<void> {
+  async skipHostAgentUpdate(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.skipAgentUpdate(agentId, version));
+    await client.call(client.wire.skipAgentUpdate(agentId));
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
@@ -10375,15 +10366,9 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async clearHostAgentApiKey(hostId: string, agentId: string, providerId?: string): Promise<void> {
+  async clearHostAgentApiKey(hostId: string, agentId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.clearAgentApiKey(agentId, providerId));
-    await this.refreshHostAgents(hostId).catch((): void => {});
-  }
-
-  async runHostAgentProviderAction(hostId: string, agentId: string, providerId: string, action: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.agentProviderAction(agentId, providerId, action));
+    await client.call(client.wire.clearAgentApiKey(agentId));
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
@@ -10903,10 +10888,6 @@ export class AppStore {
     return parseMcpStatus(raw);
   }
 
-  async retryMcpServer(hostId: string, serverId: string): Promise<void> {
-    await this.requestHost(hostId, 'mcp.retry', buildMcpServerIdParams(serverId));
-  }
-
   async fetchMcpLibraryServers(hostId: string): Promise<McpLibraryServer[]> {
     const raw = await this.requestHost(hostId, 'settings.get', null);
     return parseMcpLibraryServersFromSettings(raw);
@@ -10963,8 +10944,8 @@ export class AppStore {
     return parseMcpPreviewRows(raw);
   }
 
-  async addMcp(hostId: string, text: string, choices: McpImportChoice[]): Promise<void> {
-    await this.requestHost(hostId, 'market.addMcp', buildMcpAddParams(text, choices));
+  async addMcp(hostId: string, choices: McpImportChoice[]): Promise<void> {
+    await this.requestHost(hostId, 'market.addMcp', buildMcpImportChoicesParams(choices));
   }
 
   async checkMcp(hostId: string, serverId: string): Promise<McpCheck | null> {
@@ -11004,10 +10985,6 @@ export class AppStore {
     const params = serverId !== undefined && serverId.length > 0 ? buildMcpServerIdParams(serverId) : null;
     const raw = await this.requestHost(hostId, 'market.mcpLogs', params);
     return parseMcpLogs(raw);
-  }
-
-  async stopMcpInstance(hostId: string, instanceId: string): Promise<void> {
-    await this.requestHost(hostId, 'market.mcpStop', buildMcpStopInstanceParams(instanceId));
   }
 
   async fetchMcpToolChanges(hostId: string): Promise<McpToolChangesFull[]> {

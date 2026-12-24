@@ -5,6 +5,7 @@ import {
   addModelEdit,
   addressEdit,
   addressFields,
+  firstSyncPicks,
   modelEdit,
   ProviderSaveQueue,
   providerSaveQueue,
@@ -13,8 +14,11 @@ import {
   removeProviderNow,
   saveProviderEdit,
   saveProviderKey,
+  saveProviderKeyConfirmed,
   saveProviderSync,
   settingEdit,
+  syncGoneModels,
+  toggledPick,
   withWaitingEdits,
 } from '../../../entry/src/main/ets/state/ProviderEdits.ts';
 
@@ -48,6 +52,9 @@ function computer(models, more = {}) {
       Object.assign(relay, patch);
     } else if (method === 'providers.setKey') {
       relay.key = { set: true, last4: params.apiKey.slice(-4) };
+    } else if (method === 'providers.confirmKey') {
+      assert.deepEqual(params.endpoints, relay.endpoints);
+      delete relay.key.unconfirmed;
     } else if (method === 'providers.clearKey') {
       relay.key = { set: false, last4: null };
     } else if (method === 'providers.applyModelSync') {
@@ -115,7 +122,10 @@ test('Nothing is written when the provider cannot be read', async () => {
       () => saveProviderEdit(rpc, 'relay', modelEdit('a', { enabled: false })),
       () => saveProviderEdit(rpc, 'relay', settingEdit({ enabled: false })),
       () => saveProviderKey(rpc, 'relay', 'k-2222'),
-      () => saveProviderSync(rpc, 'relay', { added: [], removed: ['a'], updated: [], unchangedCount: 0 }),
+      () => saveProviderSync(
+        rpc, 'relay', { added: [], removed: ['a'], updated: [], unchangedCount: 0 }, { add: [], remove: ['a'] },
+      ),
+      () => saveProviderKeyConfirmed(rpc, 'relay', {}),
       () => removeProviderNow(rpc, 'relay'),
     ]) {
       const outcome = await save();
@@ -193,7 +203,7 @@ test('A new key, a sync and a removal answer with what the computer has after th
   assert.equal((await saveProviderKey(host.rpc, 'relay', 'k-2222')).provider.keyHint, '…2222');
   assert.equal((await saveProviderKey(host.rpc, 'relay', null)).provider.hasKey, false);
   const added = { id: 'new', enabled: true, source: 'synced' };
-  const synced = await saveProviderSync(host.rpc, 'relay', { added: [added], removed: ['old'], updated: [], unchangedCount: 1 });
+  const synced = await saveProviderSync(host.rpc, 'relay', { added: [added], removed: ['old'], updated: [], unchangedCount: 1 }, { add: ['new'], remove: ['old'] });
   assert.deepEqual(synced.provider.models.map((m) => m.id), ['a', 'new']);
   assert.equal((await removeProviderNow(host.rpc, 'relay')).problem, 'provider-gone');
   assert.deepEqual(host.providers.map((p) => p.id), ['other']);
@@ -213,4 +223,56 @@ test('The page shows waiting changes on top of what the computer has', async () 
   assert.deepEqual(shown.models.map((m) => m.enabled), [false, true]);
   assert.deepEqual(known[0].models.map((m) => m.enabled), [true, true]);
   assert.equal(withWaitingEdits(known, [])[0], known[0]);
+});
+
+test('A sync removes a model only when it is picked, one added by hand included', async () => {
+  const host = computer([model('a'), model('mine', { source: 'custom', name: 'Mine' }), model('old')]);
+  const added = [{ id: 'n1', enabled: true, source: 'synced' }, { id: 'n2', enabled: true, source: 'synced' }];
+  const diff = { added, removed: ['mine', 'old'], updated: [], unchangedCount: 1 };
+  const picks = firstSyncPicks(diff);
+  assert.deepEqual(picks, { add: ['n1', 'n2'], remove: [] });
+
+  const shown = await readProviderNow(host.rpc, 'relay');
+  assert.deepEqual(syncGoneModels(diff, shown.models), [
+    { id: 'mine', name: 'Mine', byHand: true }, { id: 'old', name: 'old', byHand: false },
+  ]);
+
+  await saveProviderSync(host.rpc, 'relay', diff, { add: toggledPick(picks.add, 'n2'), remove: toggledPick(picks.remove, 'old') });
+  assert.deepEqual(host.writes[0].params.add.map((m) => m.id), ['n1']);
+  assert.deepEqual(host.writes[0].params.remove, ['old']);
+  assert.deepEqual(host.relay().models.map((m) => m.id), ['a', 'mine', 'n1']);
+
+  // With the first picks nothing is removed, and with none nothing is sent.
+  host.writes.length = 0;
+  await saveProviderSync(host.rpc, 'relay', { ...diff, added: [] }, picks);
+  assert.deepEqual(host.writes, []);
+  assert.deepEqual(toggledPick(toggledPick([], 'x'), 'x'), []);
+});
+
+test('A saved key held back after an address change is used again only at the addresses shown', async () => {
+  const host = computer([model('a')], { key: { set: true, last4: '1111', unconfirmed: true } });
+  const shown = await readProviderNow(host.rpc, 'relay');
+  assert.equal(shown.hasKey, true);
+  assert.equal(shown.keyUnconfirmed, true);
+
+  host.relay().endpoints.chat = 'https://elsewhere.example';
+  const refused = await saveProviderKeyConfirmed(host.rpc, 'relay', shown.endpoints);
+  assert.equal(refused.problem, 'addresses-changed');
+  assert.equal(refused.provider.endpoints.openaiChat, 'https://elsewhere.example');
+  assert.deepEqual(host.writes, []);
+
+  const used = await saveProviderKeyConfirmed(host.rpc, 'relay', refused.provider.endpoints);
+  assert.equal(used.problem, undefined);
+  assert.equal(used.provider.keyUnconfirmed, false);
+  assert.deepEqual(host.writes, [{
+    method: 'providers.confirmKey',
+    params: {
+      providerId: 'relay',
+      endpoints: { anthropic: 'https://a.example', chat: 'https://elsewhere.example', gemini: 'https://g.example' },
+    },
+  }]);
+
+  // Entering the key again settles it too.
+  host.relay().key.unconfirmed = true;
+  assert.equal((await saveProviderKey(host.rpc, 'relay', 'k-3333')).provider.keyUnconfirmed, false);
 });

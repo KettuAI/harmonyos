@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+import { REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter } from '../main/ets/index.ts';
+
+const item = (key, ask = key) => ({ key, ask });
+const queue = (...keys) => keys.map((key) => item(key));
+const deskOn = (key, items) => {
+  const desk = new ReviewDesk((it) => it.key, (it) => it.ask);
+  desk.open(key, items);
+  return desk;
+};
+
+/** The position and the item always name the same entry of the queue. */
+function shows(desk, items, key) {
+  assert.equal(desk.view.item?.key, key);
+  assert.equal(desk.view.index, items.findIndex((it) => it.key === key));
+  assert.equal(desk.view.count, items.length);
+  assert.equal(desk.view.gone, false);
+}
+
+test('the arrows move the item shown together with its position, around both ends', () => {
+  const items = queue('a', 'b', 'c');
+  const desk = deskOn('a', items);
+  desk.step(1, items);
+  shows(desk, items, 'b');
+  desk.step(1, items);
+  desk.step(1, items);
+  shows(desk, items, 'a');
+  desk.step(-1, items);
+  shows(desk, items, 'c');
+});
+
+test('after an answer the page shows the next item, and only its buttons may send', () => {
+  const items = queue('a', 'b', 'c');
+  const desk = deskOn('b', items);
+  const rest = queue('a', 'c');
+  assert.equal(desk.moveOn('b', rest), true);
+  shows(desk, rest, 'c');
+  assert.equal(desk.mayAnswer(items[1], rest), false);
+  assert.equal(desk.mayAnswer(rest[1], rest), true);
+
+  // One put off stays in the queue, at its end.
+  const later = queue('a', 'b', 'c');
+  desk.open('a', later);
+  const putOff = queue('b', 'c', 'a');
+  assert.equal(desk.moveOn('a', putOff), true);
+  shows(desk, putOff, 'b');
+
+  const last = deskOn('a', queue('a'));
+  assert.equal(last.moveOn('a', []), false);
+  assert.deepEqual({ ...last.view }, { index: -1, count: 0, gone: false });
+});
+
+test('an answer that comes back late leaves the item the user went to', () => {
+  const items = queue('a', 'b', 'c');
+  const desk = deskOn('a', items);
+  desk.step(1, items);
+  desk.step(1, items);
+  const rest = queue('b', 'c');
+  assert.equal(desk.moveOn('a', rest), true);
+  shows(desk, rest, 'c');
+});
+
+test('a queue that changes on the computer keeps the item and corrects its position', () => {
+  const desk = deskOn('b', queue('a', 'b'));
+  const grown = queue('x', 'y', 'a', 'b');
+  desk.refresh(grown);
+  shows(desk, grown, 'b');
+  desk.refresh(queue('b'));
+  shows(desk, queue('b'), 'b');
+});
+
+test('an item handled elsewhere is not replaced by another one', () => {
+  const items = queue('a', 'b', 'c');
+  const desk = deskOn('b', items);
+  const rest = queue('a', 'c');
+  assert.equal(desk.mayAnswer(items[1], rest), false, 'the queue read at the tap has it no longer');
+  desk.refresh(rest);
+  assert.deepEqual({ ...desk.view }, { index: -1, count: 2, gone: true });
+  assert.equal(desk.mayAnswer(items[1], items), false);
+  desk.step(1, rest);
+  shows(desk, rest, 'c');
+
+  desk.open('b', items);
+  desk.refresh(rest);
+  desk.step(-1, rest);
+  shows(desk, rest, 'a');
+
+  // It waits again, for example once its computer is back.
+  desk.open('b', items);
+  desk.refresh(rest);
+  desk.refresh(items);
+  shows(desk, items, 'b');
+});
+
+test('an item stays while its own answer is being sent', () => {
+  const items = queue('a', 'b');
+  const desk = deskOn('a', items);
+  desk.refresh(queue('b'), true);
+  assert.equal(desk.view.item.key, 'a');
+  desk.refresh(queue('b'));
+  assert.equal(desk.view.gone, true);
+});
+
+test('another filter shows an item of that filter', () => {
+  const all = queue('p1', 'd1', 'd2');
+  const desk = deskOn('p1', all);
+  const deliveries = queue('d1', 'd2');
+  desk.open('', deliveries);
+  shows(desk, deliveries, 'd1');
+  assert.equal(desk.mayAnswer(all[0], deliveries), false);
+});
+
+test('nothing is sent once the computer asks something else under the same key', () => {
+  const before = [item('a', 'ask-1')];
+  const after = [item('a', 'ask-2')];
+  const desk = deskOn('a', before);
+  assert.equal(desk.mayAnswer(before[0], before), true);
+  assert.equal(desk.mayAnswer(before[0], after), false);
+  desk.refresh(after);
+  assert.equal(desk.mayAnswer(before[0], after), false);
+  assert.equal(desk.mayAnswer(after[0], after), true);
+});
+
+test('a session row becomes its first request once the requests are read', () => {
+  const desk = deskOn('h/s', queue('h/s', 'z'));
+  const read = queue('z', 'h/s::r1', 'h/s::r2');
+  desk.refresh(read);
+  shows(desk, read, 'h/s::r1');
+  desk.refresh(queue('z', 'h/s::r2'));
+  assert.equal(desk.view.gone, true);
+});
+
+test('a filter whose chip is gone no longer hides the rest', () => {
+  assert.equal(activeReviewFilter('delivery', REVIEW_FILTER_MIN_ITEMS, 2), 'delivery');
+  assert.equal(activeReviewFilter('delivery', REVIEW_FILTER_MIN_ITEMS, 0), 'all');
+  assert.equal(activeReviewFilter('delivery', REVIEW_FILTER_MIN_ITEMS - 1, 2), 'all');
+});
+
+// ArkUI builds the page once: a builder keeps the values it was called with. The queue or the item
+// handed down from build() is what left the first item, and its buttons, on the page.
+test('the Overview pages draw from their state, not from values handed to the root builder', () => {
+  const page = (name) => readFileSync(new URL(`../../../entry/src/main/ets/pages/${name}.ets`, import.meta.url), 'utf8');
+  const detail = page('OverviewDetailPage');
+  assert.match(detail, /ForEach\(\s*this\.stageItems\(\),\s*\(item: UnifiedReviewItem\) => \{ this\.Stage\(item\); \},\s*\(item: UnifiedReviewItem\): string => reviewItemRevision\(/);
+  assert.equal(detail.match(/this\.(DetailStageScroll|StickyActionDock)\(/g).length, 2, 'text and buttons only inside the stage');
+  for (const source of [detail, page('OverviewPage')]) {
+    const root = source.slice(source.indexOf('\n  build() {'), source.indexOf('\n  @Builder', source.indexOf('\n  build() {')));
+    assert.doesNotMatch(root, /buildUnifiedReviewItems|queueItems/);
+  }
+});
+
+// A Flex that may wrap leaves a gap after the last button of a row, so the row ends short of the
+// dock's edge. Only the line that needs a second row may wrap, and it is wider by that gap.
+test('the dock buttons reach both edges, in one row and in several', () => {
+  const row = readFileSync(
+    new URL('../../../entry/src/main/ets/components/DockActionRow.ets', import.meta.url),
+    'utf8',
+  );
+  assert.doesNotMatch(row, /Flex\(\{\s*wrap: FlexWrap\.Wrap/);
+  assert.match(
+    row,
+    /line === 'other' && !this\.fitsOneRow\(this\.otherActions\(\)\) \? FlexWrap\.Wrap : FlexWrap\.NoWrap/,
+  );
+  assert.match(row, /this\.wrapOf\(line\) === FlexWrap\.Wrap && this\.rowWidth > 0 \? this\.rowWidth \+ BUTTON_GAP : '100%'/);
+  assert.match(row, /\.width\(this\.lineWidth\(line\)\)/);
+});
