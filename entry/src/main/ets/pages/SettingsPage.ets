@@ -113,6 +113,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.24',
+    date: '2026-12',
+    itemsEn: [
+      'Allow, Deny and a reply from a notification act only on the request the notification was made for. When it no longer waits, the session opens and what you typed is kept (#317).',
+      'A page that starts with many comments no longer freezes the app (#302).',
+    ],
+    itemsZh: [
+      '在通知里允许、拒绝或回复，只会作用于这条通知对应的请求；它不再等待时会打开会话，并保留你打的字（#317）。',
+      '打开开头注释很多的页面时，应用不再卡死（#302）。',
+    ],
+  },
+  {
     version: '0.1.23',
     date: '2026-12',
     itemsEn: [

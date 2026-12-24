@@ -131,24 +131,40 @@ class SecurityLockStore {
     }
   }
 
-  onForeground(): void {
-    if (!this.loaded) {
+  /**
+   * Locks the app if it was away for as long as the setting allows. Whatever opens the app from outside
+   * calls this before it is taken in: it can arrive before the app is in front again.
+   */
+  lockIfDue(): void {
+    if (!this.loaded || this.locked || this.backgroundedAt === null) {
       return;
     }
     this.probeCapabilities();
-    const bgAt = this.backgroundedAt;
-    this.backgroundedAt = null;
-    if (this.locked && !hasAnyEnrolledAuth(this.capability)) {
-      this.locked = false;
-    } else if (!this.locked && shouldLockOnForeground(
+    if (!shouldLockOnForeground(
       this.config.enabled,
-      bgAt,
+      this.backgroundedAt,
       this.monotonicMs(),
       this.config.timeoutMs,
       this.capability,
     )) {
-      this.locked = true;
-      this.lastErrorCode = 0;
+      return;
+    }
+    this.backgroundedAt = null;
+    this.locked = true;
+    this.lastErrorCode = 0;
+    this.publish();
+    this.applyWindowPrivacy();
+  }
+
+  onForeground(): void {
+    if (!this.loaded) {
+      return;
+    }
+    this.lockIfDue();
+    this.backgroundedAt = null;
+    this.probeCapabilities();
+    if (this.locked && !hasAnyEnrolledAuth(this.capability)) {
+      this.locked = false;
     }
     this.publish();
     this.applyWindowPrivacy();
