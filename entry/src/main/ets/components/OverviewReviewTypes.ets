@@ -280,6 +280,20 @@ export function reviewItemAnswerId(item: UnifiedReviewItem): string {
   return item.inboxItem?.id ?? '';
 }
 
+/** Whether `sentTo`, the id an answer is sent with, belongs to this item. */
+export function reviewItemTakes(item: UnifiedReviewItem, sentTo: string): boolean {
+  if (sentTo.length === 0) return false;
+  const request = item.needItem?.request;
+  if (request !== undefined) {
+    const entry = request.entry;
+    return [
+      request.id, request.entryId, entry?.permission?.requestId, entry?.question?.requestId,
+      entry?.botChannelReply?.replyId, entry?.botWorkRequest?.permission?.requestId,
+    ].includes(sentTo);
+  }
+  return sentTo === (item.botRequest !== undefined ? item.botRequest.id : item.inboxItem?.id);
+}
+
 /**
  * Everything the pages draw from the item itself. A builder keeps the item it was called with, so
  * this is its `ForEach` key: a changed item is drawn anew, together with its buttons.

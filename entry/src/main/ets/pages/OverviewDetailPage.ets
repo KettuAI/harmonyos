@@ -11,6 +11,8 @@
 // - Sticky bottom unified action dock + Undo toast
 
 import {
+  AnswerNotShown,
+  DrawnItem,
   ReviewDesk,
   agentInboxPreferredImageBlob,
   agentInboxRecommendedOption,
@@ -31,6 +33,7 @@ import {
   preferredPlanOptionId,
   resolveHomeMessagePrimary,
   resolveHomeMessageSentFeedback,
+  sendAnswer,
 } from '@kettu/kit';
 import type {
   AgentInboxAnswer,
@@ -39,6 +42,7 @@ import type {
   AgentInboxItem,
   AgentInboxOption,
   AgentInboxTone,
+  AnswerCheck,
   BotDeliveryAction,
   BotDeliveryCheck,
   BotRequest,
@@ -87,12 +91,14 @@ import {
   reviewItemSubtitle,
   reviewItemTagLabel,
   reviewItemIsMonoTitle,
+  reviewItemTakes,
   reviewItemTitle,
   reviewItemTone,
 } from '../components/OverviewReviewTypes';
 import type { UnifiedReviewItem } from '../components/OverviewReviewTypes';
 import { QuestionCard } from '../components/QuestionCard';
 import { RequestDock } from '../components/RequestDock';
+import { ReviewItemTitle } from '../components/ReviewItemTitle';
 import { GenUiCard } from '../components/WorkflowGenUiCards';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { BackArrow } from '../components/BackStep';
@@ -143,11 +149,17 @@ export struct OverviewDetailPage {
   @State compareInitialOptionId: string = '';
   @State compareHostId: string = '';
   @State compareSessionId: string = '';
+  private compareCheck: AnswerCheck | undefined = undefined;
 
   private desk: ReviewDesk<UnifiedReviewItem> = new ReviewDesk<UnifiedReviewItem>(
     (item: UnifiedReviewItem): string => item.key,
     reviewItemAnswerId,
+    reviewItemTakes,
   );
+  /** The item on the screen, as its title tells; see `ReviewItemTitle`. */
+  private drawn: DrawnItem = new DrawnItem();
+  /** Counts how often the item was drawn anew because the screen did not match its buttons. */
+  @State redraws: number = 0;
   private refreshTimer: number = -1;
 
   aboutToAppear(): void {
@@ -205,23 +217,40 @@ export struct OverviewDetailPage {
   }
 
   /**
-   * Checked before anything is sent: the item the button belongs to is the one shown, and it still
-   * asks the same. Otherwise nothing is sent and the page shows how things are now.
+   * Checked at the tap: the item the button belongs to is the one on the screen, and it still asks
+   * the same. Otherwise nothing is sent and the page shows how things are now.
    */
   private mayAnswer(item: UnifiedReviewItem): boolean {
-    if (this.desk.mayAnswer(item, this.queueItems())) return true;
-    this.store.showToast(overviewStrings(this.lang).detailItemChanged, '', undefined, 'alert');
-    this.refreshQueue();
+    if (this.desk.mayAnswer(item, this.drawn.id, this.queueItems())) return true;
+    this.reloadItem();
     return false;
   }
 
+  /** Goes along with an answer of `item` to where it is sent, and stops it there. */
+  private checkFor(item: UnifiedReviewItem): AnswerCheck {
+    return (sentTo: string): void => {
+      if (this.desk.maySend(item, this.drawn.id, sentTo)) return;
+      this.reloadItem();
+      throw new AnswerNotShown(overviewStrings(this.lang).detailItemChanged);
+    };
+  }
+
+  /** Nothing was sent. Says so, and draws the item anew, text and buttons. */
+  private reloadItem(): void {
+    this.store.showToast(overviewStrings(this.lang).detailItemChanged, '', undefined, 'alert');
+    this.redraws += 1;
+    this.refreshQueue();
+  }
+
   /** Sends an answer given on a card of the page, then moves on. */
-  private async answerOnCard(item: UnifiedReviewItem, send: () => Promise<void>): Promise<void> {
+  private async answerOnCard(item: UnifiedReviewItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
     if (this.submitting || !this.mayAnswer(item)) return;
     this.submitting = true;
     try {
-      await send();
+      await send(this.checkFor(item));
       this.advanceAfterResolve(item.key);
+    } catch (err) {
+      if (!(err instanceof AnswerNotShown)) throw err as Error;
     } finally {
       this.endSubmitting();
     }
@@ -372,6 +401,7 @@ export struct OverviewDetailPage {
         perm.requestId,
         option.optionId,
         note.length > 0 ? note : undefined,
+        this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
         this.store.showToast(err);
@@ -416,6 +446,8 @@ export struct OverviewDetailPage {
         4,
       );
       this.advanceAfterResolve(item.key);
+    } catch (err) {
+      if (!(err instanceof AnswerNotShown)) throw err as Error;
     } finally {
       this.endSubmitting();
     }
@@ -446,6 +478,7 @@ export struct OverviewDetailPage {
         perm.requestId,
         optionId,
         note.length > 0 ? note : undefined,
+        this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
         this.store.showToast(err);
@@ -484,6 +517,8 @@ export struct OverviewDetailPage {
         4,
       );
       this.advanceAfterResolve(item.key);
+    } catch (err) {
+      if (!(err instanceof AnswerNotShown)) throw err as Error;
     } finally {
       this.endSubmitting();
     }
@@ -502,7 +537,7 @@ export struct OverviewDetailPage {
         const question = await discardQuestion(this.store, {
           hostId: req.hostId, requestId: req.id, targetHostId: req.targetHostId, sessionId: req.sessionId,
           branch: req.branch, summary: req.delivery?.summary || req.title,
-        }, this.lang);
+        }, this.lang, this.checkFor(item));
         // Reading the worktree took a while, and the request may be settled by now.
         if (!this.mayAnswer(item)) return;
         if (question !== undefined) {
@@ -511,9 +546,10 @@ export struct OverviewDetailPage {
           return;
         }
       }
-      await this.store.botDeliveryAction(req.hostId, req.id, action);
+      await this.store.botDeliveryAction(req.hostId, req.id, action, undefined, this.checkFor(item));
       this.finishBotDelivery(item, req, action, overviewStrings(this.lang).toastBotDeliveryDone);
     } catch (err) {
+      if (err instanceof AnswerNotShown) return;
       const msg = (err as Error)?.message ?? 'Request failed';
       this.store.showToast(msg);
     } finally {
@@ -552,9 +588,9 @@ export struct OverviewDetailPage {
     const label = explicitLabel ?? defaultAgentInboxAnswerLabel(msg, answer, zh);
     try {
       if (answer === 'archive') {
-        await this.store.archiveAgentInbox(item.hostId, msg.id);
+        await this.store.archiveAgentInbox(item.hostId, msg.id, this.checkFor(item));
       } else {
-        await this.store.answerAgentInbox(item.hostId, msg.id, answer, label);
+        await this.store.answerAgentInbox(item.hostId, msg.id, answer, label, this.checkFor(item));
       }
       const feedback = resolveHomeMessageSentFeedback(msg, answer);
       const toastText = feedback === 'archived'
@@ -581,6 +617,7 @@ export struct OverviewDetailPage {
       );
       this.advanceAfterResolve(item.key);
     } catch (err) {
+      if (err instanceof AnswerNotShown) return;
       const errMsg = (err as Error)?.message ?? 'Request failed';
       this.store.showToast(errMsg);
     } finally {
@@ -675,7 +712,7 @@ export struct OverviewDetailPage {
             ForEach(
               this.stageItems(),
               (item: UnifiedReviewItem) => { this.Stage(item); },
-              (item: UnifiedReviewItem): string => reviewItemRevision(item, this.lang),
+              (item: UnifiedReviewItem): string => `${this.redraws}/${reviewItemRevision(item, this.lang)}`,
             );
           }
           .width('100%')
@@ -709,6 +746,7 @@ export struct OverviewDetailPage {
           lang: this.lang,
           textSizeIndex: this.textStep(),
           isDark: this.isDark,
+          check: this.compareCheck,
           onDismiss: (): void => { this.compareDecision = null; },
         });
       }
@@ -965,14 +1003,15 @@ export struct OverviewDetailPage {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
-      Text(reviewItemTitle(item, this.lang))
-        .fontSize(scaledFont(19, this.textStep()))
-        .fontWeight(FontWeight.Bold)
-        .fontColor(this.palette.ink)
-        .lineHeight(scaledFont(25, this.textStep()))
+      ReviewItemTitle({
+        title: reviewItemTitle(item, this.lang),
+        itemId: this.desk.idOf(item),
+        palette: this.palette,
+        textSizeIndex: this.textStep(),
         // The whole command stands in the body.
-        .maxLines(reviewItemIsMonoTitle(item, this.lang) ? 3 : 1000)
-        .textOverflow({ overflow: TextOverflow.Ellipsis });
+        lines: reviewItemIsMonoTitle(item, this.lang) ? 3 : 1000,
+        drawn: this.drawn,
+      });
 
       if (reviewItemSubtitle(item, this.store.hosts.length > 1).length > 0) {
         Text(reviewItemSubtitle(item, this.store.hosts.length > 1))
@@ -1085,6 +1124,7 @@ export struct OverviewDetailPage {
         hideReplyInstead: true,
         inSheet: true,
         onOpenRequest: (): void => { if (need.sessionId !== undefined) this.onOpenSession(need.sessionId); },
+        check: this.checkFor(item),
         onAnswered: (): void => {
           this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
           this.store.recordOverviewResolved({
@@ -1104,6 +1144,7 @@ export struct OverviewDetailPage {
           this.advanceAfterResolve(item.key);
         },
         onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
+          this.compareCheck = this.checkFor(item);
           this.compareDecision = decEntry;
           this.compareInitialOptionId = selectedOptionId;
           this.compareHostId = need.hostId;
@@ -1121,8 +1162,8 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-          this.answerOnCard(item, async (): Promise<void> => {
-            await this.store.submitQuestion(need.sessionId!, requestId, answers);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
+            await this.store.submitQuestion(need.sessionId!, requestId, answers, check);
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
           }),
       });
@@ -1135,13 +1176,13 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-          this.answerOnCard(item, async (): Promise<void> => {
-            await this.store.submitElicitationForm(need.sessionId!, requestId, values);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
+            await this.store.submitElicitationForm(need.sessionId!, requestId, values, check);
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
           }),
         onRespondOption: (requestId: string, optionId: string): Promise<void> =>
-          this.answerOnCard(item, async (): Promise<void> => {
-            await this.store.resolvePermission(need.sessionId!, requestId, optionId);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
+            await this.store.resolvePermission(need.sessionId!, requestId, optionId, undefined, check);
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
           }),
       });
@@ -1153,6 +1194,7 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         palette: this.palette,
         lang: this.lang,
+        check: this.checkFor(item),
         onAnswered: (): void => this.advanceAfterResolve(item.key),
       });
     } else if (req !== undefined && req.kind === 'bot_work_request' && req.entry?.botWorkRequest !== undefined) {
@@ -1163,6 +1205,7 @@ export struct OverviewDetailPage {
         palette: this.palette,
         lang: this.lang,
         onOpenSession: (fid: string): void => this.onOpenSession(fid),
+        check: this.checkFor(item),
         onAnswered: (): void => this.advanceAfterResolve(item.key),
       });
     } else if (req !== undefined && req.kind === 'genui' && req.entry?.genUi !== undefined && need.sessionId !== undefined) {
@@ -1181,11 +1224,12 @@ export struct OverviewDetailPage {
           state: GenUiStateMap,
           label?: string,
           summary?: string,
-        ): Promise<void> => this.answerOnCard(item, async (): Promise<void> => {
-          await this.store.genUiSubmit(need.sessionId!, entryId, action, state, label, summary);
+        ): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
+          await sendAnswer(entryId, check, (): Promise<void> =>
+            this.store.genUiSubmit(need.sessionId!, entryId, action, state, label, summary));
         }),
-        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (): Promise<void> => {
-          await this.store.genUiDismiss(need.sessionId!, entryId);
+        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
+          await sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(need.sessionId!, entryId));
         }),
         onPromote: (entryId: string): Promise<string | undefined> =>
           this.store.genUiPromote(need.sessionId!, entryId),

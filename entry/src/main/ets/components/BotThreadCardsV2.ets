@@ -30,6 +30,7 @@ import {
 } from '@kettu/kit';
 import type {
   AllowStep,
+  AnswerCheck,
   BotChannelReplyEntry,
   BotDelivery,
   BotDeliveryAction,
@@ -967,6 +968,8 @@ export struct BotChannelReplyCard {
   @State editedBody: string = '';
   @State busy: boolean = false;
   @State actionError: string = '';
+  /** Asked right before an answer is sent; throws to stop it. */
+  check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
 
   private destination(): string {
@@ -992,7 +995,8 @@ export struct BotChannelReplyCard {
     this.busy = true;
     this.actionError = '';
     try {
-      await this.store.answerBotChannelReply(this.hostId, this.entry.botId, this.entry.replyId, sendToChannel, customText);
+      await this.store.answerBotChannelReply(
+        this.hostId, this.entry.botId, this.entry.replyId, sendToChannel, customText, this.check);
       this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
@@ -1192,6 +1196,8 @@ export struct BotWorkRequestCard {
   @State actionError: string = '';
   @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
+  /** Asked right before an answer is sent; throws to stop it. */
+  check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
 
   private isDestructiveWorkPermission(): boolean {
@@ -1303,7 +1309,7 @@ export struct BotWorkRequestCard {
     this.busy = true;
     this.actionError = '';
     try {
-      await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId);
+      await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId, undefined, this.check);
       this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
