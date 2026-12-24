@@ -21,6 +21,7 @@ import type {
   ThreadEntry,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -507,6 +508,7 @@ export struct ThreadSessionMessageCard {
   @Prop isDark: boolean = false;
   onOpenSession?: (fullSessionId: string) => void;
   onOpenLocalLink?: (rawTarget: string) => void;
+  threadRefs?: ThreadRefDirectory;
 
   private zh(): boolean {
     return this.language === 'zh-CN';
@@ -601,6 +603,7 @@ export struct ThreadSessionMessageCard {
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
           onOpenLocalLink: this.onOpenLocalLink,
+          threadRefs: this.threadRefs,
         });
       }
       .width('100%')
@@ -645,6 +648,7 @@ export struct ThreadSessionMessageCard {
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
             onOpenLocalLink: this.onOpenLocalLink,
+            threadRefs: this.threadRefs,
           });
         }
         .width('100%')
