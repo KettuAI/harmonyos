@@ -6,7 +6,7 @@
 // 3. Recent Deliveries (last 24h read-only: PR / completed delivery list + horizontal Artifact strip)
 // 4. Bots Status & Upcoming Routines (with one-tap Run now; auto-hidden when unconfigured)
 
-import { hostMemoryPercent, nextScheduleRuns } from '@kettu/kit';
+import { botFaceKey, hostMemoryPercent, nextScheduleRuns } from '@kettu/kit';
 import type {
   ArtifactSummary,
   BotView,
@@ -1056,7 +1056,7 @@ export struct OverviewPanoramaView {
                 }
                 .width('100%');
               },
-              (bot: BotView): string => `${bot.hostId}/${bot.id}:${bot.status}:${bot.activeCount}`,
+              (bot: BotView): string => `${bot.hostId}/${bot.id}:${bot.status}:${bot.activeCount}:${botFaceKey(bot)}`,
             );
           }
           .width('100%')

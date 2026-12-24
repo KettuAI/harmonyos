@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
+import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 import { HostCallError, HostSessions } from '../main/ets/state/HostSessions.ts';
 import { AttachmentDraft, restoredTile } from '../main/ets/state/AttachmentDraft.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
@@ -121,6 +122,18 @@ test('an event that says nothing or is unknown is not passed on', () => {
   }
 });
 
+test('a Bot renamed or given another avatar on the computer is drawn again in every list', () => {
+  const bot = { id: 'b1', name: 'Bot', avatar: { kind: 'image', file: 'avatar.1.png' } };
+  const key = kit.botFaceKey(bot);
+  assert.equal(kit.botFaceKey({ ...bot, status: 'running' }), key);
+  assert.notEqual(kit.botFaceKey({ ...bot, name: 'Other' }), key);
+  assert.notEqual(kit.botFaceKey({ ...bot, avatar: { kind: 'image', file: 'avatar.2.png' } }), key);
+  for (const [file, lists] of [['components/HomeBotsStrip', 2], ['components/OverviewPanoramaView', 1], ['pages/ProjectPage', 1], ['pages/HostMemoryPage', 1]]) {
+    const source = read(`${file}.ets`);
+    assert.equal(source.split('${botFaceKey(bot)}').length - 1, lists, file);
+  }
+});
+
 function storeClass() {
   const source = stripTypeScriptTypes(storeSource.replace(/^@Observed\r?\n/gm, ''))
     .replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
@@ -129,7 +142,7 @@ function storeClass() {
     buildGlobalNeedItems, isSessionPending, pendingAskReadKey, listAllAgentProviders, listModelProviders,
     writeAppearancePref: () => {},
     APPEARANCE_KEY_STAR_RECORD: 'star', util: { generateRandomUUID: randomUUID },
-    readDraft: () => ({ text: '', held: [] }), writeDraft: async () => {},
+    ...drafts, PreferencesDraftStorage: class { read() { return ''; } async write() {} },
   };
   return new Function(...Object.keys(deps), source + '\nreturn AppStore;')(...Object.values(deps));
 }

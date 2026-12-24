@@ -217,6 +217,14 @@ export interface BotAvatar {
   crop?: BotAvatarCrop;
 }
 
+/**
+ * What a row shows of a Bot besides its state. It belongs in the key of every list of Bots: a row
+ * whose key stays the same keeps the name and avatar it was first drawn with.
+ */
+export function botFaceKey(bot: BotView): string {
+  return `${JSON.stringify(bot.avatar)}:${bot.name}`;
+}
+
 export function defaultBotAvatar(): BotAvatar {
   return { kind: 'preset', preset: 'fox', palette: 'fox' };
 }

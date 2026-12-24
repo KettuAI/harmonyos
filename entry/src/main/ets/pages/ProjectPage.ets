@@ -8,6 +8,7 @@
 
 import { common } from '@kit.AbilityKit';
 import {
+  botFaceKey,
   buildHomeGroups,
   groupProjectSessions,
   homeNodeMatchesQuery,
@@ -1020,7 +1021,7 @@ export struct ProjectPage {
                     quiet: true,
                     reduceMotion: this.store.reduceMotion,
                   });
-                }, (bot: BotView): string => bot.id);
+                }, (bot: BotView): string => `${bot.id}:${bot.status}:${botFaceKey(bot)}`);
               }
               .height(34)
               .padding({ left: 6, right: 6 })
