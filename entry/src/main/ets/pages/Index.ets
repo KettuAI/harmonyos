@@ -17,6 +17,7 @@ import {
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
+  resolveThemeColorModePolicy,
 } from '@kettu/kit';
 import type {
   AdaptiveLayoutMetrics,
@@ -32,7 +33,6 @@ import type {
   PairingQueueNotificationSummary,
   PendingPairingCard,
   PermissionOption,
-  QuestionAnswer,
   RecordedSpan,
   Routine,
   RoutineExample,
@@ -75,6 +75,8 @@ import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
 import { noticedRequest } from '../state/NotificationAnswers';
+import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
+import { systemColorMode } from '../state/SystemColorMode';
 import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
@@ -347,10 +349,12 @@ struct Index {
   @State shellReady: boolean = false;
   @State @Watch('syncActiveMainTab') currentTab: number = 0;
   @State tabScrolled: boolean = false;
+  /** Where waiting requests show now; empty on a page without them. */
+  private requestPlace: string = 'home:0';
   @State computerPickerOpen: boolean = false;
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
-  @State navStack: NavRoute[] = [];
+  @State @Watch('syncRequestPlace') navStack: NavRoute[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
   @State botCreateTrigger: number = 0;
@@ -381,11 +385,14 @@ struct Index {
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
-  private isDark(): boolean {
-    const pinned: ThemeMode | null = this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
+  private pinnedMode(): ThemeMode | null {
+    return this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
       ? this.themePinnedMode as ThemeMode
       : null;
-    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, pinned);
+  }
+
+  private isDark(): boolean {
+    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, this.pinnedMode());
   }
 
   private palette(): ThemePalette {
@@ -697,8 +704,10 @@ struct Index {
     return true;
   }
 
-  // Light status-bar glyphs over dark grounds, dark ones over light grounds.
+  // Light status-bar glyphs over dark grounds, dark ones over light grounds. The system's own dialogs
+  // and menus get the same mode.
   syncStatusBar(): void {
+    systemColorMode.show(resolveThemeColorModePolicy(this.store.themePreference, this.pinnedMode()).effectiveOverride);
     const win = AppStorage.get<window.Window>(MAIN_WINDOW_KEY);
     if (win === undefined) return;
     const dark = this.isDark();
@@ -1431,6 +1440,18 @@ struct Index {
   syncActiveMainTab(): void {
     const active = (!this.splashActive && !this.security.locked) ? this.currentTab : -1;
     AppStorage.setOrCreate<number>(BOT_AVATAR_ACTIVE_TAB_KEY, active);
+    this.syncRequestPlace();
+  }
+
+  /** Home, a project, Overview or an item of it came up, also on the way back: what waits is read again. */
+  syncRequestPlace(): void {
+    const top = this.topRoute();
+    const kind: string = top !== undefined ? top.kind : (this.currentTab === 0 ? 'home' : '');
+    const shows = kind === 'home' || kind === 'project' || kind === 'overview' || kind === 'overview_detail';
+    const place = shows ? `${kind}:${top?.id ?? 0}` : '';
+    if (place === this.requestPlace) return;
+    this.requestPlace = place;
+    if (place.length > 0) this.store.requestsCameUp();
   }
 
   syncHostNetwork(): void {
@@ -1654,9 +1675,13 @@ struct Index {
     if (this.security.locked || this.pendingNotificationAction.length === 0) return;
     const raw = this.pendingNotificationAction;
     this.pendingNotificationAction = '';
-    const link = this.parsePendingEnvelope(raw);
-    if (link === null) return;
-    void this.handleNotificationActionLink(link);
+    let press: NoticePress | undefined;
+    try {
+      press = (JSON.parse(raw) as PendingPressEnvelope).press;
+    } catch {
+      return;
+    }
+    if (press !== undefined) void this.handleNoticePress(press);
   }
 
   private routeExternalDeepLink(link: ExternalDeepLink): void {
@@ -1731,61 +1756,48 @@ struct Index {
     return undefined;
   }
 
-  private async handleNotificationActionLink(link: ExternalDeepLink): Promise<void> {
-    const action = link.action ?? 'open';
-    const fullSessionId = this.qualifyDeepLinkSessionId(link.hostId, link.sessionId);
-    if (action === 'mute' && fullSessionId.length > 0) {
-      await this.store.setSessionMuted(fullSessionId, true);
+  /** Does what a button of a notification says to the request it shows; otherwise its session opens. */
+  private async handleNoticePress(press: NoticePress): Promise<void> {
+    const sessionId = press.sessionId;
+    if (sessionId.length === 0) {
+      this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
       return;
     }
-    const target = noticedRequest(this.store.globalNeedItems(), fullSessionId, link.requestId);
-    if (target === undefined) this.tellIfGone(fullSessionId, link.requestId);
-    if ((action === 'allow' || action === 'deny') && fullSessionId.length > 0) {
-      const perm = target?.request?.entry?.permission;
+    if (press.action === 'mute' && this.store.isHostConnected(sessionId.split('/')[0]) &&
+      await this.store.setSessionMuted(sessionId, true)) {
+      return;
+    }
+    const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
+    if (target === undefined) this.tellIfGone(sessionId, press.requestId);
+    const entry = target?.hostOnline === true ? target.request?.entry : undefined;
+    if (press.action === 'allow' || press.action === 'deny') {
+      const perm = entry?.permission;
       // The request may have changed since the notification was posted, so the same rule decides again.
-      const mayAnswer = perm !== undefined && (action === 'deny' ||
+      const mayAnswer = perm !== undefined && (press.action === 'deny' ||
         (!isDestructivePermission(perm) &&
           permissionNotice(perm, target?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
       if (perm !== undefined && mayAnswer) {
-        const chosen = this.pickNotificationPermissionOption(perm.options, action === 'allow');
+        const chosen = this.pickNotificationPermissionOption(perm.options, press.action === 'allow');
         if (chosen !== undefined) {
-          await this.store.resolvePermission(fullSessionId, perm.requestId, chosen.optionId);
+          await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
           return;
         }
       }
-      this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
+    }
+    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined &&
+      await this.store.submitTypedReply(sessionId, entry.question.requestId, press.replyText)) {
       return;
     }
-    if (action === 'reply' && fullSessionId.length > 0) {
-      const replyText = (link.replyText ?? '').trim();
-      if (replyText.length > 0) {
-        const q = target?.request?.entry?.question;
-        if (q !== undefined) {
-          const answers: QuestionAnswer[] = [{ question: 0, choices: [], text: replyText }];
-          await this.store.submitQuestion(fullSessionId, q.requestId, answers);
-          return;
-        }
-        this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
-        this.store.setDraft(fullSessionId, replyText);
-        return;
-      }
-    }
-    if (fullSessionId.length > 0) {
-      this.openSessionWithExternalPlan(fullSessionId, link.entryId ?? '');
-    } else if (link.taskId !== undefined && link.hostId !== undefined) {
-      this.openTask(link.hostId, link.taskId);
-    } else if (link.botId !== undefined && link.hostId !== undefined) {
-      this.openBot(link.hostId, link.botId);
-    } else if (link.routineId !== undefined && link.hostId !== undefined) {
-      this.openRoutine(link.hostId, link.routineId);
-    } else {
-      this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
+    this.openSessionWithExternalPlan(sessionId, press.entryId);
+    if (press.replyText.length > 0) {
+      const draft = this.store.draftText(sessionId);
+      this.store.setDraft(sessionId, draft.length > 0 ? `${draft}\n${press.replyText}` : press.replyText);
     }
   }
 
   /** A button of a notification found its request gone, or the app has only just started and does not know yet. */
-  private tellIfGone(sessionId: string, requestId: string | undefined): void {
-    if (sessionId.length === 0 || requestId === undefined) return;
+  private tellIfGone(sessionId: string, requestId: string): void {
+    if (requestId.length === 0) return;
     this.noticeSessionId = sessionId;
     this.noticeRequestId = requestId;
     this.noticeAt = Date.now();
