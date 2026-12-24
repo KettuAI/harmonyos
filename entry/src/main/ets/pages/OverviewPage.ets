@@ -1005,6 +1005,7 @@ export struct OverviewPage {
       this.store.botById(item.botRequest.hostId, item.botRequest.botId) !== undefined) {
       BotAvatarView({
         avatar: this.store.botById(item.botRequest.hostId, item.botRequest.botId)!.avatar,
+        customImageUrl: this.store.botAvatarUrl(item.botRequest.hostId, item.botRequest.botId),
         avatarSize: 32,
         status: 'needs_you',
         fallbackName: this.store.botById(item.botRequest.hostId, item.botRequest.botId)!.name,
@@ -1018,6 +1019,7 @@ export struct OverviewPage {
       this.store.botById(item.hostId, item.inboxItem.botId) !== undefined) {
       BotAvatarView({
         avatar: this.store.botById(item.hostId, item.inboxItem.botId)!.avatar,
+        customImageUrl: this.store.botAvatarUrl(item.hostId, item.inboxItem.botId),
         avatarSize: 32,
         status: 'idle',
         fallbackName: this.store.botById(item.hostId, item.inboxItem.botId)!.name,

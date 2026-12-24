@@ -5,6 +5,7 @@
 import { LengthMetricsUnit } from '@kit.ArkUI';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import {
+  botAvatarTilePalette,
   BOT_FIGURE_DONE_MS,
   botAvatarTileBg,
   botAvatarTileFg,
@@ -717,7 +718,11 @@ export struct BotAvatarView {
   }
 
   private paletteKey(): BotAvatarPalette {
-    return this.avatar.palette ?? 'fox';
+    return botAvatarTilePalette(this.avatar);
+  }
+
+  private hasPicture(): boolean {
+    return this.avatar.kind === 'image' || this.avatar.kind === 'pack';
   }
 
   private initials(): string {
@@ -759,7 +764,7 @@ export struct BotAvatarView {
   build() {
     Stack({ alignContent: Alignment.BottomEnd }) {
       Stack({ alignContent: Alignment.Center }) {
-        if (this.avatar.kind === 'image' && this.customImageUrl.length > 0) {
+        if (this.hasPicture() && this.customImageUrl.length > 0) {
           Image(this.customImageUrl)
             .width(this.avatarSize)
             .height(this.avatarSize)
@@ -772,11 +777,11 @@ export struct BotAvatarView {
               x: (this.avatar.crop?.x ?? 0) * this.avatarSize,
               y: (this.avatar.crop?.y ?? 0) * this.avatarSize,
             });
-        } else if (this.avatar.kind === 'monogram' || this.avatar.kind === 'image') {
+        } else if (this.avatar.kind === 'monogram' || this.hasPicture()) {
           Text(this.initials())
             .fontSize(this.avatarSize * (this.initials().length > 1 ? 0.36 : 0.44))
             .fontWeight(FontWeight.Bold)
-            .fontColor(botAvatarTileFg(this.avatar.kind === 'image' ? 'slate' : this.paletteKey(), this.isDark))
+            .fontColor(botAvatarTileFg(this.paletteKey(), this.isDark))
             .maxLines(1);
         } else {
           BotFigureCanvas({
@@ -801,7 +806,7 @@ export struct BotAvatarView {
       .height(this.avatarSize)
       .borderRadius(this.radius())
       .clip(true)
-      .backgroundColor(botAvatarTileBg(this.avatar.kind === 'image' ? 'slate' : this.paletteKey(), this.isDark))
+      .backgroundColor(botAvatarTileBg(this.paletteKey(), this.isDark))
       .border({ width: 0.5, color: this.palette.line })
       .opacity(this.status === 'paused' ? 0.55 : 1)
       .grayscale(this.status === 'paused' ? 1 : 0);
