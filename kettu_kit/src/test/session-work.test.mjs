@@ -93,6 +93,29 @@ test('a turn held open has not ended yet, and one the user stopped says nothing'
   assert.equal(turnNotice(runs, session({ permissionCount: 1 })), null);
 });
 
+test('a session that only started has finished nothing, and one that fails to start says so', () => {
+  const starts = session({ status: 'starting', lastTurn: null, stillRunning: null });
+  assert.equal(turnNotice(starts, session({ lastTurn: null, stillRunning: null })), null);
+  assert.equal(turnNotice(session({ status: 'starting', lastTurn: undefined }), session({ lastTurn: undefined })), null);
+  assert.equal(turnNotice(starts, session({ status: 'closed', lastTurn: null })), null);
+  assert.equal(turnNotice(starts, session({ status: 'failed', lastTurn: null })), 'failed');
+  assert.equal(turnNotice(starts, session({ attention: 'error', lastTurn: null })), 'failed');
+  // Its first turn may be over by the time the app hears of it again.
+  assert.equal(turnNotice(starts, session()), 'finished');
+  const runs = session({ status: 'running', lastTurn: null });
+  assert.equal(turnNotice(starts, runs), null);
+  assert.equal(turnNotice(runs, session()), 'finished');
+});
+
+test('an older session that starts again does not finish its last turn twice', () => {
+  const starts = session({ status: 'starting' });
+  assert.equal(turnNotice(starts, session()), null);
+  assert.equal(turnNotice(starts, session({ stillRunning: left(1) })), null);
+  const erred = { lastTurn: { reason: 'error', endedAt: 1 } };
+  assert.equal(turnNotice(session({ status: 'starting', ...erred }), session(erred)), null);
+  assert.equal(turnNotice(starts, session({ lastTurn: { reason: 'end_turn', endedAt: 9 } })), 'finished');
+});
+
 test('the words are those of the desktop and iPhone', () => {
   assert.equal(repliedText(1, 'en'), 'Replied, 1 background task still running');
   assert.equal(repliedText(2, 'en'), 'Replied, 2 background tasks still running');
