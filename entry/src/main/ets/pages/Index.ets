@@ -69,6 +69,9 @@ import {
   DEMO_MAC_HOST_ID,
   DEMO_PROJECT_HARMONY,
   DEMO_SWARM_DONE_SESSION_ID,
+  PIN_DEMO_LEGACY_SESSION_ID,
+  PIN_DEMO_MAC_ID,
+  PIN_DEMO_RELEASE_SESSION_ID,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
@@ -348,6 +351,7 @@ struct Index {
   @StorageLink(SECURITY_LOCK_STATE_KEY) @Watch('onSecurityChange') security: SecurityLockSnapshot = emptySecuritySnapshot();
   @State @Watch('syncStatusBar') store: AppStore = new AppStore();
   @State demoOnboardingStep: string = '';
+  @State demoPinSessionId: string = '';
   // Animated launch splash covering the live app beneath until it flies out.
   @State @Watch('syncActiveMainTab') splashActive: boolean = true;
   @State shellReady: boolean = false;
@@ -1417,18 +1421,45 @@ struct Index {
     this.syncActiveMainTab();
     this.syncHostNetwork();
     this.syncHostAccount();
-    this.store.restoreHosts();
-    this.applyDemoLaunch();
-    this.consumePairingLink();
-    this.consumeDeepLink();
-    this.consumeNotificationAction();
-    this.store.syncNotificationsNow();
-    if (this.demoLaunchJson.length === 0) {
+    if (this.hasActiveDemoLaunch()) {
+      this.applyDemoLaunch();
+    } else {
+      this.store.restoreHosts();
+      this.consumePairingLink();
+      this.consumeDeepLink();
+      this.consumeNotificationAction();
+      this.store.syncNotificationsNow();
       void appUpdateStore.checkForUpdates(false, false);
     }
     setTimeout(() => {
       this.shellReady = true;
     }, 80);
+  }
+
+  private hasActiveDemoLaunch(): boolean {
+    if (this.demoLaunchJson.length === 0) return false;
+    try {
+      const cfg = JSON.parse(this.demoLaunchJson) as DemoLaunchConfig;
+      return cfg !== null && cfg.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private switchToDetachedDemoStore(): AppStore {
+    if (this.themeEventUnsub !== null) {
+      this.themeEventUnsub();
+      this.themeEventUnsub = null;
+    }
+    this.store.onHostConnected = null;
+    this.store.onNotificationStateChanged = null;
+    this.store.onTurnCompleted = null;
+    this.store.closeConnections();
+    const demoStore = new AppStore();
+    demoStore.demoOnly = true;
+    demoStore.deviceCache = null;
+    this.store = demoStore;
+    return demoStore;
   }
 
   aboutToDisappear(): void {
@@ -1495,24 +1526,42 @@ struct Index {
     this.splashActive = false;
     this.shellReady = true;
 
+    const demoStore = this.switchToDetachedDemoStore();
     if (cfg.lang === 'zh-CN' || cfg.lang === 'en') {
-      this.store.setLanguagePreference(cfg.lang);
+      demoStore.setLanguagePreference(cfg.lang);
     }
     if (cfg.theme === 'light' || cfg.theme === 'dark') {
-      this.store.setThemePreference(cfg.theme);
+      demoStore.setThemePreference(cfg.theme);
     }
     if (cfg.onboarding !== undefined && cfg.onboarding.length > 0) {
       this.clearRoutes();
-      this.store.resetForDemoOnboarding();
+      demoStore.resetForDemoOnboarding();
       this.demoOnboardingStep = cfg.onboarding;
       this.syncStatusBar();
       return;
     }
 
     this.demoOnboardingStep = '';
-    this.store.loadDemoHosts();
+    this.demoPinSessionId = '';
     const targetRoute = cfg.route ?? '';
     const targetThemeId = cfg.themeId ?? '';
+
+    if (targetRoute.startsWith('pin_')) {
+      demoStore.loadGlobalPinDemoHosts();
+      if (targetThemeId.length > 0) {
+        setTimeout((): void => {
+          themeStore.selectTheme(targetThemeId);
+          this.syncStatusBar();
+        }, 150);
+      }
+      setTimeout((): void => {
+        this.navigateToDemoRoute(targetRoute);
+      }, 320);
+      this.syncStatusBar();
+      return;
+    }
+
+    demoStore.loadDemoHosts();
 
     if (targetThemeId.length > 0) {
       setTimeout((): void => {
@@ -1530,6 +1579,60 @@ struct Index {
 
   private navigateToDemoRoute(route: string): void {
     this.clearRoutes();
+    if (route === 'pin_by_computer') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_flat') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('flat');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_one') {
+      this.store.pickComputer(PIN_DEMO_MAC_ID);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_tree') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_menu_modern') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.switchToTab(0);
+      setTimeout((): void => { this.demoPinSessionId = PIN_DEMO_RELEASE_SESSION_ID; }, 160);
+      return;
+    }
+    if (route === 'pin_menu_legacy') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.switchToTab(0);
+      setTimeout((): void => { this.demoPinSessionId = PIN_DEMO_LEGACY_SESSION_ID; }, 160);
+      return;
+    }
+    if (route === 'pin_session') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.openSessionInStack(PIN_DEMO_RELEASE_SESSION_ID);
+      return;
+    }
     if (route === 'home') {
       this.switchToTab(0);
       return;
@@ -3743,6 +3846,7 @@ struct Index {
                 topSpace: TAB_TOP_BAR_HEIGHT,
                 bottomSpace: this.dockSpace(true),
                 scopeHostId: this.store.selectedHostId ?? '',
+                demoPinSessionId: this.demoPinSessionId,
                 onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
                 onOpenTask: (hostId: string, taskId: string): void => this.openTask(hostId, taskId),
                 onOpenProject: (hostId: string, projectPath: string | null): void => this.openProject(hostId, projectPath),
