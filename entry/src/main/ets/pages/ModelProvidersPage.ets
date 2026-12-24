@@ -27,6 +27,7 @@ import {
   addModelEdit,
   addressEdit,
   addressFields,
+  firstSyncPicks,
   modelEdit,
   ProviderEdit,
   providerSaveQueue,
@@ -36,12 +37,15 @@ import {
   removeProviderNow,
   saveProviderEdit,
   saveProviderKey,
+  saveProviderKeyConfirmed,
   saveProviderSync,
   settingEdit,
+  syncGoneModels,
+  toggledPick,
   WaitingProviderEdit,
   withWaitingEdits,
 } from '../state/ProviderEdits';
-import type { ProviderAddressFields } from '../state/ProviderEdits';
+import type { ProviderAddressFields, ProviderSyncGone, ProviderSyncPicks } from '../state/ProviderEdits';
 import {
   changedProviderModels,
   createModelProvider,
@@ -124,6 +128,7 @@ export struct ModelProvidersPage {
   @State refreshingBalance: boolean = false;
   @State syncingModels: boolean = false;
   @State syncDiff: ProviderSyncModelsResult | null = null;
+  @State syncPicks: ProviderSyncPicks = { add: [], remove: [] };
   @State syncSheetOpen: boolean = false;
   @State addModelSheetOpen: boolean = false;
   @State newModelId: string = '';
@@ -280,6 +285,8 @@ export struct ModelProvidersPage {
         return t.providersSaveModelGone.replace('{model}', modelId);
       case 'model-exists':
         return t.providersSaveModelExists.replace('{model}', modelId);
+      case 'addresses-changed':
+        return t.providersSaveAddressesChanged;
       default:
         return t.providersSaveFailed.replace('{error}', error);
     }
@@ -459,6 +466,10 @@ export struct ModelProvidersPage {
 
   private async runConnectionTest(p: HostModelProvider): Promise<void> {
     if (this.testingConnection) return;
+    if (p.keyUnconfirmed === true) {
+      this.testResult = { ok: false, error: providersThemesStrings(this.lang).providersKeyUnconfirmed };
+      return;
+    }
     this.testingConnection = true;
     this.testResult = null;
     try {
@@ -479,6 +490,37 @@ export struct ModelProvidersPage {
       this.store.showToast(providersThemesStrings(this.lang).providersKeySet, '', undefined, 'check');
     }
     this.savingDetail = false;
+  }
+
+  private async useSavedKey(p: HostModelProvider): Promise<void> {
+    if (this.savingDetail) return;
+    this.savingDetail = true;
+    // The addresses on the page now, not the ones the computer may have when the request goes out.
+    const shown = p.endpoints;
+    if (await this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderKeyConfirmed(this.rpc(), p.id, shown))) {
+      if (this.selectedId === p.id) this.testResult = null;
+      this.store.showToast(providersThemesStrings(this.lang).providersKeySet, '', undefined, 'check');
+    }
+    this.savingDetail = false;
+  }
+
+  private savedAddresses(): string[] {
+    const ep = this.detail().endpoints;
+    const all: string[] = [];
+    for (const url of [ep.anthropic, ep.openaiChat, ep.openaiResponses, ep.gemini]) {
+      if (url !== undefined && !all.includes(url)) all.push(url);
+    }
+    return all;
+  }
+
+  private keyStatus(p: HostModelProvider): string {
+    const t = providersThemesStrings(this.lang);
+    if (!p.hasKey) return t.providersKeyMissing;
+    return p.keyUnconfirmed === true ? t.providersKeyNotUsed : t.providersKeySet;
+  }
+
+  private keyInUse(p: HostModelProvider): boolean {
+    return p.hasKey && p.keyUnconfirmed !== true;
   }
 
   private clearKey(p: HostModelProvider): void {
@@ -541,13 +583,18 @@ export struct ModelProvidersPage {
 
   private async runSyncModels(p: HostModelProvider): Promise<void> {
     if (this.syncingModels) return;
+    if (p.keyUnconfirmed === true) {
+      this.store.showToast(providersThemesStrings(this.lang).providersKeyUnconfirmed, '', undefined, 'alert');
+      return;
+    }
     this.syncingModels = true;
     try {
       const diff = await syncModelProviderModels(this.rpc(), p.id);
       // Another provider may be open by now, and these are not its models.
       if (this.selectedId !== p.id) return;
+      this.syncPicks = firstSyncPicks(diff);
       this.syncDiff = diff;
-      if (this.syncDiff.added.length === 0 && this.syncDiff.removed.length === 0 && this.syncDiff.updated.length === 0) {
+      if (diff.added.length === 0 && diff.removed.length === 0) {
         this.store.showToast(providersThemesStrings(this.lang).providersSyncNone, '', undefined, 'check');
       } else {
         this.syncSheetOpen = true;
@@ -561,10 +608,11 @@ export struct ModelProvidersPage {
 
   private async applySyncDiff(p: HostModelProvider): Promise<void> {
     const diff = this.syncDiff;
-    if (diff === null) return;
+    if (diff === null || !this.hasSyncPicks()) return;
+    const picks = this.syncPicks;
     this.syncSheetOpen = false;
     this.syncDiff = null;
-    await this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderSync(this.rpc(), p.id, diff));
+    await this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderSync(this.rpc(), p.id, diff, picks));
   }
 
   private async confirmRemoveProvider(p: HostModelProvider): Promise<void> {
@@ -613,6 +661,47 @@ export struct ModelProvidersPage {
     return out;
   }
 
+  private hasSyncPicks(): boolean {
+    return this.syncPicks.add.length + this.syncPicks.remove.length > 0;
+  }
+
+  private syncGone(): ProviderSyncGone[] {
+    return this.syncDiff === null ? [] : syncGoneModels(this.syncDiff, this.detail().models);
+  }
+
+  @Builder
+  private SyncPickMark(on: boolean) {
+    Row() {
+      if (on) {
+        KettuIcon({ icon: 'check', iconSize: 13, tint: '#FFFFFF' })
+      }
+    }
+    .width(20)
+    .height(20)
+    .justifyContent(FlexAlign.Center)
+    .borderRadius(6)
+    .backgroundColor(on ? this.palette.control : Color.Transparent)
+    .border({ width: on ? 0 : 1.5, color: this.palette.faint })
+  }
+
+  @Builder
+  private SyncPickText(name: string, note: string) {
+    Column({ space: 2 }) {
+      Text(name)
+        .fontSize(scaledFont(14, this.textScaleIndex))
+        .fontColor(this.palette.ink)
+        .width('100%')
+      if (note.length > 0) {
+        Text(note)
+          .fontSize(scaledFont(12, this.textScaleIndex))
+          .fontColor(this.palette.ink3)
+          .width('100%')
+      }
+    }
+    .layoutWeight(1)
+    .alignItems(HorizontalAlign.Start)
+  }
+
   @Builder
   private SyncDiffSheet() {
     Column({ space: 14 }) {
@@ -624,44 +713,67 @@ export struct ModelProvidersPage {
 
       if (this.syncDiff !== null) {
         Scroll() {
-          Column({ space: 10 }) {
-            ForEach(this.syncDiff.added, (m: ProviderModel) => {
-              Row({ space: 8 }) {
-                Text('+')
-                  .fontSize(scaledFont(13, this.textScaleIndex))
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.added)
-                Text(m.name ?? m.id)
-                  .fontSize(scaledFont(14, this.textScaleIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
-              }
-              .width('100%')
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-              .borderRadius(8)
-              .backgroundColor(this.palette.diffAdd)
-            }, (m: ProviderModel) => `add-${m.id}`)
+          Column({ space: 8 }) {
+            if (this.syncDiff.added.length > 0) {
+              Text(providersThemesStrings(this.lang).providersSyncNew)
+                .fontSize(scaledFont(12.5, this.textScaleIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink3)
+                .width('100%')
+              // The pick is in the key, as a row keeps the values it was built with.
+              ForEach(this.syncDiff.added, (m: ProviderModel) => {
+                Row({ space: 10 }) {
+                  this.SyncPickMark(this.syncPicks.add.includes(m.id))
+                  this.SyncPickText(m.name ?? m.id, '')
+                }
+                .width('100%')
+                .padding({ left: 10, right: 10, top: 10, bottom: 10 })
+                .borderRadius(8)
+                .backgroundColor(this.palette.subtle)
+                .accessibilityGroup(true)
+                .accessibilityChecked(this.syncPicks.add.includes(m.id))
+                .onClick(() => {
+                  this.syncPicks = { add: toggledPick(this.syncPicks.add, m.id), remove: this.syncPicks.remove };
+                })
+              }, (m: ProviderModel) => `add-${m.id}-${this.syncPicks.add.includes(m.id)}`)
+            }
 
-            ForEach(this.syncDiff.removed, (id: string) => {
-              Row({ space: 8 }) {
-                Text('−')
-                  .fontSize(scaledFont(13, this.textScaleIndex))
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(this.palette.removed)
-                Text(id)
-                  .fontSize(scaledFont(14, this.textScaleIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1)
+            if (this.syncDiff.removed.length > 0) {
+              Column({ space: 2 }) {
+                Text(providersThemesStrings(this.lang).providersSyncGone)
+                  .fontSize(scaledFont(12.5, this.textScaleIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink3)
+                  .width('100%')
+                Text(providersThemesStrings(this.lang).providersSyncGoneHint)
+                  .fontSize(scaledFont(12, this.textScaleIndex))
+                  .fontColor(this.palette.ink3)
+                  .width('100%')
               }
               .width('100%')
-              .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-              .borderRadius(8)
-              .backgroundColor(this.palette.diffDel)
-            }, (id: string) => `rem-${id}`)
+              .margin({ top: this.syncDiff.added.length > 0 ? 8 : 0 })
+              ForEach(this.syncGone(), (gone: ProviderSyncGone) => {
+                Row({ space: 10 }) {
+                  this.SyncPickMark(this.syncPicks.remove.includes(gone.id))
+                  this.SyncPickText(gone.name, gone.byHand ? providersThemesStrings(this.lang).providersSyncByHand : '')
+                }
+                .width('100%')
+                .padding({ left: 10, right: 10, top: 10, bottom: 10 })
+                .borderRadius(8)
+                .backgroundColor(this.palette.subtle)
+                .accessibilityGroup(true)
+                .accessibilityChecked(this.syncPicks.remove.includes(gone.id))
+                .onClick(() => {
+                  this.syncPicks = { add: this.syncPicks.add, remove: toggledPick(this.syncPicks.remove, gone.id) };
+                })
+              }, (gone: ProviderSyncGone) =>
+                `rem-${gone.id}-${gone.name}-${gone.byHand}-${this.syncPicks.remove.includes(gone.id)}`)
+            }
           }
           .width('100%')
         }
-        .constraintSize({ maxHeight: 240 })
+        .layoutWeight(1)
+        .align(Alignment.Top)
 
         Row({ space: 10 }) {
           Button(providersThemesStrings(this.lang).cancel)
@@ -677,6 +789,8 @@ export struct ModelProvidersPage {
             .borderRadius(12)
             .fontColor('#FFFFFF')
             .backgroundColor(this.palette.control)
+            .enabled(this.hasSyncPicks())
+            .opacity(this.hasSyncPicks() ? 1 : 0.45)
             .onClick(() => {
               const p = this.selectedProvider();
               if (p !== undefined) void this.applySyncDiff(p);
@@ -686,6 +800,7 @@ export struct ModelProvidersPage {
       }
     }
     .width('100%')
+    .height('100%')
     .padding({ left: 20, right: 20, top: 20, bottom: Math.max(24, this.bottomInset + 16) })
     .backgroundColor(this.palette.card)
   }
@@ -944,11 +1059,10 @@ export struct ModelProvidersPage {
                     }
 
                     Column({ space: 2 }) {
-                      Text(p.hasKey
-                        ? (p.keyHint !== undefined ? `${providersThemesStrings(this.lang).providersKeySet} (${p.keyHint})` : providersThemesStrings(this.lang).providersKeySet)
-                        : providersThemesStrings(this.lang).providersKeyMissing)
+                      Text(this.keyInUse(p) && p.keyHint !== undefined
+                        ? `${this.keyStatus(p)} (${p.keyHint})` : this.keyStatus(p))
                         .fontSize(scaledFont(12, this.textScaleIndex))
-                        .fontColor(p.hasKey ? this.palette.success : this.palette.warning)
+                        .fontColor(this.keyInUse(p) ? this.palette.success : this.palette.warning)
                         .maxLines(1)
                         .textOverflow({ overflow: TextOverflow.Ellipsis })
                         .width('100%')
@@ -982,7 +1096,7 @@ export struct ModelProvidersPage {
                 .padding({ left: 16, right: 14, top: 14, bottom: 14 })
                 .onClick(() => this.openDetail(p))
               }, (p: HostModelProvider) => JSON.stringify([
-                p.id, p.name, p.enabled, p.hasKey, p.keyHint, p.balance, p.endpoints, providerEnabledModelCount(p),
+                p.id, p.name, p.enabled, p.hasKey, p.keyHint, p.keyUnconfirmed, p.balance, p.endpoints, providerEnabledModelCount(p),
               ]))
             }
             .width('100%')
@@ -1079,12 +1193,48 @@ export struct ModelProvidersPage {
               .fontWeight(600)
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-            Text(this.detail().hasKey ? (this.detail().keyHint ?? providersThemesStrings(this.lang).providersKeySet) : providersThemesStrings(this.lang).providersKeyMissing)
+            Text(this.keyInUse(this.detail())
+              ? (this.detail().keyHint ?? this.keyStatus(this.detail())) : this.keyStatus(this.detail()))
               .fontSize(scaledFont(12.5, this.textScaleIndex))
-              .fontFamily(this.detail().keyHint !== undefined ? MONO_FONT_FAMILY : '')
-              .fontColor(this.detail().hasKey ? this.palette.success : this.palette.warning)
+              .fontFamily(this.keyInUse(this.detail()) && this.detail().keyHint !== undefined ? MONO_FONT_FAMILY : '')
+              .fontColor(this.keyInUse(this.detail()) ? this.palette.success : this.palette.warning)
           }
           .width('100%')
+
+          if (this.detail().keyUnconfirmed === true) {
+            Column({ space: 8 }) {
+              Text(providersThemesStrings(this.lang).providersKeyUnconfirmed)
+                .fontSize(scaledFont(13.5, this.textScaleIndex))
+                .fontWeight(600)
+                .fontColor(this.palette.ink)
+                .width('100%')
+              Text(providersThemesStrings(this.lang).providersKeyUnconfirmedBody)
+                .fontSize(scaledFont(12.5, this.textScaleIndex))
+                .fontColor(this.palette.ink2)
+                .width('100%')
+              ForEach(this.savedAddresses(), (url: string) => {
+                Text(url)
+                  .fontSize(scaledFont(12, this.textScaleIndex))
+                  .fontFamily(MONO_FONT_FAMILY)
+                  .fontColor(this.palette.ink)
+                  .wordBreak(WordBreak.BREAK_ALL)
+                  .width('100%')
+              }, (url: string) => url)
+              Button(providersThemesStrings(this.lang).providersKeyUseSaved)
+                .width('100%')
+                .constraintSize({ minHeight: 38 })
+                .borderRadius(10)
+                .fontSize(scaledFont(14, this.textScaleIndex))
+                .fontColor(this.palette.control)
+                .backgroundColor(this.palette.card)
+                .enabled(!this.savingDetail)
+                .onClick(() => { void this.useSavedKey(this.detail()); })
+            }
+            .width('100%')
+            .padding(12)
+            .borderRadius(12)
+            .backgroundColor(this.palette.warningTint)
+          }
 
           TextInput({
             text: this.apiKeyDraft,
