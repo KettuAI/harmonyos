@@ -113,6 +113,22 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.25',
+    date: '2026-12',
+    itemsEn: [
+      'With the app lock on, what you tap in a notification or a link goes on only after you unlock. If you cancel, nothing is sent (#330).',
+      'When the computer doesn’t answer, a message stays with a note that it may have arrived, and sending it again doesn’t run it twice (#198).',
+      'A pairing that can’t be read no longer hides your other computers. The app says so, and you choose whether to remove it (#316).',
+      'An MCP server changed in another app’s own file keeps that version unless you choose Kettu’s (#195).',
+    ],
+    itemsZh: [
+      '开启应用锁后，点通知或链接要做的事，会先等你解锁再继续；取消解锁，就什么都不会发出（#330）。',
+      '电脑没有回应时，消息会留着，并说明可能已经送到；再发一次也不会重复执行（#198）。',
+      '有一条配对读不出来时，其他电脑照常显示；应用会说明，由你决定要不要移除（#316）。',
+      'MCP 服务器在别的应用自己的文件里改过时，默认保留那边的版本，除非你选 Kettu 的（#195）。',
+    ],
+  },
+  {
     version: '0.1.24',
     date: '2026-12',
     itemsEn: [
