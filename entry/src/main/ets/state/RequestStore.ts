@@ -261,6 +261,11 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
   for (let i = 0; i < waitingBotItems.length; i++) {
     const bw = waitingBotItems[i];
     if (!allowHost(bw.targetHostId)) continue;
+    // Delivered work waits only for its delivery, which Overview lists on its own, unless its session asks again.
+    if (bw.request?.status === 'delivered' && !(bw.summary !== undefined && isSessionPending(bw.summary)) &&
+      (bw.fullSessionId === undefined || (input.pendingAsks[bw.fullSessionId]?.requests.length ?? 0) === 0)) {
+      continue;
+    }
     if (bw.summary !== undefined) {
       pushSessionItem(bw.summary, undefined, bw.botId, bw.homeHostId, bw.botName, bw);
     } else if (bw.fullSessionId !== undefined) {
