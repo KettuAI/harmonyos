@@ -293,6 +293,8 @@ import {
   MobileDeviceScreen,
   TerminalInfoFull,
   isRunActive,
+  replacesLastRun,
+  tellsRunEnd,
   isUnsupportedTerminalSettingError,
   NewWorktree,
   RemoteSettingsPatch,
@@ -2548,12 +2550,25 @@ export class AppStore {
       const update = await client.call(client.wire.listTasks());
       if (this.clients.get(hostId) !== client) return;
       if (update.tasks !== undefined) {
+        this.dropGoneTaskViews(hostId, update.tasks);
         this.tasks = this.tasks.filter((t: TaskSummary): boolean => t.hostId !== hostId).concat(update.tasks);
         this.saveListsToCache(hostId);
         this.prefetchTasksMeta(hostId, update.tasks);
+        this.scheduleNotificationSync();
       }
     } catch (error) {
       if (this.isMethodUnavailable(error)) return;
+    }
+  }
+
+  /** Forgets what tasks looked like that were deleted on the computer while this device was away. */
+  private dropGoneTaskViews(hostId: string, listed: TaskSummary[]): void {
+    const ids = new Set<string>(listed.map((t: TaskSummary): string => t.id));
+    for (const task of this.tasks) {
+      if (task.hostId !== hostId || ids.has(task.id)) continue;
+      const key = `${hostId}/${task.id}`;
+      this.taskViewLoadedAt.delete(key);
+      if (this.taskViews[key] !== undefined) this.taskViews = recordDropKey(this.taskViews, key);
     }
   }
 
@@ -2768,7 +2783,8 @@ export class AppStore {
       if (isRunActive(run.status)) {
         this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, run, routine.lastRun));
       } else if (routine.activeRun === undefined || routine.activeRun.id === run.id) {
-        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, undefined, run));
+        const last = replacesLastRun(routine.lastRun, run) ? run : routine.lastRun;
+        this.upsertRoutineLocal(this.cloneRoutineWithRuns(routine, undefined, last));
       }
     }
     const key = `${hostId}/${run.routineId}`;
@@ -2777,7 +2793,7 @@ export class AppStore {
       const idx = existing.findIndex((r: RoutineRun): boolean => r.id === run.id);
       const nextRuns = existing.slice();
       if (idx >= 0) nextRuns[idx] = run;
-      else nextRuns.unshift(run);
+      else if (isRunActive(run.status) || replacesLastRun(existing[0], run)) nextRuns.unshift(run);
       this.routineRunsByKey = recordSet(this.routineRunsByKey, key, nextRuns);
     }
   }
@@ -6827,6 +6843,11 @@ export class AppStore {
         const client = this.clients.get(id);
         if (client && !this.listRequests.has(id) && this.hostOnline(id)) void this.loadHostList(id, client);
       }
+      // A computer that is not connected now is read when it connects.
+      for (const id of Array.from(this.clients.keys())) {
+        if (this.hostOnline(id)) this.readChangingLists(id);
+      }
+      if (this.activeSessionId !== null) void this.refreshBrowserTabs(this.activeSessionId);
     }
     const active = this.activeSessionId;
     this.scheduleNotificationSync();
@@ -7044,6 +7065,7 @@ export class AppStore {
     if (update.taskView !== undefined) this.upsertTaskView(hostId, update.taskView);
     if (update.taskChanged !== undefined) this.upsertTask(update.taskChanged);
     if (update.taskRemovedId !== undefined) this.removeTaskLocal(hostId, update.taskRemovedId);
+    if (update.taskChanged !== undefined || update.taskRemovedId !== undefined) this.scheduleNotificationSync();
     if (update.fullRoutines !== undefined) {
       this.routines = this.routines.filter((r: Routine): boolean => r.hostId !== hostId).concat(update.fullRoutines);
       this.routinesLoadedByHost = recordSet(this.routinesLoadedByHost, hostId, true);
@@ -7059,8 +7081,9 @@ export class AppStore {
       listsDirty = true;
     }
     if (update.routineRunEvent !== undefined) {
+      const active = this.routineFor(hostId, update.routineRunEvent.routineId)?.activeRun;
       this.recordRoutineRunLocal(hostId, update.routineRunEvent);
-      this.emitRoutineRunCompletion(hostId, update.routineRunEvent);
+      if (tellsRunEnd(active, update.routineRunEvent)) this.emitRoutineRunCompletion(hostId, update.routineRunEvent);
       listsDirty = true;
     }
     if (update.workflows !== undefined) {
@@ -8928,8 +8951,6 @@ export class AppStore {
       if (this.libraryVisible) void this.readSharing(host.id);
     }
     void this.refreshHostAgents(host.id);
-    void this.refreshHostModelProviders(host.id);
-    void this.refreshHostProjects(host.id);
     if (this.connections.get(host.id)?.pushSupported === true) {
       void this.refreshHostNotifications(host.id);
     }
@@ -8951,9 +8972,7 @@ export class AppStore {
       }
     }
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
-    void this.refreshTasks(host.id);
-    void this.refreshRoutines(host.id);
-    void this.refreshWorkflows(host.id);
+    this.readChangingLists(host.id);
     void this.refreshBots(host.id);
     void this.refreshSshServers(host.id);
     this.agentInboxUnsupportedHosts.delete(host.id);
@@ -8979,6 +8998,18 @@ export class AppStore {
     }
     this.onHostConnected?.(host.id);
     this.scheduleNotificationSync();
+  }
+
+  /**
+   * Reads again what a computer otherwise tells through events, for the ones missed while the app was
+   * away or not connected. Session changes come with the session list.
+   */
+  private readChangingLists(hostId: string): void {
+    void this.refreshTasks(hostId);
+    void this.refreshRoutines(hostId);
+    void this.refreshWorkflows(hostId);
+    void this.refreshHostProjects(hostId);
+    void this.refreshHostModelProviders(hostId);
   }
 
   // The host's sessions as this device saved them while it was connected, shown until the live

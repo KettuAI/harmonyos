@@ -2236,6 +2236,11 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
   return { session, entries, seq, older, plan };
 }
 
+/** An event as the pages that listen for it take it, beside what the store reads from it. */
+function wireEvent(event: WireObject): HostWireEvent {
+  return { type: text(event.type), raw: event as Object };
+}
+
 export class LiveSessions {
   private readonly hostId: string;
   private hostName: string;
@@ -4160,6 +4165,7 @@ export class LiveSessions {
         return {
           publishedMarks: publishedMarks(event.status),
           sharingStatus: parseSharingStatus(event.status),
+          hostEvent: wireEvent(event),
         };
       }
       if (event.type === 'diagnostics.changed') {
@@ -4174,7 +4180,10 @@ export class LiveSessions {
       }
       if (event.type === 'plugins.changed') {
         const list = event.plugins !== undefined ? parseInstalledPlugins(event.plugins) : undefined;
-        return list !== undefined ? { installedPlugins: list, pluginsChanged: true } : { pluginsChanged: true };
+        const hostEvent = wireEvent(event);
+        return list !== undefined
+          ? { installedPlugins: list, pluginsChanged: true, hostEvent }
+          : { pluginsChanged: true, hostEvent };
       }
       if (event.type === 'agent.status') {
         const rich = parseRichAgentStatus(event.agent ?? event.status ?? event);
@@ -4187,10 +4196,10 @@ export class LiveSessions {
         return { memoryChanged: true };
       }
       if (event.type === 'providers.changed') {
-        return { providersChanged: true };
+        return { providersChanged: true, hostEvent: wireEvent(event) };
       }
       if (event.type === 'agentProviders.changed') {
-        return { agentProvidersChanged: text(event.agentId) };
+        return { agentProvidersChanged: text(event.agentId), hostEvent: wireEvent(event) };
       }
       if (event.type === 'remote.pairing') {
         const reqObj = optionalObject(event.request ?? event);
@@ -4229,6 +4238,7 @@ export class LiveSessions {
         const update: LiveSessionUpdate = {
           settingsChanged: rawSettings as Object | null,
           hostSettings: parseHostSettings(rawSettings),
+          hostEvent: wireEvent(event),
         };
         if (cloud !== undefined && typeof cloud.enabled === 'boolean') update.cloudEnabled = cloud.enabled;
         if (general !== undefined && typeof general.promptSuggestions === 'boolean') {
@@ -4254,7 +4264,7 @@ export class LiveSessions {
           ? mapNoProject(event.noProject) : undefined;
         return noProject !== undefined ? { projects, noProject } : { projects };
       }
-      if (event.type === 'artifacts.changed') return { artifactsChanged: true };
+      if (event.type === 'artifacts.changed') return { artifactsChanged: true, hostEvent: wireEvent(event) };
       if (event.type === 'session.viewers') {
         const sid = text(event.sessionId);
         return sid.length > 0 ? { viewers: { sessionId: sid, viewers: mapSessionViewers(event.viewers) } } : {};
@@ -4311,7 +4321,7 @@ export class LiveSessions {
       }
       if (event.type === 'routine.changed') {
         const routineChanged = parseRoutine(event.routine, this.hostId);
-        return routineChanged !== undefined ? { routineChanged } : {};
+        return routineChanged !== undefined ? { routineChanged, hostEvent: wireEvent(event) } : {};
       }
       if (event.type === 'routine.removed') {
         const routineRemovedId = text(event.routineId);
@@ -4319,7 +4329,7 @@ export class LiveSessions {
       }
       if (event.type === 'routine.run') {
         const routineRunEvent = parseRoutineRun(event.run);
-        return routineRunEvent !== undefined ? { routineRunEvent } : {};
+        return routineRunEvent !== undefined ? { routineRunEvent, hostEvent: wireEvent(event) } : {};
       }
       if (event.type === 'task.changed') {
         const taskView = parseTaskView(event.task, this.hostId, this.hostName);
@@ -4411,7 +4421,7 @@ export class LiveSessions {
         eventType === 'artifacts.consentAsked' ||
         eventType === 'artifacts.consentSettled' ||
         eventType === 'artifacts.consentsChanged') {
-        return { hostEvent: { type: eventType, raw: event as Object } };
+        return { hostEvent: wireEvent(event) };
       }
       return null;
     } catch (cause) {
