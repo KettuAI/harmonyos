@@ -44,6 +44,7 @@ import type {
 import type { PullRequestRef, SessionTaskRef, TaskDeliveryEntry } from './WorkflowModels';
 import type { RoutineChangeEntry, RoutineRef } from './RoutineModels';
 import type { SshAccessEntry, SshAlertEntry, SshExecEntry } from './SshSessionModels';
+import type { PinScope } from './PinModels';
 import type { ProjectIcon } from './ProjectIcon';
 import type { PendingSessionProvider, SessionProviderView } from './HostAdminModels';
 import type { WorktreeKeptRepository, WorktreeSavedCommits } from './WorktreeRemoval';
@@ -147,6 +148,7 @@ export interface Project {
   missing: boolean;
   lastOpenedAt: number;
   pinnedAt?: number;
+  pinScope?: 'sidebar';
   archivedAt?: number;
   order?: number;
   movable: boolean;
@@ -158,11 +160,15 @@ export interface Project {
 
 export interface NoProject {
   pinnedAt?: number;
+  pinScope?: 'sidebar';
+  sidebarPins?: boolean;
   sessionSort?: SessionSort;
   sessionOrder?: string[];
   pinnedSessionSort?: SessionSort;
   pinnedSessionOrder?: string[];
   pinnedProjectOrder?: string[];
+  pinnedBotOrder?: string[];
+  pinnedProjectSort?: 'custom' | 'activity' | 'name';
 }
 
 export const DEFAULT_WORKTREE_BRANCH_TEMPLATE: string = 'kettu/{slug}';
@@ -368,6 +374,7 @@ export interface SessionSummary {
   unread: boolean;
   pinned?: boolean;
   pinnedAt?: number;
+  pinScope?: PinScope;
   parentId?: string;
   acpSessionId?: string;
   prs?: SessionPullRequest[];
