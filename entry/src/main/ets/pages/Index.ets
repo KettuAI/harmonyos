@@ -40,6 +40,7 @@ import type {
   SwarmPendingApproval,
   ThemeMode,
   OverviewReviewFilter,
+  QuestionAnswer,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
