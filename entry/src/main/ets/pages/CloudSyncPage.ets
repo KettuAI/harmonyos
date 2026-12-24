@@ -866,7 +866,7 @@ export struct CloudSyncPage {
         showClose: false,
       })
       Column().width(0).height(0).bindSheet($$this.sasSheetOpen, this.SasVerificationSheet, {
-        height: SheetSize.MEDIUM,
+        height: SheetSize.FIT_CONTENT,
         dragBar: true,
         backgroundColor: this.palette.card,
         showClose: false,
