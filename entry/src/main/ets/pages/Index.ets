@@ -358,6 +358,7 @@ struct Index {
   @State overviewDetailHostId: string = '';
   @State showingShortcuts: boolean = false;
   @State sessionActionSignal: string = '';
+  private lastPairingRequest: PendingPairingCard | null = null;
   private tabsController: HdsTabsController = new HdsTabsController();
   @State settingsSubPage: YouSubPage = 'none';
   @State settingsTrail: YouSubPage[] = [];
@@ -2948,7 +2949,7 @@ struct Index {
       InlineMathHost();
 
       if (this.store.frontPairingRequest !== null && !this.store.pairingRequestDismissed && !this.security.locked) {
-        this.PairingRequestOverlay(this.store.frontPairingRequest);
+        this.PairingRequestOverlay();
       }
 
       // Multitasking privacy blur veil while inactive/backgrounded (protected surface)
@@ -3632,8 +3633,18 @@ struct Index {
     }
   }
 
+  /**
+   * The request the sheet shows, or the last one once none waits: a theme change draws the sheet again
+   * before the `if` around it is checked (#267).
+   */
+  private shownPairingRequest(): PendingPairingCard {
+    if (this.store.frontPairingRequest !== null) this.lastPairingRequest = this.store.frontPairingRequest;
+    return this.lastPairingRequest!;
+  }
+
+  /** Reads the request itself: handed over, it would stay the first one after that was answered. */
   @Builder
-  private PairingRequestOverlay(request: PendingPairingCard) {
+  private PairingRequestOverlay() {
     Stack({ alignContent: Alignment.Bottom }) {
       Column()
         .width('100%')
@@ -3645,7 +3656,7 @@ struct Index {
 
       PairingRequestSheet({
         store: this.store,
-        request: request,
+        request: this.shownPairingRequest(),
         palette: this.protectedPalette(),
         strings: this.strings(),
         bottomInset: this.bottomInset,
