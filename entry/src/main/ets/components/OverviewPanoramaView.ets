@@ -697,7 +697,7 @@ export struct OverviewPanoramaView {
               }
               .width('100%');
             },
-            (job: PanoramaLiveJob): string => `${job.id}:${job.state}:${job.doneSteps}`,
+            (job: PanoramaLiveJob): string => `${job.id}:${job.state}:${job.doneSteps}:${job.title}:${job.stepText}`,
           );
         }
         .width('100%')
@@ -874,7 +874,7 @@ export struct OverviewPanoramaView {
                 }
                 .width('100%');
               },
-              (row: PanoramaDeliveryRow): string => row.key,
+              (row: PanoramaDeliveryRow): string => JSON.stringify(row),
             );
           }
           .width('100%')
@@ -1099,7 +1099,7 @@ export struct OverviewPanoramaView {
                 }
                 .width('100%');
               },
-              (entry: UpcomingRoutineRow): string => `${entry.routine.hostId}/${entry.routine.id}:${entry.nextAt}`,
+              (entry: UpcomingRoutineRow): string => `${entry.routine.hostId}/${entry.routine.id}:${entry.nextAt}:${entry.routine.name}`,
             );
           }
           .width('100%')

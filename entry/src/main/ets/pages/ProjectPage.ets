@@ -215,6 +215,14 @@ export struct ProjectPage {
     return groupProjectSessions(this.filteredNodes(), sort, order, 'pin', undefined, this.nowMs);
   }
 
+  /**
+   * Read again for the inner list: the group a header was drawn with keeps the sessions of that
+   * moment, so a new name or state would only show after leaving the page.
+   */
+  private groupNodes(key: string): HomeNode[] {
+    return this.sessionGroups().find((group: ProjectSessionGroup): boolean => group.key === key)?.nodes ?? [];
+  }
+
   private countForPath(path: string | null): number {
     const all = this.hostNodes();
     let n = 0;
@@ -1133,7 +1141,7 @@ export struct ProjectPage {
                 .alignItems(VerticalAlign.Center);
               }
 
-              ForEach(group.nodes, (node: HomeNode) => {
+              ForEach(this.groupNodes(group.key), (node: HomeNode) => {
                 ListItem() {
                   Column({ space: 4 }) {
                     if (node.kind === 'task') {
