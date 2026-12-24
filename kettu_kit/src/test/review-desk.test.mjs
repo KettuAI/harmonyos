@@ -4,7 +4,8 @@ import test from 'node:test';
 
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import {
-  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter, sendAnswer,
+  AnswerNotShown, DrawnItem, REVIEW_FILTER_MIN_ITEMS, ReviewDesk, activeReviewFilter, pagerIndex,
+  requestTakes, sendAnswer,
 } from '../main/ets/index.ts';
 
 const item = (key, ask = key) => ({ key, ask });
@@ -289,4 +290,43 @@ test('the dock buttons reach both edges, in one row and in several', () => {
   );
   assert.match(row, /this\.wrapOf\(line\) === FlexWrap\.Wrap && this\.rowWidth > 0 \? this\.rowWidth \+ BUTTON_GAP : '100%'/);
   assert.match(row, /\.width\(this\.lineWidth\(line\)\)/);
+});
+
+test('a pager stays on the item shown, and takes the one in its place once that is gone', () => {
+  assert.equal(pagerIndex(['new', 'a', 'b'], 'a', 0), 1);
+  assert.equal(pagerIndex(['a', 'c'], 'b', 1), 1);
+  assert.equal(pagerIndex(['a'], 'b', 1), 0);
+  assert.equal(pagerIndex([], 'b', 1), 0);
+});
+
+test('a request takes only the answers sent with one of its own ids', () => {
+  const request = { id: 'p-1', entryId: 'e-1', kind: 'permission', entry: { permission: { requestId: 'r-1' } } };
+  assert.ok(['p-1', 'e-1', 'r-1'].every((id) => requestTakes(request, id)));
+  assert.ok(!requestTakes(request, 'r-2'));
+  assert.ok(!requestTakes(request, ''));
+  const delivery = { id: 'd-1', entryId: 'e-2', kind: 'bot_delivery', entry: { botDelivery: { requestId: 'q-1' } } };
+  assert.ok(requestTakes(delivery, 'q-1'));
+});
+
+test('the panel of waiting requests draws one item as a whole and checks every answer', () => {
+  const sheet = source('components/RequestSheet.ets');
+  assert.match(sheet, /ForEach\(\[this\.current\(\)!\], \(item: NeedItem\) => \{\s*this\.ItemPage\(item\);\s*\}, \(item: NeedItem\): string => this\.revisionOf\(item\)\);/);
+  const revision = sheet.slice(sheet.indexOf('private revisionOf('), sheet.indexOf('private checkFor('));
+  assert.ok(['this.redraws', 'this.answerIdOf(item)', 'item.title', 'item.hostOnline'].every((part) => revision.includes(part)));
+  const drawn = sheet.slice(sheet.indexOf('private JustSaidBlock('), sheet.indexOf('  build() {'));
+  assert.ok(!drawn.includes('this.current()'), 'the page of an item reads only that item');
+  assert.match(drawn, /ReviewItemTitle\(\{\s*title: item\.title,\s*itemId: this\.answerIdOf\(item\),/);
+
+  for (const card of ['RequestDock', 'BotChannelReplyCard', 'BotWorkRequestCard', 'BotDeliveryCard']) {
+    const at = sheet.indexOf(`        ${card}({`);
+    assert.ok(at > 0 && sheet.slice(at, sheet.indexOf('\n        });', at)).includes('check: this.checkFor(item),'), card);
+  }
+  for (const send of ['submitQuestion', 'submitElicitationForm', 'resolvePermission']) {
+    const calls = sheet.match(new RegExp(`store\\.${send}\\([^;]*?\\)\\),`, 'g'));
+    assert.ok(calls.length > 0 && calls.every((call) => /, check\)\),$/.test(call)), send);
+  }
+  assert.equal(sheet.match(/sendAnswer\(entryId, check, /g).length, 2);
+  assert.match(sheet, /check: this\.compareCheck,/);
+  const delivery = source('components/BotThreadCardsV2.ets');
+  assert.match(delivery, /botDeliveryAction\(this\.hostId, this\.entry\.requestId, action, undefined, this\.check\)/);
 });

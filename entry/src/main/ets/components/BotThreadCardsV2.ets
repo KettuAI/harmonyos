@@ -222,6 +222,8 @@ export struct BotDeliveryCard {
   @State busy: boolean = false;
   @State actionError: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
+  /** Asked right before an answer is sent; throws to stop it. */
+  check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
 
   private liveDelivery(): BotDelivery {
@@ -245,7 +247,7 @@ export struct BotDeliveryCard {
           hostId: this.hostId, requestId: this.entry.requestId, targetHostId: this.entry.targetHostId,
           sessionId: this.entry.sessionId,
           branch: this.entry.branch, summary: this.liveDelivery().summary || this.entry.title,
-        }, this.lang);
+        }, this.lang, this.check);
         if (question !== undefined) {
           question.onRemoved = (text: string): void => {
             if (text.length > 0) this.store.showToast(text);
@@ -255,7 +257,7 @@ export struct BotDeliveryCard {
           return;
         }
       }
-      await this.store.botDeliveryAction(this.hostId, this.entry.requestId, action);
+      await this.store.botDeliveryAction(this.hostId, this.entry.requestId, action, undefined, this.check);
       this.onAnswered();
     } catch (error) {
       this.actionError = (error as Error).message;
