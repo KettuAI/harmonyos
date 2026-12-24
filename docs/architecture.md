@@ -35,6 +35,7 @@ Kettu for HarmonyOS mirrors the layered architecture and design grammar of [Kett
   - Multi-language syntax highlighter & streaming thread patch reducer
 - **Design System & Navigation (`entry`)**
   - Exact light & dark color palette ported from `ios/Kettu/Theme/Palette.swift`
+  - The system is told the mode the app shows (the Appearance setting, or the only mode of the theme), so alerts, menus and pickers it draws match without options of their own: `SystemColorMode` calls `setColorMode` once the page is loaded and on every change. While a mode is told, the configuration no longer says what the phone itself uses, so `SYSTEM_DARK_MODE_KEY` is written only while the app follows the phone
   - Scalable typography ramp (`KettuType`, bundled Source Serif 4 & JetBrains Mono) & instant English / Simplified Chinese / follow-system localization
   - Hugeicons stroke icons (`KettuIcon`, drawn with `Path2D`) and agent marks generated from Kettu for Android by `tools/generate-android-assets.mjs`
   - Edge-to-edge window: `EntryAbility` publishes the status / navigation bar insets to `AppStorage`, the onboarding draws under the status bar and other pages pad themselves
