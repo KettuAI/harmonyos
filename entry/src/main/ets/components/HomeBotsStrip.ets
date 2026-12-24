@@ -9,6 +9,7 @@
 // - Idle 30+ days cleanup banner with Review & Dismiss
 
 import {
+  botFaceKey,
   botTotalWaitingCount,
   homeBotOrderId,
   isBotIdleEligible,
@@ -82,7 +83,7 @@ export struct HomeBotsStrip {
   }
 
   private botAvatarUrl(bot: BotView): string {
-    return this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '';
+    return this.store.botAvatarUrl(bot.hostId, bot.id);
   }
 
   private botDimmed(bot: BotView): boolean {
@@ -394,7 +395,7 @@ export struct HomeBotsStrip {
                     this.BotTile(bot);
                   }
                 }, (bot: BotView): string =>
-                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}`)
+                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${botFaceKey(bot)}`)
                   .onMove((from: number, to: number): void => {
                     this.store.moveHomeBotByIndex(from, to, this.visibleKeys());
                   });
@@ -404,7 +405,7 @@ export struct HomeBotsStrip {
                     this.BotTile(bot);
                   }
                 }, (bot: BotView): string =>
-                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}`);
+                  `${homeBotOrderId(bot.hostId, bot.id)}:${bot.status}:${bot.paused ? 1 : 0}:${this.botWaitingCount(bot)}:${bot.activeCount}:${bot.pendingHostCount}:${bot.unread === true ? 1 : 0}:${this.several ? 1 : 0}:${botFaceKey(bot)}`);
               }
             }
             .listDirection(Axis.Horizontal)

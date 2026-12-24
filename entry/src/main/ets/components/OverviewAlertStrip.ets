@@ -2,7 +2,7 @@
 // surfacing only actionable alerts (plan limit >= 85% / reached, expired agent sign-in, offline
 // paired computer with waiting/active work, or downloaded app / host update ready).
 
-import { isRunActive } from '@kettu/kit';
+import { isRunActive, isSessionAtWork } from '@kettu/kit';
 import type { HarmonyUpdateSnapshot, HostSummary, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { APP_UPDATE_STATE_KEY } from '../state/AppUpdateStore';
@@ -104,8 +104,7 @@ export struct OverviewAlertStrip {
     for (let i = 0; i < allSessions.length; i++) {
       const sess = allSessions[i];
       if (sess.archivedAt !== undefined) continue;
-      if (sess.phase === 'needs_you' || sess.pendingRequestCount > 0 || sess.phase === 'running' ||
-        sess.status === 'running' || sess.status === 'starting' ||
+      if (sess.phase === 'needs_you' || sess.pendingRequestCount > 0 || isSessionAtWork(sess) ||
         sess.lastTurnReason === 'interrupted' || sess.lastTurn?.reason === 'interrupted') {
         busyHostIds.add(sess.hostId);
       }

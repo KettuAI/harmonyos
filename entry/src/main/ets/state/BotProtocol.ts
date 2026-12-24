@@ -253,6 +253,16 @@ export function parseBotAvatar(value: unknown): BotAvatar {
     }
     return { kind: 'image', file: str(raw.file, ''), crop };
   }
+  if (kind === 'pack') {
+    return {
+      kind: 'pack',
+      packId: str(raw.packId),
+      avatarId: str(raw.avatarId),
+      mode: raw.mode === 'tinted' ? 'tinted' : 'fullBleed',
+      palette,
+      file: str(raw.file) || str(asObj(raw.stateFiles)?.idle),
+    };
+  }
   return { kind: 'preset', preset: str(raw.preset, 'fox'), palette };
 }
 
@@ -2137,6 +2147,17 @@ function encodeAvatar(avatar: BotAvatar): WireObj {
     if (avatar.crop !== undefined) {
       obj.crop = encodeBotAvatarCrop(avatar.crop);
     }
+    return obj;
+  }
+  if (avatar.kind === 'pack') {
+    const obj: WireObj = {
+      kind: 'pack',
+      packId: avatar.packId ?? '',
+      avatarId: avatar.avatarId ?? '',
+      mode: avatar.mode ?? 'fullBleed',
+      file: avatar.file ?? '',
+    };
+    if (avatar.mode === 'tinted') obj.palette = avatar.palette ?? 'fox';
     return obj;
   }
   return {

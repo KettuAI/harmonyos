@@ -9,7 +9,7 @@
 import {
   changesTileText,
   directSubagentsOf,
-  isSessionRunning,
+  isSessionAtWork,
   rawSessionIdOf,
   sessionFolderOf,
   sessionNeedsAnswer,
@@ -56,6 +56,7 @@ import { SwarmPanelPage } from '../pages/SwarmPanelPage';
 import { ChangesPage } from './ChangesPage';
 import { ContextPie } from './ContextMarks';
 import { FilesPage } from './FilesPage';
+import { BackgroundDots } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { PluginPanelMark } from './PluginPanelMark';
 import { SessionPanelSheet } from './SessionPanelSheets';
@@ -465,7 +466,7 @@ export struct SessionWorkbenchGrid {
     if (hasSession) {
       const subs = this.subSessions();
       const needsYou = subs.some((s: SessionSummary): boolean => sessionNeedsAnswer(s));
-      const runningSubs = subs.some((s: SessionSummary): boolean => isSessionRunning(s));
+      const runningSubs = subs.some((s: SessionSummary): boolean => isSessionAtWork(s));
       out.push({
         id: 'tile:subSessions',
         kind: 'subSessions',
@@ -883,8 +884,10 @@ export struct SessionWorkbenchPanelContent {
             } else {
               ForEach(this.subSessions(), (sub: SessionSummary) => {
                 Row({ space: 10 }) {
-                  if (isSessionRunning(sub)) {
+                  if (isSessionAtWork(sub)) {
                     TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 13 });
+                  } else if (sub.phase === 'background') {
+                    BackgroundDots({ palette: this.palette });
                   } else {
                     Column()
                       .width(8).height(8).borderRadius(4)

@@ -8,8 +8,10 @@
 
 import { common } from '@kit.AbilityKit';
 import {
+  botFaceKey,
   buildHomeGroups,
   groupProjectSessions,
+  hasOpenTurn,
   homeNodeMatchesQuery,
   homeNodeTitle,
   resumeCommandOf,
@@ -212,6 +214,14 @@ export struct ProjectPage {
       ? noProj?.sessionOrder
       : project?.sessionOrder;
     return groupProjectSessions(this.filteredNodes(), sort, order, 'pin', undefined, this.nowMs);
+  }
+
+  /**
+   * Read again for the inner list: the group a header was drawn with keeps the sessions of that
+   * moment, so a new name or state would only show after leaving the page.
+   */
+  private groupNodes(key: string): HomeNode[] {
+    return this.sessionGroups().find((group: ProjectSessionGroup): boolean => group.key === key)?.nodes ?? [];
   }
 
   private countForPath(path: string | null): number {
@@ -444,7 +454,8 @@ export struct ProjectPage {
       await this.store.updateTask(node.hostId, node.task.id, { archived: true });
     } else if (node.session !== undefined) {
       const kids = userSubSessionsOf(this.store, node.session.id);
-      const hasRunningKid = kids.some((k: SessionSummary): boolean => k.phase === 'running' || k.phase === 'needs_you');
+      const hasRunningKid = kids.some((k: SessionSummary): boolean => 
+      k.phase === 'running' || k.phase === 'background' || k.phase === 'needs_you');
       if (kids.length > 0 && hasRunningKid) {
         this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
         return;
@@ -577,7 +588,7 @@ export struct ProjectPage {
   @Builder
   private NodeContextMenu(node: HomeNode) {
     Menu() {
-      if (node.session !== undefined && node.session.phase === 'running') {
+      if (node.session !== undefined && hasOpenTurn(node.session)) {
         MenuItemGroup() {
           MenuItem({ content: homeNewSessionStrings(this.lang()).stopAction })
             .onClick((): void => {
@@ -1014,13 +1025,13 @@ export struct ProjectPage {
                     status: bot.status,
                     fallbackName: bot.name,
                     ground: this.palette.card,
-                    customImageUrl: this.store.botAvatars[`${bot.hostId}/${bot.id}`] ?? '',
+                    customImageUrl: this.store.botAvatarUrl(bot.hostId, bot.id),
                     palette: this.palette,
                     isDark: this.isDark,
                     quiet: true,
                     reduceMotion: this.store.reduceMotion,
                   });
-                }, (bot: BotView): string => bot.id);
+                }, (bot: BotView): string => `${bot.id}:${bot.status}:${botFaceKey(bot)}`);
               }
               .height(34)
               .padding({ left: 6, right: 6 })
@@ -1132,7 +1143,7 @@ export struct ProjectPage {
                 .alignItems(VerticalAlign.Center);
               }
 
-              ForEach(group.nodes, (node: HomeNode) => {
+              ForEach(this.groupNodes(group.key), (node: HomeNode) => {
                 ListItem() {
                   Column({ space: 4 }) {
                     if (node.kind === 'task') {
