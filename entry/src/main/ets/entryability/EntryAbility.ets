@@ -25,10 +25,13 @@ import { appUpdateStore } from '../state/AppUpdateStore';
 import { inlineMathStore } from '../state/InlineMathStore';
 import { initializeOwnRelayDiscovery } from '../state/OwnRelayDiscoveryStore';
 import { NOTIFICATION_INLINE_REPLY_KEY, notificationController } from '../state/NotificationController';
+import type { PendingPressEnvelope } from '../state/NotificationAnswers';
 import { securityLock } from '../state/SecurityLockStore';
 import { relayRegions } from '../state/RelayRegionStore';
+import { systemColorMode } from '../state/SystemColorMode';
+import type { ColorModePort, ToldColorMode } from '../state/SystemColorMode';
 import { themeStore } from '../state/ThemeStore';
-import { setSystemFontScale } from '../theme/Typography';
+import { followedFontScale, setSystemFontScale } from '../theme/Typography';
 
 export const PENDING_PAIRING_LINK_KEY = 'kettu_pending_pairing_link';
 export const PENDING_DEEP_LINK_KEY = 'kettu_pending_deep_link';
@@ -40,6 +43,8 @@ export const TOP_INSET_KEY = 'kettu_top_inset';
 export const BOTTOM_INSET_KEY = 'kettu_bottom_inset';
 export const NAV_INDICATOR_INSET_KEY = 'kettu_nav_indicator_inset';
 export const SYSTEM_BOTTOM_INSET_KEY = 'kettu_system_bottom_inset';
+/** The keyboard stands at the bottom of the window, or is on its way there or away. */
+export const KEYBOARD_UP_KEY = 'kettu_keyboard_up';
 export const WINDOW_WIDTH_KEY = 'kettu_window_width';
 export const WINDOW_HEIGHT_KEY = 'kettu_window_height';
 export const WINDOW_BREAKPOINT_KEY = 'kettu_window_breakpoint';
@@ -110,6 +115,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {
+    securityLock.lockIfDue();
     this.completeSignInFrom(want);
     this.captureDemoLaunch(want);
     this.captureIncomingWant(want);
@@ -214,10 +220,10 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  // fp font sizes already scale with the system; the scale itself positions Appearance's slider
-  // and compensates a pinned size. It also goes into AppStorage so the settings page redraws.
+  // fp font sizes scale with the system because app.json5 names a `configuration` profile that says
+  // so, up to its largest scale. The scale itself positions Appearance's slider and compensates a pinned size. It also goes into AppStorage so the settings page redraws.
   private syncFontScale(config: Configuration): void {
-    const scale = config.fontSizeScale ?? 1;
+    const scale = followedFontScale(config.fontSizeScale ?? 1);
     setSystemFontScale(scale);
     AppStorage.setOrCreate<number>(SYSTEM_FONT_SCALE_KEY, scale);
   }
@@ -249,6 +255,7 @@ export default class EntryAbility extends UIAbility {
         this.publishWindowSizePx(win, size.width, size.height);
         this.syncInsets(win);
       });
+      this.watchKeyboard(win);
     }).catch(() => {});
 
     windowStage.loadContent('pages/Index', (err) => {
@@ -259,7 +266,34 @@ export default class EntryAbility extends UIAbility {
         this.syncInsets(this.mainWindow);
         this.syncWindowMetrics(this.mainWindow);
       }
+      systemColorMode.attach(this.colorModePort());
     });
+  }
+
+  private colorModePort(): ColorModePort {
+    return {
+      tell: (mode: ToldColorMode | null): void => {
+        this.context.getApplicationContext().setColorMode(
+          mode === null ? ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET :
+            mode === 'dark' ? ConfigurationConstant.ColorMode.COLOR_MODE_DARK : ConfigurationConstant.ColorMode.COLOR_MODE_LIGHT,
+        );
+      },
+      phoneIsDark: (): boolean =>
+        this.context.config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK,
+      publishPhoneIsDark: (isDark: boolean): void => {
+        AppStorage.setOrCreate<boolean>(SYSTEM_DARK_MODE_KEY, isDark);
+      },
+    };
+  }
+
+  private watchKeyboard(win: window.Window): void {
+    AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, false);
+    try {
+      win.on('keyboardWillShow', (): void => { AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, true); });
+      win.on('keyboardDidHide', (): void => { AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, false); });
+    } catch {
+      // A device that cannot tell: the pause of a request that comes up is counted without it.
+    }
   }
 
   private pxToVp(win: window.Window, px: number): number {
@@ -324,6 +358,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   private syncColorMode(config: Configuration): void {
+    if (!systemColorMode.saysPhoneMode()) return;
     const isDark = config.colorMode === ConfigurationConstant.ColorMode.COLOR_MODE_DARK;
     AppStorage.setOrCreate<boolean>(SYSTEM_DARK_MODE_KEY, isDark);
   }
@@ -379,11 +414,18 @@ export default class EntryAbility extends UIAbility {
   }
 
   /**
-   * Routes incoming pairing links (`https://kettu.sh/pair#...`), custom-scheme deep links
-   * (`sh.kettu.harmonyos://...`), and interactive notification action buttons / inline replies.
+   * Routes pairing links and links to a page. A button of a notification that still waits for its
+   * answer is handed on as such.
    */
   private captureIncomingWant(want: Want): void {
     const extraParams = this.extractWantStringParams(want);
+    const press = notificationController.takePress(extraParams);
+    if (press !== null) {
+      this.deepLinkSeq += 1;
+      const pressed: PendingPressEnvelope = { seq: this.deepLinkSeq, press };
+      AppStorage.setOrCreate<string>(PENDING_NOTIFICATION_ACTION_KEY, JSON.stringify(pressed));
+      return;
+    }
     const parsed = parseExternalDeepLink(want.uri, extraParams);
     if (parsed === null) {
       return;
@@ -392,19 +434,11 @@ export default class EntryAbility extends UIAbility {
       AppStorage.setOrCreate<string>(PENDING_PAIRING_LINK_KEY, parsed.rawUri);
       return;
     }
-    if (parsed.notificationId !== undefined) {
-      void notificationController.cancelNotificationId(parsed.notificationId);
-    }
     this.deepLinkSeq += 1;
     const envelope: PendingDeepLinkEnvelope = {
       seq: this.deepLinkSeq,
       link: parsed,
     };
-    const serialized = JSON.stringify(envelope);
-    if (parsed.kind === 'notification_action') {
-      AppStorage.setOrCreate<string>(PENDING_NOTIFICATION_ACTION_KEY, serialized);
-    } else {
-      AppStorage.setOrCreate<string>(PENDING_DEEP_LINK_KEY, serialized);
-    }
+    AppStorage.setOrCreate<string>(PENDING_DEEP_LINK_KEY, JSON.stringify(envelope));
   }
 }
