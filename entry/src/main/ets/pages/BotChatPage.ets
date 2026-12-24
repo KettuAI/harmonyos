@@ -31,6 +31,8 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { firstMessageDraftId } from '../state/ComposerDrafts';
+import type { DraftOptions } from '../state/ComposerDrafts';
 import type { AttachmentDraft, DraftTile, UploadData } from '../state/AttachmentDraft';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import type { WaitingBotWorkItem } from '../state/BotHelpers';
@@ -108,6 +110,11 @@ export struct BotChatPage {
   private lastTrackedSessionId: string = '';
   private appliedDraftQuote: string = '';
   private firstBox: AttachmentDraft | null = null;
+  // Where an empty chat's draft is saved until its first message goes.
+  private firstDraftId: string = '';
+  private readonly firstTilesChanged: () => void = (): void => {
+    if (this.firstBox !== null) this.firstTiles = this.firstBox.items.slice();
+  };
 
   onBack: () => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -122,8 +129,8 @@ export struct BotChatPage {
     botChatScreenSeq += 1;
     this.screenId = `bot-chat-${botChatScreenSeq}`;
     this.currentChatId = this.chatId.length > 0 ? this.chatId : 'main';
-    this.resetFirstAttachmentBox();
     this.seedDefaultsFromBot();
+    this.restoreFirstDraft();
     this.syncSessionAndVisibility();
     void this.store.refreshAgentOptions(this.hostId);
     const items = this.waitingWorkItems();
@@ -134,7 +141,7 @@ export struct BotChatPage {
     if (this.screenId.length > 0) {
       this.store.botDisappear(this.hostId, this.screenId);
     }
-    this.clearFirstAttachmentBox();
+    this.closeFirstDraft();
   }
 
   onTargetChanged(): void {
@@ -143,36 +150,57 @@ export struct BotChatPage {
   }
 
   private resetForChatSwitch(): void {
-    this.firstDraft = '';
+    this.closeFirstDraft();
     this.sendError = '';
     this.messageInstead = false;
     this.activeSessionId = '';
     this.appliedDraftQuote = '';
-    this.resetFirstAttachmentBox();
     this.seedDefaultsFromBot();
+    this.restoreFirstDraft();
     this.syncSessionAndVisibility();
   }
 
-  private clearFirstAttachmentBox(): void {
-    if (this.firstBox !== null) {
-      const leftover = this.firstBox.items.slice();
-      for (let i = 0; i < leftover.length; i++) {
-        this.firstBox.remove(leftover[i].key);
-      }
-      this.firstBox = null;
+  private firstDraftChatId(): string {
+    const bot = this.liveBot();
+    if (this.currentChatId !== 'main' || bot === undefined || botChatById(bot, 'main') !== undefined) return this.currentChatId;
+    return defaultBotChat(bot)?.id ?? 'main';
+  }
+
+  private restoreFirstDraft(): void {
+    const id = firstMessageDraftId(this.hostId, this.botId, this.firstDraftChatId());
+    this.firstDraftId = id;
+    const options = this.store.draftOptions(id);
+    this.firstDraft = this.store.draftText(id);
+    if (options !== undefined) {
+      this.pickedAgentId = options.agentId ?? this.pickedAgentId;
+      this.pickedModel = options.model ?? '';
+      this.pickedEffort = options.effort ?? '';
+      this.pickedMode = options.mode ?? '';
     }
+    this.firstBox = this.store.openDraftBox(id, this.hostId, this.firstTilesChanged);
+    this.firstTiles = this.firstBox.items.slice();
+  }
+
+  private closeFirstDraft(): void {
+    if (this.firstDraftId.length > 0) this.store.closeDraftBox(this.firstDraftId, this.firstTilesChanged);
+    this.firstDraftId = '';
+    this.firstBox = null;
     this.firstTiles = [];
   }
 
-  private resetFirstAttachmentBox(): void {
-    this.clearFirstAttachmentBox();
-    const box = this.store.makeAttachmentDraft(this.hostId, [], (): void => {
-      if (this.firstBox === box) {
-        this.firstTiles = box.items.slice();
-      }
-    });
-    this.firstBox = box;
-    this.firstTiles = [];
+  private setFirstDraft(text: string): void {
+    this.firstDraft = text;
+    if (this.firstDraftId.length === 0) return;
+    this.store.setDraft(this.firstDraftId, text);
+    this.keepFirstOptions();
+  }
+
+  private firstOptions(): DraftOptions {
+    return { agentId: this.pickedAgentId, model: this.pickedModel, effort: this.pickedEffort, mode: this.pickedMode };
+  }
+
+  private keepFirstOptions(): void {
+    if (this.firstDraftId.length > 0) this.store.setDraftOptions(this.firstDraftId, this.firstOptions());
   }
 
   private switchToChat(nextChatId: string): void {
@@ -284,7 +312,9 @@ export struct BotChatPage {
       }
     } else if (this.draftQuote.length > 0 && this.appliedDraftQuote !== this.draftQuote) {
       this.appliedDraftQuote = this.draftQuote;
-      this.firstDraft = this.firstDraft.length > 0 ? `${this.firstDraft}\n${this.draftQuote}` : this.draftQuote;
+      if (!this.firstDraft.includes(this.draftQuote)) {
+        this.setFirstDraft(this.firstDraft.length > 0 ? `${this.firstDraft}\n${this.draftQuote}` : this.draftQuote);
+      }
     }
   }
 
@@ -445,7 +475,7 @@ export struct BotChatPage {
       });
       return;
     }
-    this.firstDraft = next;
+    this.setFirstDraft(next);
   }
 
   private handlePasteAsText(key: string): void {
@@ -454,7 +484,7 @@ export struct BotChatPage {
     if (tile === undefined || tile.pasted === undefined) return;
     const text = tile.pasted;
     this.firstBox.remove(key);
-    this.firstDraft = this.firstDraft.length > 0 ? `${this.firstDraft}\n${text}` : text;
+    this.setFirstDraft(this.firstDraft.length > 0 ? `${this.firstDraft}\n${text}` : text);
   }
 
   private async sendFirstMessage(text: string): Promise<void> {
@@ -467,8 +497,11 @@ export struct BotChatPage {
     this.sendingFirst = true;
     this.sendError = '';
     const prevDraft = this.firstDraft;
-    this.firstDraft = '';
-    const taken: DraftTile[] = this.firstBox !== null ? this.firstBox.take() : [];
+    const draftId = this.firstDraftId;
+    const box = this.firstBox;
+    const options = this.firstOptions();
+    this.setFirstDraft('');
+    const taken: DraftTile[] = box !== null ? box.take() : [];
     const records: AttachmentRecord[] = [];
     for (let i = 0; i < taken.length; i++) {
       if (taken[i].record !== undefined) {
@@ -501,11 +534,17 @@ export struct BotChatPage {
       }
       void this.store.openSession(`${this.hostId}/${res.sessionId}`);
     } catch (error) {
-      this.firstDraft = prevDraft.length > 0 ? prevDraft : text;
-      if (taken.length > 0 && this.firstBox !== null) {
-        this.firstBox.putBack(taken);
+      // Saved under its own chat first: this one may have been left while the message was on its way.
+      const kept = prevDraft.length > 0 ? prevDraft : text;
+      const written = this.store.draftText(draftId);
+      this.store.setDraft(draftId, written.length > 0 && kept.length > 0 ? `${kept}\n\n${written}` : kept || written);
+      this.store.setDraftOptions(draftId, options);
+      if (box !== null) box.putBack(taken);
+      this.store.flushDraft(draftId);
+      if (this.firstDraftId === draftId) {
+        this.firstDraft = this.store.draftText(draftId);
+        this.sendError = (error as Error).message;
       }
-      this.sendError = (error as Error).message;
     } finally {
       this.sendingFirst = false;
     }
@@ -662,6 +701,7 @@ export struct BotChatPage {
             .onClick((): void => {
               if (!this.isModeChoiceLocked(choice)) {
                 this.pickedMode = choice.value;
+                this.keepFirstOptions();
               }
             });
         }, (c: ConfigChoice): string => `mode-${c.value}`);
@@ -693,6 +733,7 @@ export struct BotChatPage {
             this.pickedModel = '';
             this.pickedEffort = '';
             this.pickedMode = '';
+            this.keepFirstOptions();
           });
 
         ForEach(
@@ -712,6 +753,7 @@ export struct BotChatPage {
                 if (agentOpt?.noLevels?.includes(choice.value) === true) {
                   this.pickedEffort = '';
                 }
+                this.keepFirstOptions();
               });
           },
           (c: ConfigChoice): string => `${agent.id}::${c.value}`,
@@ -725,7 +767,10 @@ export struct BotChatPage {
               content: ((this.pickedEffort === choice.value || (this.pickedEffort.length === 0 && this.effortConfig()!.value === choice.value)) ? '✓ ' : '') +
                 choice.name,
             })
-              .onClick((): void => { this.pickedEffort = choice.value; });
+              .onClick((): void => {
+                this.pickedEffort = choice.value;
+                this.keepFirstOptions();
+              });
           }, (c: ConfigChoice): string => `eff-${c.value}`);
         }
       }

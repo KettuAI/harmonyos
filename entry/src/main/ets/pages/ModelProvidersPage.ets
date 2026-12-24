@@ -24,9 +24,26 @@ import {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import {
-  applyModelProviderSync,
+  addModelEdit,
+  addressEdit,
+  addressFields,
+  modelEdit,
+  ProviderEdit,
+  providerSaveQueue,
+  ProviderSaveOutcome,
+  readProviderNow,
+  rebasedAddresses,
+  removeProviderNow,
+  saveProviderEdit,
+  saveProviderKey,
+  saveProviderSync,
+  settingEdit,
+  WaitingProviderEdit,
+  withWaitingEdits,
+} from '../state/ProviderEdits';
+import type { ProviderAddressFields } from '../state/ProviderEdits';
+import {
   changedProviderModels,
-  clearModelProviderKey,
   createModelProvider,
   discoverConfigProviders,
   importDiscoveredProvider,
@@ -35,11 +52,8 @@ import {
   listProviderPresets,
   ProvidersRpcCaller,
   refreshModelProviderBalance,
-  removeModelProvider,
-  setModelProviderKey,
   syncModelProviderModels,
   testModelProvider,
-  updateModelProvider,
 } from '../state/ProvidersProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
@@ -57,6 +71,11 @@ import {
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
+
+/** Shown for the moment between a provider's removal and the page leaving it. */
+const NO_PROVIDER: HostModelProvider = {
+  id: '', name: '', category: 'custom', enabled: false, hasKey: false, endpoints: {}, models: [],
+};
 
 const WIZARD_CATEGORIES: ProviderCategory[] = ['builtin', 'aggregator', 'local'];
 
@@ -77,7 +96,11 @@ export struct ModelProvidersPage {
   @State viewMode: 'list' | 'detail' | 'wizard' = 'list';
   @State loading: boolean = false;
   @State loadError: string = '';
+  /** What the computer last said, with the changes on their way to it. */
   @State providers: HostModelProvider[] = [];
+  private confirmed: HostModelProvider[] = [];
+  private waiting: WaitingProviderEdit[] = [];
+  private closed: boolean = false;
   @State presets: ProviderPreset[] = [];
   @State discovered: DiscoveredConfigProvider[] = [];
   /** What each agent uses; `agentConfigsRead` is false until it is known. */
@@ -92,7 +115,11 @@ export struct ModelProvidersPage {
   @State endpointAnthropic: string = '';
   @State endpointChat: string = '';
   @State endpointResponses: string = '';
+  /** The addresses the fields were filled with, to tell which ones were typed over. */
+  private endpointsShown: ProviderAddressFields = { anthropic: '', openaiChat: '', openaiResponses: '' };
   @State savingDetail: boolean = false;
+  /** Why the last change was not saved. */
+  @State saveProblem: string = '';
   @State testingConnection: boolean = false;
   @State testResult: ProviderTestResult | null = null;
   @State refreshingBalance: boolean = false;
@@ -126,6 +153,10 @@ export struct ModelProvidersPage {
     void this.store.refreshHostAgents(this.hostId);
   }
 
+  aboutToDisappear(): void {
+    this.closed = true;
+  }
+
   private agents(): RichAgentStatus[] {
     const _rev = this.store.hostAdminRevision;
     void _rev;
@@ -155,23 +186,124 @@ export struct ModelProvidersPage {
     return undefined;
   }
 
+  /**
+   * The provider on the page. A builder has to read it here: one handed over as its parameter stays
+   * as it was when the page opened.
+   */
+  private detail(): HostModelProvider {
+    return this.selectedProvider() ?? NO_PROVIDER;
+  }
+
+  private modelOn(modelId: string): boolean {
+    return this.detail().models.some((m: ProviderModel): boolean => m.id === modelId && m.enabled);
+  }
+
+  private showProviders(): void {
+    this.providers = withWaitingEdits(this.confirmed, this.waiting);
+  }
+
+  /** Runs one change after those before it, then shows what the computer has. */
+  private change(
+    p: HostModelProvider,
+    work: () => Promise<ProviderSaveOutcome>,
+    modelId: string = '',
+  ): Promise<boolean> {
+    this.saveProblem = '';
+    return providerSaveQueue(this.hostId).run(async (): Promise<boolean> => {
+      const outcome = await work();
+      this.settle(p, outcome, modelId);
+      return outcome.problem === undefined;
+    });
+  }
+
+  /** Changes a provider's settings, addresses or models; the page shows the change right away. */
+  private saveEdit(p: HostModelProvider, edit: ProviderEdit, modelId: string = ''): Promise<boolean> {
+    const item: WaitingProviderEdit = { providerId: p.id, edit };
+    this.waiting = this.waiting.concat([item]);
+    this.showProviders();
+    return this.change(p, async (): Promise<ProviderSaveOutcome> => {
+      const outcome = await saveProviderEdit(this.rpc(), p.id, edit);
+      this.waiting = this.waiting.filter((w: WaitingProviderEdit): boolean => w !== item);
+      return outcome;
+    }, modelId);
+  }
+
+  private settle(p: HostModelProvider, outcome: ProviderSaveOutcome, modelId: string): void {
+    if (outcome.problem === 'provider-gone') {
+      this.dropProvider(p.id);
+    } else if (outcome.provider !== undefined) {
+      this.showLatest(outcome.provider);
+    } else {
+      this.showProviders();
+    }
+    if (outcome.problem === undefined) return;
+    const text = this.problemText(p, outcome, modelId);
+    if (this.closed) {
+      this.store.showToast(text, '', undefined, 'alert');
+    } else if (this.viewMode === 'detail' && this.selectedId === p.id) {
+      this.saveProblem = text;
+    } else if (outcome.problem === 'provider-gone' && this.viewMode === 'list') {
+      this.loadError = text;
+    } else {
+      this.store.showToast(text, '', undefined, 'alert');
+    }
+  }
+
+  private showLatest(latest: HostModelProvider): void {
+    this.confirmed = this.confirmed.map((c: HostModelProvider): HostModelProvider => c.id === latest.id ? latest : c);
+    this.showProviders();
+    if (latest.id === this.selectedId) this.refreshAddresses(latest);
+  }
+
+  /** Takes a provider the computer no longer has off the page. */
+  private dropProvider(id: string): void {
+    this.confirmed = this.confirmed.filter((c: HostModelProvider): boolean => c.id !== id);
+    if (this.selectedId === id) {
+      this.syncSheetOpen = false;
+      this.addModelSheetOpen = false;
+      this.contextSheetOpen = false;
+      this.removeConfirmOpen = false;
+      if (this.viewMode === 'detail') this.viewMode = 'list';
+      this.selectedId = '';
+    }
+    this.showProviders();
+  }
+
+  private problemText(p: HostModelProvider, outcome: ProviderSaveOutcome, modelId: string): string {
+    const t = providersThemesStrings(this.lang);
+    const error = outcome.error ?? '';
+    switch (outcome.problem) {
+      case 'unread':
+        return t.providersSaveUnread.replace('{error}', error);
+      case 'provider-gone':
+        return t.providersSaveProviderGone.replace('{name}', p.name);
+      case 'model-gone':
+        return t.providersSaveModelGone.replace('{model}', modelId);
+      case 'model-exists':
+        return t.providersSaveModelExists.replace('{model}', modelId);
+      default:
+        return t.providersSaveFailed.replace('{error}', error);
+    }
+  }
+
   private async reloadAll(): Promise<void> {
     if (!this.isOnline()) return;
     this.loading = true;
     this.loadError = '';
     try {
       const r = this.rpc();
-      const list = await listModelProviders(r);
+      // In the queue, so that a list read before a save never replaces what the save answered.
+      await providerSaveQueue(this.hostId).run(async (): Promise<void> => {
+        this.confirmed = await listModelProviders(r);
+        this.showProviders();
+        const cur = this.selectedProvider();
+        if (cur !== undefined) this.refreshAddresses(cur);
+      });
       const pres = await listProviderPresets(r).catch((): ProviderPreset[] => []);
       const disc = await discoverConfigProviders(r).catch((): DiscoveredConfigProvider[] => []);
       await this.readAgentConfigs().catch((): void => {});
-      this.providers = list;
       this.presets = pres;
       this.discovered = disc.filter((d: DiscoveredConfigProvider): boolean => d.alreadyImported !== true);
-      const cur = this.selectedProvider();
-      if (cur !== undefined) {
-        this.hydrateDetailDrafts(cur);
-      }
     } catch (err) {
       this.loadError = (err as Error).message;
     } finally {
@@ -237,15 +369,36 @@ export struct ModelProvidersPage {
 
   private hydrateDetailDrafts(p: HostModelProvider): void {
     this.apiKeyDraft = '';
-    this.endpointAnthropic = p.endpoints.anthropic ?? '';
-    this.endpointChat = p.endpoints.openaiChat ?? '';
-    this.endpointResponses = p.endpoints.openaiResponses ?? '';
+    this.fillAddresses(addressFields(p.endpoints));
+    this.endpointsShown = addressFields(p.endpoints);
+  }
+
+  private typedAddresses(): ProviderAddressFields {
+    return {
+      anthropic: this.endpointAnthropic,
+      openaiChat: this.endpointChat,
+      openaiResponses: this.endpointResponses,
+    };
+  }
+
+  private fillAddresses(fields: ProviderAddressFields): void {
+    this.endpointAnthropic = fields.anthropic;
+    this.endpointChat = fields.openaiChat;
+    this.endpointResponses = fields.openaiResponses;
+  }
+
+  /** Shows the computer's addresses, but for the ones being typed. */
+  private refreshAddresses(p: HostModelProvider): void {
+    const next = addressFields(p.endpoints);
+    this.fillAddresses(rebasedAddresses(this.typedAddresses(), this.endpointsShown, next));
+    this.endpointsShown = next;
   }
 
   private openDetail(p: HostModelProvider): void {
     this.selectedId = p.id;
     this.testResult = null;
     this.syncDiff = null;
+    this.saveProblem = '';
     this.hydrateDetailDrafts(p);
     this.viewMode = 'detail';
   }
@@ -318,73 +471,34 @@ export struct ModelProvidersPage {
     }
   }
 
-  private async toggleProviderEnabled(p: HostModelProvider, enabled: boolean): Promise<void> {
-    try {
-      await updateModelProvider(this.rpc(), p.id, { enabled });
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
-  }
-
-  private async toggleFollowPreset(p: HostModelProvider, follow: boolean): Promise<void> {
-    try {
-      await updateModelProvider(this.rpc(), p.id, { followPresetUpdates: follow });
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
-  }
-
   private async saveApiKey(p: HostModelProvider): Promise<void> {
     const key = this.apiKeyDraft.trim();
     if (key.length === 0 || this.savingDetail) return;
     this.savingDetail = true;
-    try {
-      await setModelProviderKey(this.rpc(), p.id, key);
-      this.apiKeyDraft = '';
+    if (await this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderKey(this.rpc(), p.id, key))) {
+      if (this.selectedId === p.id && this.apiKeyDraft.trim() === key) this.apiKeyDraft = '';
       this.store.showToast(providersThemesStrings(this.lang).providersKeySet, '', undefined, 'check');
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    } finally {
-      this.savingDetail = false;
     }
+    this.savingDetail = false;
   }
 
-  private async clearKey(p: HostModelProvider): Promise<void> {
-    if (this.savingDetail) return;
-    this.savingDetail = true;
-    try {
-      await clearModelProviderKey(this.rpc(), p.id);
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    } finally {
-      this.savingDetail = false;
-    }
+  private clearKey(p: HostModelProvider): void {
+    void this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderKey(this.rpc(), p.id, null));
   }
 
   private async saveEndpoints(p: HostModelProvider): Promise<void> {
     if (this.savingDetail) return;
     this.savingDetail = true;
-    try {
-      await updateModelProvider(this.rpc(), p.id, {
-        endpoints: {
-          anthropic: this.endpointAnthropic.trim().length > 0 ? this.endpointAnthropic.trim() : undefined,
-          openaiChat: this.endpointChat.trim().length > 0 ? this.endpointChat.trim() : undefined,
-          openaiResponses: this.endpointResponses.trim().length > 0 ? this.endpointResponses.trim() : undefined,
-          // The page has no field for it, and what is left out is removed.
-          gemini: p.endpoints.gemini,
-        },
-      });
-      this.store.showToast(providersThemesStrings(this.lang).save, '', undefined, 'check');
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    } finally {
-      this.savingDetail = false;
-    }
+    const typed = this.typedAddresses();
+    const shown = this.endpointsShown;
+    const saved = await this.change(p, async (): Promise<ProviderSaveOutcome> => {
+      const outcome = await saveProviderEdit(this.rpc(), p.id, addressEdit(typed, shown));
+      // Saved, so the fields follow the computer again, which may write an address its own way.
+      if (outcome.problem === undefined && this.selectedId === p.id) this.endpointsShown = typed;
+      return outcome;
+    });
+    if (saved) this.store.showToast(providersThemesStrings(this.lang).save, '', undefined, 'check');
+    this.savingDetail = false;
   }
 
   private async refreshBalance(p: HostModelProvider): Promise<void> {
@@ -392,7 +506,10 @@ export struct ModelProvidersPage {
     this.refreshingBalance = true;
     try {
       await refreshModelProviderBalance(this.rpc(), p.id);
-      await this.reloadAll();
+      await providerSaveQueue(this.hostId).run(async (): Promise<void> => {
+        const latest = await readProviderNow(this.rpc(), p.id);
+        if (latest !== undefined) this.showLatest(latest);
+      });
     } catch (err) {
       this.store.showToast((err as Error).message, '', undefined, 'alert');
     } finally {
@@ -400,46 +517,26 @@ export struct ModelProvidersPage {
     }
   }
 
-  private async toggleModel(p: HostModelProvider, modelId: string, enabled: boolean): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { enabled });
-    try {
-      await updateModelProvider(this.rpc(), p.id, { models: nextModels });
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
-  }
-
   private async updateModelContext(p: HostModelProvider, modelId: string, contextWindow: number): Promise<void> {
-    const nextModels = changedProviderModels(p.models, modelId, { contextWindow });
-    try {
-      await updateModelProvider(this.rpc(), p.id, { models: nextModels });
-      this.contextSheetOpen = false;
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
+    this.contextSheetOpen = false;
+    await this.saveEdit(p, modelEdit(modelId, { contextWindow }), modelId);
   }
 
   private async addCustomModel(p: HostModelProvider): Promise<void> {
     const id = this.newModelId.trim();
     if (id.length === 0) return;
-    const nextModels = p.models.slice();
-    nextModels.push({
+    const name = this.newModelName.trim();
+    const model: ProviderModel = {
       id,
-      name: this.newModelName.trim().length > 0 ? this.newModelName.trim() : undefined,
+      name: name.length > 0 ? name : undefined,
       enabled: true,
       contextWindow: this.newModelContext,
       custom: true,
-    });
-    try {
-      await updateModelProvider(this.rpc(), p.id, { models: nextModels });
+    };
+    this.addModelSheetOpen = false;
+    if (await this.saveEdit(p, addModelEdit(model), id) && this.newModelId.trim() === id) {
       this.newModelId = '';
       this.newModelName = '';
-      this.addModelSheetOpen = false;
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
     }
   }
 
@@ -447,7 +544,10 @@ export struct ModelProvidersPage {
     if (this.syncingModels) return;
     this.syncingModels = true;
     try {
-      this.syncDiff = await syncModelProviderModels(this.rpc(), p.id);
+      const diff = await syncModelProviderModels(this.rpc(), p.id);
+      // Another provider may be open by now, and these are not its models.
+      if (this.selectedId !== p.id) return;
+      this.syncDiff = diff;
       if (this.syncDiff.added.length === 0 && this.syncDiff.removed.length === 0 && this.syncDiff.updated.length === 0) {
         this.store.showToast(providersThemesStrings(this.lang).providersSyncNone, '', undefined, 'check');
       } else {
@@ -461,27 +561,21 @@ export struct ModelProvidersPage {
   }
 
   private async applySyncDiff(p: HostModelProvider): Promise<void> {
-    if (this.syncDiff === null) return;
-    try {
-      await applyModelProviderSync(this.rpc(), p.id, this.syncDiff.added, this.syncDiff.removed);
-      this.syncSheetOpen = false;
-      this.syncDiff = null;
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
+    const diff = this.syncDiff;
+    if (diff === null) return;
+    this.syncSheetOpen = false;
+    this.syncDiff = null;
+    await this.change(p, (): Promise<ProviderSaveOutcome> => saveProviderSync(this.rpc(), p.id, diff));
   }
 
   private async confirmRemoveProvider(p: HostModelProvider): Promise<void> {
     this.removeConfirmOpen = false;
-    try {
-      await removeModelProvider(this.rpc(), p.id);
-      this.selectedId = '';
-      this.viewMode = 'list';
-      await this.reloadAll();
-    } catch (err) {
-      this.store.showToast((err as Error).message, '', undefined, 'alert');
-    }
+    await this.change(p, async (): Promise<ProviderSaveOutcome> => {
+      const outcome = await removeProviderNow(this.rpc(), p.id);
+      if (outcome.problem !== 'provider-gone') return outcome;
+      this.dropProvider(p.id);
+      return {};
+    });
   }
 
   private async finishWizard(): Promise<void> {
@@ -888,7 +982,9 @@ export struct ModelProvidersPage {
                 .width('100%')
                 .padding({ left: 16, right: 14, top: 14, bottom: 14 })
                 .onClick(() => this.openDetail(p))
-              }, (p: HostModelProvider) => p.id)
+              }, (p: HostModelProvider) => JSON.stringify([
+                p.id, p.name, p.enabled, p.hasKey, p.keyHint, p.balance, p.endpoints, providerEnabledModelCount(p),
+              ]))
             }
             .width('100%')
             .borderRadius(16)
@@ -905,7 +1001,7 @@ export struct ModelProvidersPage {
   }
 
   @Builder
-  private DetailBody(p: HostModelProvider) {
+  private DetailBody() {
     Scroll() {
       Column({ space: 14 }) {
         // Test connection banner if run
@@ -936,14 +1032,17 @@ export struct ModelProvidersPage {
               .fontSize(scaledFont(15, this.textScaleIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-            Toggle({ type: ToggleType.Switch, isOn: p.enabled })
+            Toggle({ type: ToggleType.Switch, isOn: this.detail().enabled })
               .selectedColor(this.palette.switchOn)
-              .onChange((isOn: boolean) => { void this.toggleProviderEnabled(p, isOn); })
+              .onChange((isOn: boolean) => {
+                // Also called when the page itself moves the switch.
+                if (isOn !== this.detail().enabled) void this.saveEdit(this.detail(), settingEdit({ enabled: isOn }));
+              })
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 12 })
 
-          if (p.presetId !== undefined) {
+          if (this.detail().presetId !== undefined) {
             Divider().color(this.palette.lineSubtle).margin({ left: 16 })
             Row({ space: 12 }) {
               Column({ space: 2 }) {
@@ -956,9 +1055,13 @@ export struct ModelProvidersPage {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              Toggle({ type: ToggleType.Switch, isOn: p.followPresetUpdates === true })
+              Toggle({ type: ToggleType.Switch, isOn: this.detail().followPresetUpdates === true })
                 .selectedColor(this.palette.switchOn)
-                .onChange((isOn: boolean) => { void this.toggleFollowPreset(p, isOn); })
+                .onChange((isOn: boolean) => {
+                  if (isOn !== (this.detail().followPresetUpdates === true)) {
+                    void this.saveEdit(this.detail(), settingEdit({ followPresetUpdates: isOn }));
+                  }
+                })
             }
             .width('100%')
             .padding({ left: 16, right: 16, top: 12, bottom: 12 })
@@ -977,10 +1080,10 @@ export struct ModelProvidersPage {
               .fontWeight(600)
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-            Text(p.hasKey ? (p.keyHint ?? providersThemesStrings(this.lang).providersKeySet) : providersThemesStrings(this.lang).providersKeyMissing)
+            Text(this.detail().hasKey ? (this.detail().keyHint ?? providersThemesStrings(this.lang).providersKeySet) : providersThemesStrings(this.lang).providersKeyMissing)
               .fontSize(scaledFont(12.5, this.textScaleIndex))
-              .fontFamily(p.keyHint !== undefined ? MONO_FONT_FAMILY : '')
-              .fontColor(p.hasKey ? this.palette.success : this.palette.warning)
+              .fontFamily(this.detail().keyHint !== undefined ? MONO_FONT_FAMILY : '')
+              .fontColor(this.detail().hasKey ? this.palette.success : this.palette.warning)
           }
           .width('100%')
 
@@ -998,7 +1101,7 @@ export struct ModelProvidersPage {
             .onChange((v: string) => { this.apiKeyDraft = v; })
 
           Row({ space: 10 }) {
-            Button(p.hasKey
+            Button(this.detail().hasKey
               ? providersThemesStrings(this.lang).providersReplaceKey
               : providersThemesStrings(this.lang).providersSetKey)
               .layoutWeight(1)
@@ -1008,9 +1111,9 @@ export struct ModelProvidersPage {
               .fontColor('#FFFFFF')
               .backgroundColor(this.palette.control)
               .enabled(this.apiKeyDraft.trim().length > 0 && !this.savingDetail)
-              .onClick(() => { void this.saveApiKey(p); })
+              .onClick(() => { void this.saveApiKey(this.detail()); })
 
-            if (p.hasKey) {
+            if (this.detail().hasKey) {
               Button(providersThemesStrings(this.lang).providersClearKey)
                 .height(38)
                 .padding({ left: 14, right: 14 })
@@ -1018,7 +1121,7 @@ export struct ModelProvidersPage {
                 .fontSize(scaledFont(13.5, this.textScaleIndex))
                 .fontColor(this.palette.danger)
                 .backgroundColor(this.palette.dangerTint)
-                .onClick(() => { void this.clearKey(p); })
+                .onClick(() => { this.clearKey(this.detail()); })
             }
           }
           .width('100%')
@@ -1087,7 +1190,7 @@ export struct ModelProvidersPage {
             .fontColor('#FFFFFF')
             .backgroundColor(this.palette.control)
             .enabled(!this.savingDetail)
-            .onClick(() => { void this.saveEndpoints(p); })
+            .onClick(() => { void this.saveEndpoints(this.detail()); })
         }
         .width('100%')
         .padding(16)
@@ -1096,13 +1199,13 @@ export struct ModelProvidersPage {
         .border({ width: 0.5, color: this.palette.line })
 
         // Balance card
-        if (p.balance !== undefined) {
+        if (this.detail().balance !== undefined) {
           Row({ space: 10 }) {
             Column({ space: 2 }) {
               Text(providersThemesStrings(this.lang).providersBalanceSection)
                 .fontSize(scaledFont(13, this.textScaleIndex))
                 .fontColor(this.palette.ink3)
-              Text(formatProviderBalance(p.balance) || p.balance.error || '–')
+              Text(formatProviderBalance(this.detail().balance) || this.detail().balance?.error || '–')
                 .fontSize(scaledFont(17, this.textScaleIndex))
                 .fontWeight(600)
                 .fontColor(this.palette.ink)
@@ -1123,7 +1226,7 @@ export struct ModelProvidersPage {
             .padding({ left: 12, right: 12 })
             .borderRadius(999)
             .backgroundColor(this.palette.primaryBg)
-            .onClick(() => { void this.refreshBalance(p); })
+            .onClick(() => { void this.refreshBalance(this.detail()); })
           }
           .width('100%')
           .padding(16)
@@ -1134,7 +1237,7 @@ export struct ModelProvidersPage {
 
         if (this.agents().length > 0) {
           ProviderAgentsSection({
-            provider: p,
+            provider: this.detail(),
             agents: this.agents(),
             configs: this.agentConfigs,
             configsRead: this.agentConfigsRead,
@@ -1143,7 +1246,7 @@ export struct ModelProvidersPage {
             lang: this.lang,
             isDark: this.isDark,
             textScaleIndex: this.textScaleIndex,
-            onUse: (agents: RichAgentStatus[], on: boolean): void => { void this.useProvider(p, agents, on); },
+            onUse: (agents: RichAgentStatus[], on: boolean): void => { void this.useProvider(this.detail(), agents, on); },
             onRead: (): void => { void this.readAgentConfigsAgain(); },
           })
         }
@@ -1170,7 +1273,7 @@ export struct ModelProvidersPage {
             .padding({ left: 10, right: 10 })
             .borderRadius(999)
             .backgroundColor(this.palette.primaryBg)
-            .onClick(() => { void this.runSyncModels(p); })
+            .onClick(() => { void this.runSyncModels(this.detail()); })
 
             Button(providersThemesStrings(this.lang).providersAddModel)
               .fontSize(scaledFont(12.5, this.textScaleIndex))
@@ -1184,7 +1287,7 @@ export struct ModelProvidersPage {
           .width('100%')
           .padding({ left: 16, right: 16, top: 14, bottom: 4 })
 
-          ForEach(p.models, (m: ProviderModel, idx: number) => {
+          ForEach(this.detail().models, (m: ProviderModel, idx: number) => {
             if (idx > 0) {
               Divider().color(this.palette.lineSubtle).margin({ left: 16 })
             }
@@ -1227,13 +1330,17 @@ export struct ModelProvidersPage {
                   this.contextSheetOpen = true;
                 })
 
-              Toggle({ type: ToggleType.Switch, isOn: m.enabled })
+              Toggle({ type: ToggleType.Switch, isOn: this.modelOn(m.id) })
                 .selectedColor(this.palette.switchOn)
-                .onChange((isOn: boolean) => { void this.toggleModel(p, m.id, isOn); })
+                .onChange((isOn: boolean) => {
+                  if (isOn !== this.modelOn(m.id)) {
+                    void this.saveEdit(this.detail(), modelEdit(m.id, { enabled: isOn }), m.id);
+                  }
+                })
             }
             .width('100%')
             .padding({ left: 16, right: 14, top: 10, bottom: 10 })
-          }, (m: ProviderModel) => m.id)
+          }, (m: ProviderModel) => JSON.stringify([m.id, m.name, m.contextWindow, m.pricing]))
         }
         .width('100%')
         .padding({ bottom: 6 })
@@ -1639,7 +1746,22 @@ export struct ModelProvidersPage {
         } else if (this.viewMode === 'wizard') {
           this.WizardBody()
         } else if (this.selectedProvider() !== undefined) {
-          this.DetailBody(this.selectedProvider() as HostModelProvider)
+          if (this.saveProblem.length > 0) {
+            Row({ space: 8 }) {
+              KettuIcon({ icon: 'alert', iconSize: 16, tint: this.palette.danger })
+              Text(this.saveProblem)
+                .fontSize(scaledFont(13, this.textScaleIndex))
+                .fontColor(this.palette.danger)
+                .layoutWeight(1)
+            }
+            .width('92%')
+            .padding(12)
+            .margin({ bottom: 8 })
+            .borderRadius(12)
+            .backgroundColor(this.palette.dangerTint)
+            .onClick(() => { this.saveProblem = ''; })
+          }
+          this.DetailBody()
         }
       }
       .width('100%')
