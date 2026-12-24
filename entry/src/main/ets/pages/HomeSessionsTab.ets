@@ -2017,7 +2017,8 @@ export struct HomeSessionsTab {
                   .height(30)
                   .padding({ left: 12, right: 12 })
                   .onClick((): void => {
-                    void this.store.reconnect(this.scopedHost()!.id);
+                    const host = this.scopedHost();
+                    if (host !== undefined) void this.store.reconnect(host.id);
                   });
               }
               .width('100%')
