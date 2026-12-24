@@ -133,14 +133,17 @@ export struct HostAgentsPage {
                           .fontSize(scaledFont(15, this.store.textSizeIndex))
                           .fontWeight(FontWeight.Medium)
                           .fontColor(this.palette.ink)
-                          .maxLines(1);
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .flexShrink(1);
                         if (agent.updateAvailable) {
-                          Text(hostAdminStrings(this.strings.language).agentUpdateBadge)
+                          Text(`${hostAdminStrings(this.strings.language).agentUpdateBadge} ${agent.latestVersion ?? ''}`)
                             .fontSize(scaledFont(10.5, this.store.textSizeIndex)).fontWeight(600)
                             .fontColor(this.palette.control).padding({ left: 6, right: 6, top: 1, bottom: 1 })
                             .borderRadius(8).backgroundColor(this.palette.controlTint);
                         }
                       }
+                      .width('100%');
                       Text(agent.available
                         ? (agent.account?.email ?? agent.cli?.version ?? hostAdminStrings(this.strings.language).agentInstalledBadge)
                         : hostAdminStrings(this.strings.language).agentMissingBadge)
@@ -169,7 +172,7 @@ export struct HostAgentsPage {
                   .padding({ left: 14, right: 14, top: 11, bottom: 11 })
                   .width('100%');
                 }
-              }, (agent: RichAgentStatus): string => `${agent.id}:${agent.enabled}:${agent.available}:${agent.updateAvailable}:${agent.task?.status ?? ''}`);
+              }, (agent: RichAgentStatus): string => `${agent.id}:${agent.enabled}:${agent.available}:${agent.updateAvailable}:${agent.latestVersion ?? ''}:${agent.task?.status ?? ''}`);
             }
           }
           .borderRadius(14)
