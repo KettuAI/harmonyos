@@ -2551,8 +2551,10 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     start?: BotChatStart,
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     const params: WireObject = { botId: identifier(botId), chatId: identifier(chatId), text: textValue };
+    if (requestId !== undefined) params.requestId = requestId;
     if (attachments.length > 0 || refs.length > 0) {
       params.content = messageContent(textValue, attachments, refs);
     }
@@ -3048,8 +3050,9 @@ export class LiveSessions {
     return this.request('sessions.find', { sessionId: identifier(sessionId), query });
   }
 
-  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string): LiveSessionRequest {
+  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string, requestId?: string): LiveSessionRequest {
     const params: WireObject = { sessionId: identifier(sessionId), question };
+    if (requestId !== undefined) params.requestId = requestId;
     if (quote !== undefined && quote.length > 0) params.quote = quote;
     if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
     return this.request('sessions.sideAsk', params);
@@ -3343,8 +3346,9 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs, requestId);
   }
 
   queueText(
@@ -3352,8 +3356,17 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.queue', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.queue', sessionId, message, attachments, refs, requestId);
+  }
+
+  /**
+   * Whether the message sent with this `requestId` to `scope`, a session or a Bot, arrived. Older
+   * computers answer `unknown_method`, and run a message sent again a second time.
+   */
+  checkSend(scope: string, requestId: string): LiveSessionRequest {
+    return this.request('sessions.checkSend', { scope: identifier(scope), requestId: identifier(requestId) });
   }
 
   rewindSession(
@@ -3392,10 +3405,12 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
     provider?: SessionProviderView | null,
+    requestId?: string,
   ): LiveSessionRequest {
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
     const params: WireObject = { sessionId: identifier(sessionId), agentId: identifier(agentId), content };
+    if (requestId !== undefined) params.requestId = requestId;
     if (Object.keys(options).length > 0) params.options = options;
     if (summarize) params.summarize = true;
     if (provider !== undefined) params.provider = encodeSessionProviderView(provider);
@@ -4062,11 +4077,14 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     identifier(sessionId);
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
-    return this.request(method, { sessionId, content });
+    const params: WireObject = { sessionId, content };
+    if (requestId !== undefined) params.requestId = requestId;
+    return this.request(method, params);
   }
 
   // Clear pending requests on transport loss. Request IDs stay monotonic to reject late replies.
