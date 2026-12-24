@@ -31,7 +31,7 @@ import { relayRegions } from '../state/RelayRegionStore';
 import { systemColorMode } from '../state/SystemColorMode';
 import type { ColorModePort, ToldColorMode } from '../state/SystemColorMode';
 import { themeStore } from '../state/ThemeStore';
-import { setSystemFontScale } from '../theme/Typography';
+import { followedFontScale, setSystemFontScale } from '../theme/Typography';
 
 export const PENDING_PAIRING_LINK_KEY = 'kettu_pending_pairing_link';
 export const PENDING_DEEP_LINK_KEY = 'kettu_pending_deep_link';
@@ -220,10 +220,10 @@ export default class EntryAbility extends UIAbility {
     }
   }
 
-  // fp font sizes already scale with the system; the scale itself positions Appearance's slider
-  // and compensates a pinned size. It also goes into AppStorage so the settings page redraws.
+  // fp font sizes scale with the system because app.json5 names a `configuration` profile that says
+  // so, up to its largest scale. The scale itself positions Appearance's slider and compensates a pinned size. It also goes into AppStorage so the settings page redraws.
   private syncFontScale(config: Configuration): void {
-    const scale = config.fontSizeScale ?? 1;
+    const scale = followedFontScale(config.fontSizeScale ?? 1);
     setSystemFontScale(scale);
     AppStorage.setOrCreate<number>(SYSTEM_FONT_SCALE_KEY, scale);
   }
