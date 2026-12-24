@@ -21,7 +21,7 @@ import {
   defaultAgentInboxAnswerLabel,
   extractLastAgentMessage,
   formatWaitingDuration,
-  homeMessageViewModeOf,
+  homeMessageSecondary,
   parseMarkdown,
   permissionRiskOf,
   planBuildOptions,
@@ -43,6 +43,7 @@ import type {
   DiffFile,
   ElicitationFormValue,
   GenUiStateMap,
+  HomeMessagePrimaryAction,
   OpenRequest,
   OverviewReviewFilter,
   PermissionOption,
@@ -1800,20 +1801,24 @@ export struct OverviewDetailPage {
     this.AgentInboxButtonsInner(
       item,
       msg,
-      resolveHomeMessagePrimary(msg, {
-        option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
-        text: this.noteText,
-      }).action,
-      homeMessageViewModeOf(msg),
+      this.inboxPrimaryAction(msg),
+      homeMessageSecondary(msg, this.inboxPrimaryAction(msg)),
     );
+  }
+
+  private inboxPrimaryAction(msg: AgentInboxItem): HomeMessagePrimaryAction {
+    return resolveHomeMessagePrimary(msg, {
+      option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
+      text: this.noteText,
+    }).action;
   }
 
   @Builder
   private AgentInboxButtonsInner(
     item: UnifiedReviewItem,
     msg: AgentInboxItem,
-    primaryAction: string,
-    viewMode: string,
+    primaryAction: HomeMessagePrimaryAction,
+    secondaryAction: 'archive' | 'decline' | undefined,
   ) {
     Row({ space: 8 }) {
       Text(overviewStrings(this.lang).detailLater)
@@ -1826,17 +1831,17 @@ export struct OverviewDetailPage {
         .opacity(this.submitting ? 0.5 : 1)
         .onClick((): void => { void this.deferActiveItem(item); });
 
-      if (viewMode === 'approval' || msg.kind === 'failed') {
-        Text(msg.kind === 'failed' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
+      if (secondaryAction !== undefined) {
+        Text(secondaryAction === 'archive' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
           .fontSize(scaledFont(13.5, this.textStep()))
           .fontWeight(FontWeight.Medium)
-          .fontColor(msg.kind === 'failed' ? this.palette.ink : this.palette.dangerStrong)
+          .fontColor(secondaryAction === 'archive' ? this.palette.ink : this.palette.dangerStrong)
           .padding({ left: 13, right: 13, top: 10, bottom: 10 })
           .borderRadius(11)
-          .backgroundColor(msg.kind === 'failed' ? this.palette.subtle : this.palette.dangerTint)
+          .backgroundColor(secondaryAction === 'archive' ? this.palette.subtle : this.palette.dangerTint)
           .opacity(this.submitting ? 0.5 : 1)
           .onClick((): void => {
-            void this.submitAgentInbox(item, msg, msg.kind === 'failed' ? 'archive' : 'decline');
+            void this.submitAgentInbox(item, msg, secondaryAction);
           });
       }
 
