@@ -42,8 +42,9 @@ import {
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
-  parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
-  parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
+  parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
+  registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
   sessionSwarmOf, sessionWork, sessionWorkPhase, stepCheckKindOfTitle, unknownEntryMarker, worktreeExpected,
 } from '../../../../../kettu_kit/src/main/ets/index';
@@ -1756,6 +1757,22 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const permission = optionalObject(raw.permission);
     const answered = optionalObject(raw.permissionResult);
     const askedElicitation = parseAskedElicitation(raw.elicitation);
+    const questionEnd = parseQuestionEnd(raw.questionEnd);
+    if (questionEnd !== undefined && permission === undefined && answered === undefined) {
+      const ended: AgentQuestion = {
+        requestId: id,
+        sessionId,
+        title: text(raw.title) || undefined,
+        prompt: questionFirstLine(text(raw.question)) || text(raw.title),
+        multiSelect: false,
+        choices: [],
+        selectedIds: [],
+        submitted: true,
+        resultKind: text(raw.permissionResult) || undefined,
+        questionEnd,
+      };
+      return { id, kind: 'question', createdAt, question: ended };
+    }
     if (permission !== undefined || answered !== undefined || typeof raw.permissionResult === 'string') {
       const requestId = text(permission?.requestId) || id;
       const answeredDevice = parseFromDevice(answered?.device);
