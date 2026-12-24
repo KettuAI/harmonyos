@@ -331,6 +331,15 @@ test('a Bot\'s first message runs once when sent again after a restart', async (
   assert.match(page, /keepUnanswered\(draftId, item, error as Error, kept, box, taken\)/);
 });
 
+test('a Bot chat that gets its session while it is open opens that session', () => {
+  const page = readFileSync(new URL('../main/ets/pages/BotChatPage.ets', import.meta.url), 'utf8');
+  const body = page.slice(page.lastIndexOf('if (this.resolvedFullSessionId().length > 0) {'), page.lastIndexOf('this.BlankChatView('));
+  assert.match(body, /SessionDetailPage\(/);
+  assert.match(body, /\.onAppear\(\(\): void => this\.syncSessionAndVisibility\(\)\)/);
+  const sync = page.slice(page.indexOf('private syncSessionAndVisibility(): void {'));
+  assert.match(sync.slice(0, sync.indexOf('\n  }\n')), /if \(this\.store\.activeSessionId !== fullId\) \{\s*void this\.store\.openSession\(fullId\);/);
+});
+
 test('without a draft, the same message sent again runs once and one that arrived is told', async (t) => {
   const host = studio();
   const store = phone(t, host).start();

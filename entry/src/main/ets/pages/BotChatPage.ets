@@ -1429,7 +1429,9 @@ export struct BotChatPage {
               }
             }
             .layoutWeight(1)
-            .width('100%');
+            .width('100%')
+            // The chat may get its session while this page is open, such as after a first message with no answer.
+            .onAppear((): void => this.syncSessionAndVisibility());
           } else {
             this.BlankChatView(this.liveBot()!);
           }
