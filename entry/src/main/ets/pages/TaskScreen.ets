@@ -4,6 +4,7 @@
 // Ported 1:1 from Kettu for iOS TaskScreen.swift & TaskPanel.swift.
 
 import {
+  effectiveSessionPinScope,
   workflowLocaleName,
   workflowStepDisplayName,
 } from '@kettu/kit';
@@ -25,8 +26,11 @@ import {
   taskStatusLabel,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { pinStrings } from '../theme/PinStrings';
 import { countedWords, worktreeStrings } from '../theme/WorktreeStrings';
 import { KettuIcon } from '../components/KettuIcon';
+import { PinPlaceSheet, archiveTaskWithPinUndo } from '../components/PinPlaceSheet';
+import type { PinTarget } from '../components/PinPlaceSheet';
 import { StepPickSheet } from '../components/StepPickSheet';
 import { TaskDeliverablesList } from '../components/TaskDeliverables';
 import { TaskDock } from '../components/TaskDock';
@@ -71,6 +75,7 @@ export struct TaskScreen {
   @State showRenameModal: boolean = false;
   @State renameDraft: string = '';
   @State confirmAction: '' | 'cancel' | 'delete' = '';
+  @State pinTarget: PinTarget | null = null;
 
   aboutToAppear(): void {
     void this.loadTask();
@@ -448,6 +453,17 @@ export struct TaskScreen {
       }
 
       // Step pick sheet modal
+      if (this.pinTarget !== null) {
+        PinPlaceSheet({
+          store: this.store,
+          target: this.pinTarget,
+          palette: this.palette,
+          lang: this.lang,
+          isDark: this.isDark,
+          onDismiss: (): void => { this.pinTarget = null; },
+        });
+      }
+
       if (this.pickingStep !== undefined) {
         StepPickSheet({
           store: this.store,
@@ -562,12 +578,19 @@ export struct TaskScreen {
   private TaskOverflowMenu() {
     Menu() {
       if (this.summary() !== undefined) {
-        MenuItem({ content: this.summary()!.pinnedAt !== undefined ? workflowCopy(this.lang).unpinTask : workflowCopy(this.lang).pinTask })
+        MenuItem({ content: pinStrings(this.lang).pinAction, labelInfo: '›' })
           .onClick((): void => {
-            const pinned = this.summary()?.pinnedAt === undefined;
-            void this.runAction(async (): Promise<void> => {
-              await this.store.updateTask(this.hostId, this.taskId, { pinned });
-            });
+            const s = this.summary();
+            if (s === undefined) return;
+            this.pinTarget = {
+              kind: 'task',
+              hostId: this.hostId,
+              hostName: this.store.hostById(this.hostId)?.name ?? s.hostName,
+              title: s.title,
+              taskId: this.taskId,
+              currentScope: effectiveSessionPinScope(s.pinnedAt, s.pinScope),
+              outOfView: true,
+            };
           });
         MenuItem({ content: this.summary()!.unread ? workflowCopy(this.lang).markRead : workflowCopy(this.lang).markUnread })
           .onClick((): void => {
@@ -585,7 +608,11 @@ export struct TaskScreen {
           .onClick((): void => {
             const archived = this.summary()?.archivedAt === undefined;
             void this.runAction(async (): Promise<void> => {
-              await this.store.updateTask(this.hostId, this.taskId, { archived });
+              if (archived) {
+                await archiveTaskWithPinUndo(this.store, this.hostId, this.taskId, this.lang);
+              } else {
+                await this.store.updateTask(this.hostId, this.taskId, { archived: false });
+              }
             });
           });
         if (this.isTaskActive() && this.hostOnline()) {

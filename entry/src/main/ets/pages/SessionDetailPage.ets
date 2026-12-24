@@ -14,6 +14,7 @@ import type {
   OpenRequest,
   BotRequest,
   OutlineEntry,
+  PinScope,
   QuestionAnswer,
   QueuedMessage,
   SessionCommand,
@@ -37,6 +38,7 @@ import {
   defaultBotChat,
   dockOpenRequests,
   editableEntryIds,
+  effectiveSessionPinScope,
   extractMediaReferencesFromMarkdown,
   findInLoadedEntries,
   isBooleanOption,
@@ -85,6 +87,8 @@ import { agentAccountLabel, reachedPlanLimitForSession } from '../components/Lim
 import { flattenPluginSources } from '../components/MentionList';
 import type { PluginMentionGroupResult } from '../components/MentionList';
 import { OutlineScrubber } from '../components/OutlineScrubber';
+import { archiveSessionWithPinUndo, executePinChoice } from '../components/PinPlaceSheet';
+import type { PinTarget } from '../components/PinPlaceSheet';
 import { TurnDots } from '../components/TurnDots';
 import { RoutineRunBanner } from './RoutinePage';
 import { ComposerMenuLayer } from '../components/NewSessionComposer';
@@ -2356,6 +2360,8 @@ export struct SessionDetailPage {
             this.store.botById(this.resolvedHostId(), this.store.activeSummary.bot.botId) !== undefined,
           outlineCount: this.outlineEntries.length,
           supportsBranches: this.supportsNativeBranches(),
+          supportsSidebarPins: this.store.hostSupportsSidebarPins(this.resolvedHostId()),
+          showComputerPinPlace: this.store.showsComputerPinPlace(),
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,
@@ -2370,9 +2376,20 @@ export struct SessionDetailPage {
           onOpenSideChat: (): void => this.openSheet('sideChat'),
           onOpenInfo: (): void => this.openSheet('info'),
           onStartRename: (): void => this.startRename(),
-          onTogglePin: (): void => {
-            const nextPinned = this.store.activeSummary?.pinned !== true;
-            void this.store.pinSession(this.sessionId, nextPinned);
+          onPickPinScope: (scope: PinScope | null): void => {
+            const s = this.store.activeSummary;
+            const hostId = this.resolvedHostId();
+            const target: PinTarget = {
+              kind: 'session',
+              hostId,
+              hostName: this.store.hostById(hostId)?.name ?? s?.hostName ?? '',
+              title: s?.title ?? '',
+              sessionId: this.sessionId,
+              isScratch: s !== undefined && (s.scratch === true || s.projectPath.length === 0),
+              currentScope: s !== undefined ? effectiveSessionPinScope(s.pinnedAt, s.pinScope) : null,
+              outOfView: true,
+            };
+            void executePinChoice(this.store, target, scope, this.strings.language, this.getUIContext());
           },
           onFork: (): void => this.openForkFlow(''),
           onNewSubSession: (): void => this.onSubSessions(this.sessionId, 'newSubSession'),
@@ -2398,7 +2415,7 @@ export struct SessionDetailPage {
           },
           onRemoveWorktree: (): void => this.openRemoveWorktree(),
           onArchive: (): void => {
-            void this.store.archiveSession(this.sessionId);
+            void archiveSessionWithPinUndo(this.store, this.sessionId, this.strings.language);
             this.onBack();
           },
           onDelete: (): void => this.confirmDeleteSession(),

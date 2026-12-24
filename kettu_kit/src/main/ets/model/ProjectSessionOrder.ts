@@ -10,6 +10,8 @@ import {
   homeNodeTitle,
   homeNodeUnseen,
 } from './HomeTree';
+import type { ContainerPinScope } from './PinModels';
+import { effectiveContainerPinScope, effectiveSessionPinScope } from './PinModels';
 import type { TaskSummary } from './WorkflowModels';
 
 export type ProjectSessionGroupKind = 'pinned' | 'today' | 'yesterday' | 'this_week' | 'month' | 'all';
@@ -152,7 +154,7 @@ export function groupProjectSessions(
   const pinned: HomeNode[] = [];
   const rest: HomeNode[] = [];
   for (let i = 0; i < nodes.length; i++) {
-    if (nodes[i].pinnedAt !== undefined) {
+    if (effectiveSessionPinScope(nodes[i].pinnedAt, nodes[i].pinScope) === 'project') {
       pinned.push(nodes[i]);
     } else {
       rest.push(nodes[i]);
@@ -209,7 +211,7 @@ export function orderProjectTreeNodes(
   const pinned: HomeNode[] = [];
   const rest: HomeNode[] = [];
   for (let i = 0; i < nodes.length; i++) {
-    if (nodes[i].pinnedAt !== undefined) {
+    if (effectiveSessionPinScope(nodes[i].pinnedAt, nodes[i].pinScope) === 'project') {
       pinned.push(nodes[i]);
     } else {
       rest.push(nodes[i]);
@@ -258,6 +260,8 @@ export interface HomeProjectRowModel {
   hostId: string;
   hostName: string;
   project?: Project;
+  noProjectPinnedAt?: number;
+  noProjectPinScope?: 'sidebar';
   nodes: HomeNode[];
   updatedAt: number;
   line: HomeProjectLine;
@@ -315,7 +319,12 @@ function compareNodeLatestDesc(a: HomeNode, b: HomeNode): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-function buildRowModel(host: HostSummary, project: Project | undefined, nodes: HomeNode[]): HomeProjectRowModel {
+export function buildHomeProjectRowModel(
+  host: HostSummary,
+  project: Project | undefined,
+  nodes: HomeNode[],
+  noProject?: NoProject,
+): HomeProjectRowModel {
   const sortedNodes = nodes.slice().sort(compareNodeLatestDesc);
   const line = computeHomeProjectLine(sortedNodes);
   let runningSession: SessionSummary | undefined = undefined;
@@ -342,7 +351,7 @@ function buildRowModel(host: HostSummary, project: Project | undefined, nodes: H
     }
   }
   const updatedAt = sortedNodes.length > 0 ? sortedNodes[0].updatedAt : (project?.lastOpenedAt ?? 0);
-  return {
+  const row: HomeProjectRowModel = {
     id: `${host.id}/${project !== undefined ? project.path : ':none'}`,
     hostId: host.id,
     hostName: host.name,
@@ -356,10 +365,26 @@ function buildRowModel(host: HostSummary, project: Project | undefined, nodes: H
     hasUnread: unreadSessions.length > 0 || unreadTasks.length > 0,
     panelSession: panelSession ?? fallbackPanelSession,
   };
+  if (project === undefined && noProject !== undefined) {
+    if (noProject.pinnedAt !== undefined) row.noProjectPinnedAt = noProject.pinnedAt;
+    if (noProject.pinScope !== undefined) row.noProjectPinScope = noProject.pinScope;
+  }
+  return row;
+}
+
+export function projectRowPinnedAt(row: HomeProjectRowModel): number | undefined {
+  return row.project !== undefined ? row.project.pinnedAt : row.noProjectPinnedAt;
+}
+
+export function projectRowPinScope(row: HomeProjectRowModel): ContainerPinScope | null {
+  if (row.project !== undefined) {
+    return effectiveContainerPinScope(row.project.pinnedAt, row.project.pinScope);
+  }
+  return effectiveContainerPinScope(row.noProjectPinnedAt, row.noProjectPinScope);
 }
 
 export function isProjectRowPinned(row: HomeProjectRowModel): boolean {
-  return row.project !== undefined && row.project.pinnedAt !== undefined;
+  return projectRowPinnedAt(row) !== undefined;
 }
 
 interface IndexedProject {
@@ -409,6 +434,7 @@ export function buildHomeProjectsForHost(
   hostProjects: ReadonlyArray<Project>,
   hostNodes: ReadonlyArray<HomeNode>,
   pinnedProjectOrder?: ReadonlyArray<string>,
+  noProject?: NoProject,
 ): HomeProjectRowModel[] {
   const byPath = new Map<string, HomeNode[]>();
   const scratch: HomeNode[] = [];
@@ -424,7 +450,7 @@ export function buildHomeProjectsForHost(
   }
   const out: HomeProjectRowModel[] = [];
   if (scratch.length > 0) {
-    out.push(buildRowModel(host, undefined, scratch));
+    out.push(buildHomeProjectRowModel(host, undefined, scratch, noProject));
   }
   const pinned: Project[] = [];
   const unpinned: Project[] = [];
@@ -440,11 +466,11 @@ export function buildHomeProjectsForHost(
   const orderedPinned = orderPinnedProjects(pinned, pinnedProjectOrder);
   for (let j = 0; j < orderedPinned.length; j++) {
     const project = orderedPinned[j];
-    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+    out.push(buildHomeProjectRowModel(host, project, byPath.get(project.path) ?? []));
   }
   for (let j = 0; j < unpinned.length; j++) {
     const project = unpinned[j];
-    out.push(buildRowModel(host, project, byPath.get(project.path) ?? []));
+    out.push(buildHomeProjectRowModel(host, project, byPath.get(project.path) ?? []));
   }
   return out;
 }

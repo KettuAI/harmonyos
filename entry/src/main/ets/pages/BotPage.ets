@@ -12,6 +12,7 @@ import {
   botChatCeiling,
   botMemoryScope,
   botTotalWaitingCount,
+  buildPinMenuModel,
   defaultBotChat,
   emptyBotSpaceList,
   isBotChatOutsideGroup,
@@ -30,6 +31,7 @@ import type {
   BotView,
   MemoryEntry,
   MemoryOverview,
+  PinMenuModel,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -55,7 +57,10 @@ import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
 import { BotTaskDetailSheet } from '../components/BotTasksView';
 import { BotPausedCallsSheet } from '../components/BotV2Parts';
 import { KettuIcon } from '../components/KettuIcon';
+import { PinPlaceSheet, executePinChoice } from '../components/PinPlaceSheet';
+import type { PinTarget } from '../components/PinPlaceSheet';
 import { TurnDots } from '../components/TurnDots';
+import { pinStrings } from '../theme/PinStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
@@ -95,6 +100,7 @@ export struct BotPage {
   @State inspectingRequest: BotRequest | null = null;
   @State renamingChat: BotChat | null = null;
   @State renameDraft: string = '';
+  @State pinTarget: PinTarget | null = null;
   @State busyAction: boolean = false;
   private screenId: string = '';
   private scroller: ListScroller = new ListScroller();
@@ -412,6 +418,48 @@ export struct BotPage {
     }
   }
 
+  private botPinMenuModel(): PinMenuModel {
+    return buildPinMenuModel({
+      kind: 'bot',
+      currentScope: this.store.effectiveBotPinScope(this.hostId, this.botId),
+      showComputerPlace: this.store.showsComputerPinPlace(),
+      supportsSidebarPins: this.store.hostSupportsSidebarPins(this.hostId),
+      hostName: this.hostName(),
+      pinnable: true,
+    });
+  }
+
+  private botPinMenuOpensPlaces(): boolean {
+    const m = this.botPinMenuModel();
+    return !m.singlePlace || (!m.showUnpin && m.options.length === 1 && m.options[0].disabled);
+  }
+
+  private triggerBotPin(): void {
+    const b = this.liveBot();
+    if (b === undefined) return;
+    const target: PinTarget = {
+      kind: 'bot',
+      hostId: this.hostId,
+      hostName: this.hostName(),
+      title: b.name,
+      botId: b.id,
+      currentScope: this.store.effectiveBotPinScope(this.hostId, b.id),
+      outOfView: true,
+    };
+    const model = this.botPinMenuModel();
+    if (model.singlePlace && (model.showUnpin || !model.options[0].disabled)) {
+      void executePinChoice(
+        this.store,
+        target,
+        model.showUnpin ? null : 'sidebar',
+        this.lang(),
+        this.getUIContext(),
+      );
+      return;
+    }
+    this.pinTarget = target;
+  }
+
   @Builder
   private MoreMenu() {
     Menu() {
@@ -421,6 +469,19 @@ export struct BotPage {
       MenuItem({ content: `${botStrings(this.lang()).quickDispatch}…` })
         .enabled(this.hostOnline() && this.liveBot()?.paused !== true)
         .onClick((): void => { this.quickDispatchOpen = true; });
+      if (this.liveBot() !== undefined) {
+        if (this.botPinMenuOpensPlaces()) {
+          MenuItem({ content: pinStrings(this.lang()).pinAction, labelInfo: '›' })
+            .onClick((): void => this.triggerBotPin());
+        } else {
+          MenuItem({
+            content: this.botPinMenuModel().showUnpin
+              ? pinStrings(this.lang()).unpinAction
+              : pinStrings(this.lang()).pinAction,
+          })
+            .onClick((): void => this.triggerBotPin());
+        }
+      }
       MenuItemGroup() {
         MenuItem({
           content: this.liveBot()?.paused === true
@@ -1210,6 +1271,17 @@ export struct BotPage {
       }
 
       this.RenameModal();
+
+      if (this.pinTarget !== null) {
+        PinPlaceSheet({
+          store: this.store,
+          target: this.pinTarget,
+          palette: this.palette,
+          lang: this.lang(),
+          isDark: this.isDark,
+          onDismiss: (): void => { this.pinTarget = null; },
+        });
+      }
     }
     .width('100%')
     .height('100%')
