@@ -1,13 +1,13 @@
 import type {
   AddOwnRelayInput, AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
-  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
   BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
   BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
-  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
+  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
   CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
@@ -113,9 +113,11 @@ import {
   parseSharingStatus, parseSubmittedReport,
 } from './HostAdminProtocol';
 import {
-  parseAutoCompactSettings, parseClaudeSettings, parseHarnessUninstallPlan, parseHostEnvironment,
+  parseHarnessUninstallPlan, parseHostEnvironment,
   parseLightAgents, parseRichAgentList, parseRichAgentStatus,
 } from './HostAgentsProtocol';
+import { parseAutoCompactSettings } from './SessionInfoModel';
+import type { AutoCompactSettings } from './SessionInfoModel';
 import {
   buildMediaReadParams, parseArtifactThreadEntry, parseCarriedContentRefs, parseFromSessionEnded,
   parseGitThreadEntry, parseMediaFileMeta, parseMediaReadResult,
@@ -629,7 +631,6 @@ export interface LiveSessionUpdate {
   hostEnvironment?: HostEnvironmentInfo;
   harnessUninstallPlan?: HarnessUninstallPlan;
   lightAgents?: LightAgentChoice[];
-  claudeSettings?: ClaudeSettings;
   autoCompactSettings?: AutoCompactSettings;
   memoryChanged?: boolean;
   providersChanged?: boolean;
@@ -3649,10 +3650,9 @@ export class LiveSessions {
     return this.request('settings.setShellPath', { path: shellPath });
   }
 
-  addCustomAgent(name: string, command: string, args: string[] = [], env: Record<string, string> = {}, color?: string): LiveSessionRequest {
-    const params: WireObject = { name, command, args, env };
-    if (color !== undefined && color.length > 0) params.color = color;
-    return this.request('settings.addAgent', params);
+  /** Adds an agent to a harness, in a folder on the computer or a new one. */
+  addAgent(harnessId: string, name: string, folder: string | null): LiveSessionRequest {
+    return this.request('settings.addAgent', { harnessId: identifier(harnessId), name, folder });
   }
 
   removeCustomAgent(agentId: string): LiveSessionRequest {
@@ -3664,24 +3664,14 @@ export class LiveSessions {
     return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
   }
 
-  setAgentBinary(agentId: string, binary: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentBinary', { agentId: identifier(agentId), binary });
+  /** The program belongs to the harness, so every agent of it runs the one picked. */
+  setAgentBinary(harnessId: string, path: string): LiveSessionRequest {
+    return this.request('settings.setAgentBinary', { harnessId: identifier(harnessId), path });
   }
 
-  setAgentColor(agentId: string, color: string | null): LiveSessionRequest {
+  /** `color` is one of the names in `AGENT_DOT_COLORS`. */
+  setAgentColor(agentId: string, color: string): LiveSessionRequest {
     return this.request('settings.setAgentColor', { agentId: identifier(agentId), color });
-  }
-
-  setAgentEnabled(agentId: string, enabled: boolean): LiveSessionRequest {
-    return this.request('settings.setAgentEnabled', { agentId: identifier(agentId), enabled });
-  }
-
-  setAgentDefaultMode(agentId: string, mode: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentMode', { agentId: identifier(agentId), mode });
-  }
-
-  setAgentDefaultModel(agentId: string, model: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentModel', { agentId: identifier(agentId), model });
   }
 
   removeAllSessions(): LiveSessionRequest {
@@ -3948,19 +3938,13 @@ export class LiveSessions {
     return this.request('agents.clearApiKey', { agentId: identifier(agentId) });
   }
 
-  claudeSettings(): LiveSessionRequest { return this.request('agents.claudeSettings', null); }
-
-  setClaudeSetting(key: string, value: boolean | number | string | null): LiveSessionRequest {
-    return this.request('agents.setClaudeSetting', { key, value });
+  autoCompactSettings(agentId: string): LiveSessionRequest {
+    return this.request('agents.autoCompact', { agentId: identifier(agentId) });
   }
 
-  autoCompactSettings(): LiveSessionRequest { return this.request('agents.autoCompact', null); }
-
-  setAutoCompact(enabled: boolean, agentId?: string, thresholdPercent?: number | null): LiveSessionRequest {
-    const params: WireObject = { enabled };
-    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
-    if (thresholdPercent !== undefined) params.thresholdPercent = thresholdPercent;
-    return this.request('agents.setAutoCompact', params);
+  /** Sets it for every model without a value of its own; null lets the harness decide. */
+  setAutoCompact(agentId: string, value: number | null): LiveSessionRequest {
+    return this.request('agents.setAutoCompact', { agentId: identifier(agentId), change: { model: null, value } });
   }
 
   lightAgents(): LiveSessionRequest { return this.request('agents.lightAgents', null); }
@@ -4699,11 +4683,8 @@ export class LiveSessions {
     if (request.method === 'agents.lightAgents') {
       return { lightAgents: parseLightAgents(result) };
     }
-    if (request.method === 'agents.claudeSettings' || request.method === 'agents.setClaudeSetting') {
-      return { claudeSettings: parseClaudeSettings(result) };
-    }
-    if (request.method === 'agents.autoCompact' || request.method === 'agents.setAutoCompact') {
-      return { autoCompactSettings: parseAutoCompactSettings(result) };
+    if (request.method === 'agents.autoCompact') {
+      return { autoCompactSettings: parseAutoCompactSettings(result as Object | null) ?? undefined };
     }
     if (request.method === 'star.state' || request.method === 'star.add') {
       const starState = parseStarState(result);

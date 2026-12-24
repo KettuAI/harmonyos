@@ -1,22 +1,28 @@
 // Individual Agent & Provider management page (1:1 port of AgentPage.swift & ProviderPages.swift):
-// - Enable toggle, Display name, Badge color picker, Custom binary path, Default permission mode/model
+// - Enable toggle, Display name, Badge color of an added agent, Program, Permission mode of new sessions
 // - Account sign-out & refresh
 // - API key status & AgentKeySheet
 // - Providers list with API key / provider actions
-// - Claude extended thinking & Auto-compact settings when supported
+// - When its harness compacts a conversation on its own, when it has such a setting
 // - Install / Update / Reinstall / Uninstall / Task Log sheet / Remove custom agent
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
-import { AGENT_DOT_COLORS, COMPACT_PRESETS, isAgentNameTooLong, normalizedAgentName } from '@kettu/kit';
+import {
+  AGENT_DOT_COLORS, compactLabel, compactSteps, isAgentNameTooLong, normalizedAgentName, parseCompactInput,
+} from '@kettu/kit';
 import type {
   AgentDotColor,
   AgentProviderInfo,
-  AutoCompactSettings,
-  ClaudeSettings,
+  ConfigChoice,
   RichAgentStatus,
+  SessionConfig,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { AgentStartOptions } from '../state/BotProtocol';
+import { formatAutoCompactLine } from '../state/SessionInfoModel';
+import type { AutoCompactRow, AutoCompactSettings } from '../state/SessionInfoModel';
+import { takesStartMode } from '../state/HostAgentsProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -25,9 +31,51 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentKeySheet, HarnessLogSheet } from '../components/AgentKeySheet';
 import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { showAppToast } from '../components/ToastOverlay';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+
+/** One of a few values to pick from. */
+@Component
+struct AgentChoice {
+  @Prop label: string = '';
+  @Prop chosen: boolean = false;
+  @Prop usable: boolean = true;
+  @Prop palette: ThemePalette;
+  @Prop textStep: number = 2;
+  onChoose: () => void = () => {};
+
+  build() {
+    Button(this.label)
+      .constraintSize({ minHeight: 30 }).padding({ left: 12, right: 12, top: 4, bottom: 4 }).borderRadius(15)
+      .margin({ right: 6, bottom: 6 })
+      .fontSize(scaledFont(12.5, this.textStep))
+      .fontColor(this.chosen ? '#FFFFFF' : this.palette.ink2)
+      .backgroundColor(this.chosen ? this.palette.control : this.palette.subtle)
+      .enabled(this.usable)
+      .onClick((): void => this.onChoose());
+  }
+}
+
+@Component
+struct AgentSaveButton {
+  @Prop label: string = '';
+  @Prop usable: boolean = false;
+  @Prop palette: ThemePalette;
+  @Prop textStep: number = 2;
+  onSave: () => void = () => {};
+
+  build() {
+    Button(this.label)
+      .height(40).padding({ left: 14, right: 14 }).borderRadius(10)
+      .fontSize(scaledFont(13.5, this.textStep)).fontWeight(600)
+      .fontColor(this.usable ? '#FFFFFF' : this.palette.ink3)
+      .backgroundColor(this.usable ? this.palette.control : this.palette.subtle)
+      .enabled(this.usable)
+      .onClick((): void => this.onSave());
+  }
+}
 
 @Component
 export struct HostAgentDetailPage {
@@ -46,16 +94,16 @@ export struct HostAgentDetailPage {
   @State renameError: string = '';
   @State loadingAgent: boolean = false;
   @State binaryDraft: string = '';
-  @State defaultModeDraft: string = '';
-  @State defaultModelDraft: string = '';
+  @State binaryTouched: boolean = false;
   @State showKeySheet: boolean = false;
   @State keyTargetProviderId: string = '';
   @State keyTargetTitle: string = '';
   @State keyTargetEnv: string = '';
   @State showLogSheet: boolean = false;
   @State confirmRemove: boolean = false;
-  @State claudeSettings: ClaudeSettings | null = null;
   @State autoCompact: AutoCompactSettings | null = null;
+  @State compactDraft: string = '';
+  @State compactError: string = '';
   @State busy: boolean = false;
   // 邮箱复制完成态与状态重置定时器
   @State emailCopied: boolean = false;
@@ -87,21 +135,15 @@ export struct HostAgentDetailPage {
     if (forceName || !this.nameTouched) {
       this.nameDraft = a.name;
     }
-    this.binaryDraft = a.binary ?? '';
-    this.defaultModeDraft = a.defaultMode ?? '';
-    this.defaultModelDraft = a.defaultModel ?? '';
+    if (!this.binaryTouched) this.binaryDraft = a.binary ?? '';
     if (!this.extrasLoaded && this.online()) {
       this.extrasLoaded = true;
-      if (a.supportsClaudeSettings === true || a.id === 'claude' || a.id === 'claude-code') {
-        void this.store.fetchHostClaudeSettings(this.hostId).then((cs?: ClaudeSettings): void => {
-          if (cs !== undefined) this.claudeSettings = cs;
-        }).catch((): void => {});
-      }
-      if (a.supportsAutoCompact === true || a.id === 'claude' || a.id === 'claude-code') {
-        void this.store.fetchHostAutoCompact(this.hostId).then((ac?: AutoCompactSettings): void => {
-          if (ac !== undefined) this.autoCompact = ac;
-        }).catch((): void => {});
-      }
+      void this.store.refreshAgentOptions(this.hostId);
+      void this.store.loadHostAdminCore(this.hostId).catch((): void => {});
+      // Refused for an agent whose harness has no such setting, which then shows none.
+      void this.store.fetchHostAutoCompact(this.hostId, this.agentId).then((settings?: AutoCompactSettings): void => {
+        this.autoCompact = settings ?? null;
+      }).catch((): void => {});
     }
   }
 
@@ -188,34 +230,153 @@ export struct HostAgentDetailPage {
     }
   }
 
-  private async saveMeta(): Promise<void> {
-    if (this.busy || !this.online()) return;
+  /** Saves a change, and says why when the computer refuses it. */
+  private async change(work: () => Promise<void>): Promise<boolean> {
+    if (this.busy || !this.online()) return false;
     this.busy = true;
     try {
-      const a = this.agent();
-      if (a !== undefined) {
-        const cleanBin = this.binaryDraft.trim();
-        if (cleanBin !== (a.binary ?? '')) {
-          await this.store.setHostAgentBinary(this.hostId, this.agentId, cleanBin.length > 0 ? cleanBin : null);
-        }
-        const cleanMode = this.defaultModeDraft.trim();
-        if (cleanMode !== (a.defaultMode ?? '')) {
-          await this.store.setHostAgentDefaultMode(this.hostId, this.agentId, cleanMode.length > 0 ? cleanMode : null);
-        }
-        const cleanModel = this.defaultModelDraft.trim();
-        if (cleanModel !== (a.defaultModel ?? '')) {
-          await this.store.setHostAgentDefaultModel(this.hostId, this.agentId, cleanModel.length > 0 ? cleanModel : null);
-        }
-      }
-      showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
+      await work();
+      return true;
     } catch (err) {
-      const detail = err instanceof Error && err.message.trim().length > 0
-        ? err.message.trim()
-        : (this.strings.language.startsWith('zh') ? '保存失败。' : "Couldn't save.");
-      showAppToast(detail);
+      const reason = err instanceof Error ? err.message.trim() : '';
+      showAppToast(reason.length > 0 ? reason : hostAdminStrings(this.strings.language).changeFailed, '', undefined, 'alert');
+      return false;
     } finally {
       this.busy = false;
     }
+  }
+
+  private harnessName(): string {
+    return this.agent()?.harnessName ?? this.agent()?.name ?? '';
+  }
+
+  private canSaveBinary(): boolean {
+    const path = this.binaryDraft.trim();
+    return path.length > 0 && path !== (this.agent()?.binary ?? '') && this.online() && !this.busy;
+  }
+
+  private async saveBinary(): Promise<void> {
+    const a = this.agent();
+    if (a === undefined || !this.canSaveBinary()) return;
+    const saved = await this.change((): Promise<void> =>
+      this.store.setHostAgentBinary(this.hostId, a.harnessId, this.binaryDraft.trim()));
+    if (!saved) return;
+    this.binaryTouched = false;
+    this.syncFromAgent(false);
+    showAppToast(hostAdminStrings(this.strings.language).save, '', undefined, 'check-circle');
+  }
+
+  /** The permission modes the agent itself lists; none until it has been started once, or when it takes no default. */
+  private modes(): ConfigChoice[] {
+    if (!takesStartMode(this.agent()?.harnessId ?? '')) return [];
+    const options = (this.store.agentOptionsByHost[this.hostId] ?? [])
+      .find((o: AgentStartOptions): boolean => o.agentId === this.agentId);
+    return options?.config.find((c: SessionConfig): boolean => c.category === 'mode')?.choices ?? [];
+  }
+
+  /** Empty when new sessions start in the agent's own mode. */
+  private startMode(): string {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostSettingsByHost[this.hostId]?.startModes[this.agentId] ?? '';
+  }
+
+  private setStartMode(mode: string): void {
+    if (mode === this.startMode()) return;
+    void this.change((): Promise<void> =>
+      this.store.setHostAgentStartMode(this.hostId, this.agentId, mode.length > 0 ? mode : null));
+  }
+
+  private compactValues(): number[] {
+    const settings = this.autoCompact;
+    if (settings === null) return [];
+    const steps = compactSteps(settings.unit, settings.min, settings.max);
+    if (settings.all !== undefined && !steps.includes(settings.all)) steps.push(settings.all);
+    return steps;
+  }
+
+  private compactOwnCount(): number {
+    return (this.autoCompact?.models ?? [])
+      .filter((row: AutoCompactRow): boolean => row.value !== undefined || row.other !== undefined).length;
+  }
+
+  private compactLine(): string {
+    if (this.autoCompact?.allOther !== undefined) return this.autoCompact.allOther;
+    return formatAutoCompactLine(this.autoCompact, undefined, this.strings.language)
+      ?? hostAdminStrings(this.strings.language).agentCompactAutoLine.replace('{harness}', this.harnessName());
+  }
+
+  private async setCompact(value: number | null): Promise<void> {
+    const saved = await this.change(async (): Promise<void> => {
+      this.autoCompact = (await this.store.setHostAutoCompact(this.hostId, this.agentId, value)) ?? this.autoCompact;
+    });
+    if (saved) this.compactDraft = '';
+  }
+
+  private saveCompactDraft(): void {
+    const settings = this.autoCompact;
+    if (settings === null) return;
+    const value = parseCompactInput(settings.unit, this.compactDraft);
+    if (value === undefined || value < settings.min || value > settings.max) {
+      this.compactError = hostAdminStrings(this.strings.language).agentCompactRange
+        .replace('{min}', compactLabel(settings.unit, settings.min))
+        .replace('{max}', compactLabel(settings.unit, settings.max));
+      return;
+    }
+    void this.setCompact(value);
+  }
+
+  @Builder
+  private AutoCompactSection() {
+    Column({ space: 8 }) {
+      Text(hostAdminStrings(this.strings.language).agentAutoCompact)
+        .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
+      Text(this.compactLine())
+        .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+      Flex({ wrap: FlexWrap.Wrap }) {
+        AgentChoice({
+          label: hostAdminStrings(this.strings.language).agentCompactAuto,
+          chosen: this.autoCompact?.all === undefined && this.autoCompact?.allOther === undefined,
+          usable: this.online() && !this.busy, palette: this.palette, textStep: this.store.textSizeIndex,
+          onChoose: (): void => { void this.setCompact(null); },
+        });
+        ForEach(this.compactValues(), (value: number) => {
+          AgentChoice({
+            label: compactLabel(this.autoCompact?.unit ?? '', value),
+            chosen: this.autoCompact?.all === value,
+            usable: this.online() && !this.busy, palette: this.palette, textStep: this.store.textSizeIndex,
+            onChoose: (): void => { void this.setCompact(value); },
+          });
+        }, (value: number): string => `${value}`);
+      }.width('100%');
+      Row({ space: 8 }) {
+        TextInput({
+          text: this.compactDraft,
+          placeholder: this.autoCompact?.unit === 'percent'
+            ? hostAdminStrings(this.strings.language).agentCompactTypePercent
+            : hostAdminStrings(this.strings.language).agentCompactTypeTokens,
+        })
+          .height(40).borderRadius(10).backgroundColor(this.palette.subtle).layoutWeight(1)
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
+          .onChange((v: string): void => { this.compactDraft = v; this.compactError = ''; });
+        AgentSaveButton({
+          label: hostAdminStrings(this.strings.language).save, usable: this.compactDraft.trim().length > 0 && this.online() && !this.busy,
+          palette: this.palette, textStep: this.store.textSizeIndex,
+          onSave: (): void => this.saveCompactDraft(),
+        });
+      }.width('100%');
+      if (this.compactError.length > 0) {
+        Text(this.compactError)
+          .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.dangerStrong);
+      }
+      if (this.compactOwnCount() > 0) {
+        Text(hostAdminStrings(this.strings.language).agentCompactOwn.replace('{count}', `${this.compactOwnCount()}`))
+          .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding(14).borderRadius(14).backgroundColor(this.palette.card)
+    .border({ width: 0.5, color: this.palette.line }).width('100%');
   }
 
   @Builder
@@ -311,14 +472,12 @@ export struct HostAgentDetailPage {
               Row() {
                 Text(hostAdminStrings(this.strings.language).agentEnabledLabel)
                   .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.agent()!.enabled })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.online() && !this.busy)
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== this.agent()!.enabled) {
-                      void this.store.setHostAgentEnabled(this.hostId, this.agentId, isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.agent()!.enabled,
+                  usable: this.online() && !this.busy,
+                  onColor: this.palette.switchOn, track: this.palette.track,
+                  onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, this.agentId, isOn),
+                });
               }.width('100%');
 
               Divider().color(this.palette.lineSubtle);
@@ -362,75 +521,72 @@ export struct HostAgentDetailPage {
                 }
               }.alignItems(HorizontalAlign.Start).width('100%');
 
-              Column({ space: 6 }) {
-                Text(hostAdminStrings(this.strings.language).agentColorLabel)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                Row({ space: 8 }) {
-                  ForEach(AGENT_DOT_COLORS, (c: AgentDotColor) => {
-                    Stack() {
-                      Column().width(22).height(22).borderRadius(11).backgroundColor(c.hex);
-                      if (this.agent()?.color === c.hex) {
-                        KettuIcon({ icon: 'check', iconSize: 12, tint: '#FFFFFF' });
+              if (this.agent()!.added) {
+                Column({ space: 6 }) {
+                  Text(hostAdminStrings(this.strings.language).agentColorLabel)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                  Row({ space: 8 }) {
+                    ForEach(AGENT_DOT_COLORS, (c: AgentDotColor) => {
+                      Stack() {
+                        Column().width(22).height(22).borderRadius(11).backgroundColor(c.hex);
+                        if (this.agent()?.color === c.hex) {
+                          KettuIcon({ icon: 'check', iconSize: 12, tint: '#FFFFFF' });
+                        }
                       }
-                    }
-                    .width(26).height(26).borderRadius(13)
-                    .onClick((): void => {
-                      void this.store.setHostAgentColor(this.hostId, this.agentId, c.hex);
-                    });
-                  }, (c: AgentDotColor): string => c.id);
-                }
-              }.alignItems(HorizontalAlign.Start).width('100%');
-
-              Column({ space: 4 }) {
-                Text(hostAdminStrings(this.strings.language).agentBinaryPath)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                TextInput({ text: this.binaryDraft, placeholder: '/usr/local/bin/...' })
-                  .height(40).borderRadius(10).backgroundColor(this.palette.subtle)
-                  .fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink)
-                  .onChange((v: string): void => { this.binaryDraft = v; });
-              }.alignItems(HorizontalAlign.Start).width('100%');
-
-              Column({ space: 6 }) {
-                Text(providersThemesStrings(this.strings.language).agentModePickerLabel)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(['default', 'plan', 'auto', 'full'], (modeOpt: string) => {
-                    Button(modeOpt === 'default'
-                      ? (this.strings.language === 'zh-CN' ? '默认' : 'Default')
-                      : modeOpt === 'plan'
-                        ? (this.strings.language === 'zh-CN' ? '计划' : 'Plan')
-                        : modeOpt === 'auto'
-                          ? (this.strings.language === 'zh-CN' ? '自动' : 'Auto')
-                          : (this.strings.language === 'zh-CN' ? '完全权限' : 'Full'))
-                      .height(30).padding({ left: 12, right: 12 }).borderRadius(15)
-                      .margin({ right: 6, bottom: 6 })
-                      .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                      .fontColor((this.defaultModeDraft || 'default') === modeOpt ? '#FFFFFF' : this.palette.ink2)
-                      .backgroundColor((this.defaultModeDraft || 'default') === modeOpt
-                        ? (modeOpt === 'auto' ? this.palette.violet : this.palette.control)
-                        : this.palette.subtle)
+                      .width(26).height(26).borderRadius(13)
                       .onClick((): void => {
-                        this.defaultModeDraft = modeOpt === 'default' ? '' : modeOpt;
+                        void this.change((): Promise<void> => this.store.setHostAgentColor(this.hostId, this.agentId, c.id));
                       });
-                  }, (modeOpt: string): string => modeOpt);
-                }.width('100%');
-              }.alignItems(HorizontalAlign.Start).width('100%');
+                    }, (c: AgentDotColor): string => c.id);
+                  }
+                }.alignItems(HorizontalAlign.Start).width('100%');
+              }
 
-              Column({ space: 4 }) {
-                Text(hostAdminStrings(this.strings.language).agentDefaultModel)
-                  .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
-                TextInput({ text: this.defaultModelDraft, placeholder: 'auto' })
-                  .height(38).borderRadius(10).backgroundColor(this.palette.subtle)
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
-                  .onChange((v: string): void => { this.defaultModelDraft = v; });
-              }.alignItems(HorizontalAlign.Start).width('100%');
+              if (this.agent()!.takesProgram) {
+                Column({ space: 6 }) {
+                  Text(hostAdminStrings(this.strings.language).agentBinaryPath)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                  Row({ space: 8 }) {
+                    TextInput({ text: this.binaryDraft, placeholder: this.agent()!.program ?? '/usr/local/bin/...' })
+                      .height(40).borderRadius(10).backgroundColor(this.palette.subtle).layoutWeight(1)
+                      .fontFamily(MONO_FONT_FAMILY).fontSize(scaledFont(13, this.store.textSizeIndex)).fontColor(this.palette.ink)
+                      .onChange((v: string): void => {
+                        this.binaryDraft = v;
+                        this.binaryTouched = v.trim() !== (this.agent()?.binary ?? '');
+                      });
+                    AgentSaveButton({
+                      label: hostAdminStrings(this.strings.language).save, usable: this.canSaveBinary(),
+                      palette: this.palette, textStep: this.store.textSizeIndex,
+                      onSave: (): void => { void this.saveBinary(); },
+                    });
+                  }.width('100%');
+                  Text(hostAdminStrings(this.strings.language).agentBinaryNote.replace('{harness}', this.harnessName()))
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                }.alignItems(HorizontalAlign.Start).width('100%');
+              }
 
-              Button(this.busy ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
-                .width('100%').height(40).borderRadius(12)
-                .fontSize(scaledFont(14, this.store.textSizeIndex)).fontWeight(600)
-                .fontColor('#FFFFFF').backgroundColor(this.palette.control)
-                .enabled(this.online() && !this.busy)
-                .onClick((): void => { void this.saveMeta(); });
+              if (this.modes().length > 0) {
+                Column({ space: 6 }) {
+                  Text(providersThemesStrings(this.strings.language).agentModePickerLabel)
+                    .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+                  Flex({ wrap: FlexWrap.Wrap }) {
+                    AgentChoice({
+                      label: this.strings.language === 'zh-CN' ? '默认' : 'Default',
+                      chosen: this.startMode().length === 0,
+                      usable: this.online() && !this.busy, palette: this.palette, textStep: this.store.textSizeIndex,
+                      onChoose: (): void => this.setStartMode(''),
+                    });
+                    ForEach(this.modes(), (mode: ConfigChoice) => {
+                      AgentChoice({
+                        label: mode.name,
+                        chosen: this.startMode() === mode.value,
+                        usable: this.online() && !this.busy, palette: this.palette, textStep: this.store.textSizeIndex,
+                        onChoose: (): void => this.setStartMode(mode.value),
+                      });
+                    }, (mode: ConfigChoice): string => mode.value);
+                  }.width('100%');
+                }.alignItems(HorizontalAlign.Start).width('100%');
+              }
             }
             .padding(14).borderRadius(14).backgroundColor(this.palette.card)
             .border({ width: 0.5, color: this.palette.line }).width('100%');
@@ -457,7 +613,7 @@ export struct HostAgentDetailPage {
                       .height(30).padding({ left: 10, right: 10 }).borderRadius(15)
                       .fontSize(scaledFont(12, this.store.textSizeIndex))
                       .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
-                      .onClick((): void => { void this.store.refreshHostAgentAccount(this.hostId, this.agentId); });
+                      .onClick((): void => { void this.change((): Promise<void> => this.store.refreshHostAgentAccount(this.hostId, this.agentId)); });
                   }.width('100%');
 
                   // 账号邮箱行：点击整行复制到剪贴板并切换完成态图标
@@ -501,7 +657,7 @@ export struct HostAgentDetailPage {
                       .width('100%').height(38).borderRadius(10)
                       .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                       .fontColor(this.palette.dangerStrong).backgroundColor(this.palette.dangerTint)
-                      .onClick((): void => { void this.store.logoutHostAgent(this.hostId, this.agentId); });
+                      .onClick((): void => { void this.change((): Promise<void> => this.store.logoutHostAgent(this.hostId, this.agentId)); });
                   }
                 }
                 .padding(14).borderRadius(14).backgroundColor(this.palette.card)
@@ -511,7 +667,7 @@ export struct HostAgentDetailPage {
             }
 
             // API key section
-            if (this.agent()!.supportsApiKey || this.agent()!.apiKey !== undefined) {
+            if (this.agent()!.supportsApiKey) {
               Column({ space: 8 }) {
                 Text(hostAdminStrings(this.strings.language).agentApiKeySection)
                   .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontWeight(600)
@@ -544,7 +700,7 @@ export struct HostAgentDetailPage {
                       .height(32).padding({ left: 10, right: 10 }).borderRadius(12)
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                       .fontColor(this.palette.dangerStrong).backgroundColor(this.palette.dangerTint)
-                      .onClick((): void => { void this.store.clearHostAgentApiKey(this.hostId, this.agentId); });
+                      .onClick((): void => { void this.change((): Promise<void> => this.store.clearHostAgentApiKey(this.hostId, this.agentId)); });
                   }
                 }
                 .padding(14).borderRadius(14).backgroundColor(this.palette.card)
@@ -571,16 +727,18 @@ export struct HostAgentDetailPage {
                             .fontColor(prov.connected ? this.palette.success : this.palette.ink3);
                         }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
-                        Button(hostAdminStrings(this.strings.language).agentSetApiKey)
-                          .height(30).padding({ left: 10, right: 10 }).borderRadius(12)
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
-                          .onClick((): void => {
-                            this.keyTargetProviderId = prov.id;
-                            this.keyTargetTitle = prov.name;
-                            this.keyTargetEnv = prov.apiKey?.env ?? '';
-                            this.showKeySheet = true;
-                          });
+                        if (prov.takesKey) {
+                          Button(hostAdminStrings(this.strings.language).agentSetApiKey)
+                            .height(30).padding({ left: 10, right: 10 }).borderRadius(12)
+                            .fontSize(scaledFont(12, this.store.textSizeIndex))
+                            .fontColor(this.palette.control).backgroundColor(this.palette.controlTint)
+                            .onClick((): void => {
+                              this.keyTargetProviderId = prov.id;
+                              this.keyTargetTitle = prov.name;
+                              this.keyTargetEnv = prov.apiKey?.env ?? '';
+                              this.showKeySheet = true;
+                            });
+                        }
                       }
                       .padding({ left: 14, right: 14, top: 11, bottom: 11 }).width('100%');
                     }
@@ -592,53 +750,8 @@ export struct HostAgentDetailPage {
               .alignItems(HorizontalAlign.Start).width('100%');
             }
 
-            // Claude extended thinking & Auto-compact
-            if (this.claudeSettings !== null && this.claudeSettings.rawKnown) {
-              Column({ space: 10 }) {
-                Row() {
-                  Text(hostAdminStrings(this.strings.language).agentClaudeThinking)
-                    .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.claudeSettings.alwaysThinkingEnabled === true })
-                    .selectedColor(this.palette.switchOn)
-                    .onChange((isOn: boolean): void => {
-                      void this.store.setHostClaudeSetting(this.hostId, 'alwaysThinkingEnabled', isOn).then((cs?: ClaudeSettings): void => {
-                        if (cs !== undefined) this.claudeSettings = cs;
-                      });
-                    });
-                }.width('100%');
-
-                if (this.autoCompact !== null) {
-                  Divider().color(this.palette.lineSubtle);
-                  Row() {
-                    Text(hostAdminStrings(this.strings.language).agentAutoCompact)
-                      .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                    Toggle({ type: ToggleType.Switch, isOn: this.autoCompact.enabled })
-                      .selectedColor(this.palette.switchOn)
-                      .onChange((isOn: boolean): void => {
-                        void this.store.setHostAutoCompact(this.hostId, isOn, this.agentId).then((ac?: AutoCompactSettings): void => {
-                          if (ac !== undefined) this.autoCompact = ac;
-                        });
-                      });
-                  }.width('100%');
-
-                  if (this.autoCompact.enabled) {
-                    Row({ space: 6 }) {
-                      ForEach(COMPACT_PRESETS, (pct: number) => {
-                        Button(`${pct}%`)
-                          .height(28).padding({ left: 9, right: 9 }).borderRadius(14)
-                          .fontSize(scaledFont(12, this.store.textSizeIndex))
-                          .fontColor(this.claudeSettings?.autoCompactPercent === pct ? '#FFFFFF' : this.palette.ink2)
-                          .backgroundColor(this.claudeSettings?.autoCompactPercent === pct ? this.palette.control : this.palette.subtle)
-                          .onClick((): void => {
-                            void this.store.setHostAutoCompact(this.hostId, true, this.agentId, pct);
-                          });
-                      }, (pct: number): string => `${pct}`);
-                    }.width('100%');
-                  }
-                }
-              }
-              .padding(14).borderRadius(14).backgroundColor(this.palette.card)
-              .border({ width: 0.5, color: this.palette.line }).width('100%');
+            if (this.autoCompact !== null) {
+              this.AutoCompactSection();
             }
 
             // Harness Install / Update / Task Log / Uninstall
@@ -674,24 +787,25 @@ export struct HostAgentDetailPage {
                       .height(40).padding({ left: 12, right: 12 }).borderRadius(12)
                       .fontSize(scaledFont(13, this.store.textSizeIndex))
                       .fontColor(this.palette.ink2).backgroundColor(this.palette.subtle)
-                      .onClick((): void => { void this.store.skipHostAgentUpdate(this.hostId, this.agentId); });
+                      .onClick((): void => { void this.change((): Promise<void> => this.store.skipHostAgentUpdate(this.hostId, this.agentId)); });
                   }
                 }.width('100%');
               }
 
-              if (this.agent()!.custom || this.agent()!.supportsUninstall) {
+              if (this.agent()!.added || this.agent()!.supportsUninstall) {
                 if (this.confirmRemove) {
                   Row({ space: 10 }) {
                     Button(hostAdminStrings(this.strings.language).cancel)
                       .height(38).borderRadius(10).layoutWeight(1)
                       .fontColor(this.palette.ink).backgroundColor(this.palette.subtle)
                       .onClick((): void => { this.confirmRemove = false; });
-                    Button(this.agent()!.custom ? hostAdminStrings(this.strings.language).remove : hostAdminStrings(this.strings.language).agentUninstallAction)
+                    Button(this.agent()!.added ? hostAdminStrings(this.strings.language).remove : hostAdminStrings(this.strings.language).agentUninstallAction)
                       .height(38).borderRadius(10).layoutWeight(1)
                       .fontColor('#FFFFFF').backgroundColor(this.palette.dangerStrong)
                       .onClick((): void => {
-                        if (this.agent()!.custom) {
-                          void this.store.removeHostCustomAgent(this.hostId, this.agentId).then((): void => this.onBack());
+                        if (this.agent()!.added) {
+                          void this.change((): Promise<void> => this.store.removeHostCustomAgent(this.hostId, this.agentId))
+                            .then((removed: boolean): void => { if (removed) this.onBack(); });
                         } else {
                           void this.store.uninstallHostAgent(this.hostId, this.agentId);
                           this.confirmRemove = false;
@@ -699,7 +813,7 @@ export struct HostAgentDetailPage {
                       });
                   }.width('100%');
                 } else {
-                  Button(this.agent()!.custom
+                  Button(this.agent()!.added
                     ? hostAdminStrings(this.strings.language).agentRemoveCustom
                     : hostAdminStrings(this.strings.language).agentUninstallAction)
                     .width('100%').height(40).borderRadius(12)
@@ -722,12 +836,15 @@ export struct HostAgentDetailPage {
       Column().width(0).height(0).bindSheet($$this.showKeySheet, this.KeySheetModal, {
         height: SheetSize.FIT_CONTENT,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
       });
-      Column().width(0).height(0).bindSheet($$this.showLogSheet, this.LogSheetModal, {
+      Column().width(0).height(0).bindSheet(this.showLogSheet && this.agent()?.task !== undefined, this.LogSheetModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
+        onDisappear: (): void => { this.showLogSheet = false; },
       });
     }
     .width('100%')
