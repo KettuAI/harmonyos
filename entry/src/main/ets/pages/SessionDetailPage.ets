@@ -334,8 +334,7 @@ export struct SessionDetailPage {
     this.editFromFacts = null;
     this.editFromBusy = false;
     this.editFromError = '';
-    this.switchingToAgentId = '';
-    this.switchSummarize = false;
+    this.restoreSwitchChoice();
     this.mentionFiles = [];
     this.pluginMentionGroups = [];
     this.mentionSearching = false;
@@ -599,10 +598,25 @@ export struct SessionDetailPage {
       refs,
     );
     if (ok) {
-      this.switchingToAgentId = '';
-      this.switchSummarize = false;
+      this.chooseSwitchAgent('', false);
     }
     return ok;
+  }
+
+  /** The agent the draft goes to is part of the draft, and is there again with it. */
+  private chooseSwitchAgent(agentId: string, summarize: boolean): void {
+    this.switchingToAgentId = agentId;
+    this.switchSummarize = summarize;
+    this.store.setDraftOptions(this.sessionId, agentId.length > 0 ? { agentId, summarize } : undefined);
+  }
+
+  private restoreSwitchChoice(): void {
+    const saved = this.store.draftOptions(this.sessionId);
+    const agentId = saved?.agentId ?? '';
+    // Switched to it meanwhile, from here or another device.
+    const stale = agentId.length === 0 || agentId === this.store.findSession(this.sessionId)?.agentId;
+    this.switchingToAgentId = stale ? '' : agentId;
+    this.switchSummarize = !stale && saved?.summarize === true;
   }
 
   private async refreshOutline(): Promise<void> {
@@ -2150,16 +2164,17 @@ export struct SessionDetailPage {
             pluginMentionGroups: this.pluginMentionGroups,
             mentionSearching: this.mentionSearching,
             onDraft: (text: string): void => this.store.setDraft(this.sessionId, text),
+            onTyped: (text: string): void => this.store.typeDraft(this.sessionId, text),
+            onRefs: (refs: ContentRefItem[]): void => this.store.setDraftRefs(this.sessionId, refs),
             onSend: (text: string, action: 'send' | 'now' | 'deny', refs: ContentRefItem[]): Promise<boolean> =>
               this.store.sendMessage(this.sessionId, text, action, refs),
             onSwitchAgentSend: (text: string, refs: ContentRefItem[]): Promise<boolean> =>
               this.handleSwitchAgentSend(text, refs),
             onCancelSwitchAgent: (): void => {
-              this.switchingToAgentId = '';
-              this.switchSummarize = false;
+              this.chooseSwitchAgent('', false);
             },
             onToggleSwitchSummarize: (): void => {
-              this.switchSummarize = !this.switchSummarize;
+              this.chooseSwitchAgent(this.switchingToAgentId, !this.switchSummarize);
             },
             onPutBack: (): Promise<void> => this.handlePutBack(),
             onAttachProjectFile: async (path: string): Promise<void> => {
@@ -2268,8 +2283,7 @@ export struct SessionDetailPage {
           onDetachBotSession: (): void => { void this.handleDetachBotSession(); },
           onOpenParentSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
           onSwitchAgent: (agentId: string): void => {
-            this.switchingToAgentId = agentId;
-            this.switchSummarize = false;
+            this.chooseSwitchAgent(agentId, false);
             this.getUIContext().getFocusController().requestFocus('session-reply');
           },
         });
