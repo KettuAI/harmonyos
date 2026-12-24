@@ -819,6 +819,9 @@ export interface OverviewResolvedRecord {
   note?: string;
 }
 
+/** The computer takes a day at most, so this leaves room for a phone whose clock runs ahead. */
+const VERBOSE_MS: number = 24 * 60 * 60 * 1000 - 10 * 60 * 1000;
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -9647,7 +9650,12 @@ export class AppStore {
     return res.hostSettings;
   }
 
+  /** Empty goes back to the computer's own shell. */
   async setHostShellPath(hostId: string, shellPath: string): Promise<void> {
+    if (shellPath.length === 0) {
+      await this.updateHostSettingsPatch(hostId, { terminal: { shellPath: null } });
+      return;
+    }
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.setShellPath(shellPath));
     await client.call(client.wire.getHostSettings()).catch((): void => {});
@@ -9692,7 +9700,7 @@ export class AppStore {
 
   async setDiagnosticsVerbose(hostId: string, verbose: boolean): Promise<void> {
     if (verbose) {
-      await this.updateHostSettingsPatch(hostId, { diagnostics: { verbose: true } });
+      await this.updateHostSettingsPatch(hostId, { diagnostics: { verboseUntil: Date.now() + VERBOSE_MS } });
     } else {
       await this.clearDiagnosticsVerbose(hostId);
     }

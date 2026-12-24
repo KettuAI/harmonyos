@@ -33,7 +33,6 @@ import type {
   HostSettingsPatch,
   HostUpdateStateKind,
   HostUpdateStatus,
-  IdleReleaseRule,
   IdleReleaseState,
   InstalledKettuPlugin,
   OwnRelayCheck,
@@ -187,14 +186,11 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
   const gen = obj(o.general) ?? {};
-  const lightObj = obj(gen.lightModel);
   const har = obj(o.harness) ?? {};
   const proxy = obj(o.proxy) ?? {};
   const term = obj(o.terminal) ?? {};
   const git = obj(o.git) ?? {};
-  const mcp = obj(o.mcp) ?? {};
   const upd = obj(o.updates) ?? {};
-  const usage = obj(o.usage) ?? {};
   const rem = obj(o.remote) ?? {};
   const idle = obj(o.idleSessions);
   const wf = obj(o.workflow);
@@ -225,13 +221,10 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       locale: str(gen.locale),
       theme: str(gen.theme) || 'system',
       themeId: str(gen.themeId),
-      shellPath: str(gen.shellPath),
       defaultAgent: str(gen.defaultAgent),
+      defaultAgentUnset: optStr(gen.defaultAgentUnset),
       sessionSort: str(gen.sessionSort),
       showAgentInList: bool(gen.showAgentInList, true),
-      lightModel: lightObj !== undefined
-        ? { agent: optStr(lightObj.agent), model: optStr(lightObj.model) }
-        : undefined,
       promptSuggestions: optBool(gen.promptSuggestions),
       sessionTitles: optBool(gen.sessionTitles),
     },
@@ -249,30 +242,22 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
     },
     addedAgents,
     proxy: {
-      mode: str(proxy.mode) || 'system',
+      mode: str(proxy.mode) || 'environment',
       url: str(proxy.url),
+      noProxy: str(proxy.noProxy),
+      applyToBrowser: bool(proxy.applyToBrowser, false),
     },
     terminal: {
-      shell: str(term.shell),
-      fontSize: num(term.fontSize, 13),
+      shellPath: str(term.shellPath),
     },
     git: {
       commitStyle: str(git.commitStyle),
       prStyle: str(git.prStyle),
-      worktreeDirectory: str(git.worktreeDirectory),
-      defaultBranch: str(git.defaultBranch),
-    },
-    mcp: {
-      enabled: bool(mcp.enabled, true),
-      disabledTools: strArray(mcp.disabledTools),
+      worktreeRoot: str(git.worktreeRoot),
     },
     updates: {
-      autoDownload: bool(upd.autoDownload, true),
+      automatic: str(upd.automatic),
       channel: str(upd.channel) || 'stable',
-    },
-    usage: {
-      enabled: bool(usage.enabled, true),
-      alert: bool(usage.alert, true),
     },
     remote: {
       enabled: bool(rem.enabled, true),
@@ -306,9 +291,7 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       } : undefined,
     },
     idleSessions: idle !== undefined ? {
-      enabled: bool(idle.enabled, true),
-      minutes: Math.round(num(idle.minutes, 30)),
-      maxLive: optNum(idle.maxLive),
+      release: str(idle.release),
     } : undefined,
     workflow: wf !== undefined ? { enabled: bool(wf.enabled, true) } : undefined,
     cloud: cloud !== undefined ? { enabled: bool(cloud.enabled, true) } : undefined,
@@ -329,46 +312,36 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.general.locale !== undefined) g.locale = patch.general.locale;
     if (patch.general.theme !== undefined) g.theme = patch.general.theme;
     if (patch.general.themeId !== undefined) g.themeId = patch.general.themeId;
-    if (patch.general.shellPath !== undefined) g.shellPath = patch.general.shellPath;
     if (patch.general.defaultAgent !== undefined) g.defaultAgent = patch.general.defaultAgent;
+    if (patch.general.defaultAgentUnset !== undefined) g.defaultAgentUnset = patch.general.defaultAgentUnset;
     if (patch.general.sessionSort !== undefined) g.sessionSort = patch.general.sessionSort;
     if (patch.general.showAgentInList !== undefined) g.showAgentInList = patch.general.showAgentInList;
-    if (patch.general.lightModel !== undefined) g.lightModel = patch.general.lightModel;
     if (patch.general.promptSuggestions !== undefined) g.promptSuggestions = patch.general.promptSuggestions;
     if (patch.general.sessionTitles !== undefined) g.sessionTitles = patch.general.sessionTitles;
     out.general = g;
   }
   if (patch.proxy !== undefined) {
-    const p: WireObject = {};
-    if (patch.proxy.mode !== undefined) p.mode = patch.proxy.mode;
-    if (patch.proxy.url !== undefined) p.url = patch.proxy.url;
+    const p: WireObject = { mode: patch.proxy.mode };
+    if (patch.proxy.mode === 'custom') {
+      p.url = patch.proxy.url ?? '';
+      p.noProxy = patch.proxy.noProxy ?? '';
+      if (patch.proxy.applyToBrowser === true) p.applyToBrowser = true;
+    }
     out.proxy = p;
   }
   if (patch.git !== undefined) {
     const g: WireObject = {};
     if (patch.git.commitStyle !== undefined) g.commitStyle = patch.git.commitStyle;
     if (patch.git.prStyle !== undefined) g.prStyle = patch.git.prStyle;
-    if (patch.git.worktreeDirectory !== undefined) g.worktreeDirectory = patch.git.worktreeDirectory;
-    if (patch.git.defaultBranch !== undefined) g.defaultBranch = patch.git.defaultBranch;
+    if (patch.git.worktreeRoot !== undefined) g.worktreeRoot = patch.git.worktreeRoot;
     out.git = g;
   }
-  if (patch.mcp !== undefined) {
-    const m: WireObject = {};
-    if (patch.mcp.enabled !== undefined) m.enabled = patch.mcp.enabled;
-    if (patch.mcp.disabledTools !== undefined) m.disabledTools = patch.mcp.disabledTools;
-    out.mcp = m;
-  }
+  if (patch.terminal !== undefined) out.terminal = { shellPath: patch.terminal.shellPath };
   if (patch.updates !== undefined) {
     const u: WireObject = {};
-    if (patch.updates.autoDownload !== undefined) u.autoDownload = patch.updates.autoDownload;
+    if (patch.updates.automatic !== undefined) u.automatic = patch.updates.automatic;
     if (patch.updates.channel !== undefined) u.channel = patch.updates.channel;
     out.updates = u;
-  }
-  if (patch.usage !== undefined) {
-    const u: WireObject = {};
-    if (patch.usage.enabled !== undefined) u.enabled = patch.usage.enabled;
-    if (patch.usage.alert !== undefined) u.alert = patch.usage.alert;
-    out.usage = u;
   }
   if (patch.remote !== undefined) {
     const r: WireObject = {};
@@ -395,9 +368,7 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
   }
   if (patch.idleSessions !== undefined) {
     const idle: WireObject = {};
-    if (patch.idleSessions.enabled !== undefined) idle.enabled = patch.idleSessions.enabled;
-    if (patch.idleSessions.minutes !== undefined) idle.minutes = patch.idleSessions.minutes;
-    if (patch.idleSessions.maxLive !== undefined) idle.maxLive = patch.idleSessions.maxLive;
+    if (patch.idleSessions.release !== undefined) idle.release = patch.idleSessions.release;
     out.idleSessions = idle;
   }
   if (patch.workflow !== undefined) {
@@ -405,14 +376,9 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.workflow.enabled !== undefined) wf.enabled = patch.workflow.enabled;
     out.workflow = wf;
   }
-  if (patch.cloud !== undefined) {
-    const c: WireObject = {};
-    if (patch.cloud.enabled !== undefined) c.enabled = patch.cloud.enabled;
-    out.cloud = c;
-  }
   if (patch.diagnostics !== undefined) {
     const d: WireObject = {};
-    if (patch.diagnostics.verbose !== undefined) d.verbose = patch.diagnostics.verbose;
+    if (patch.diagnostics.verboseUntil !== undefined) d.verboseUntil = patch.diagnostics.verboseUntil;
     out.diagnostics = d;
   }
   return out;
@@ -1226,25 +1192,9 @@ export function encodeNotificationsPatch(patch: HostNotificationsPatch): WireObj
 // ---------------------------------------------------------------------------
 
 export function parseIdleReleaseState(raw: unknown): IdleReleaseState {
-  const o = obj(raw) ?? {};
-  const rules: IdleReleaseRule[] = [];
-  if (Array.isArray(o.rules)) {
-    for (let i = 0; i < o.rules.length; i++) {
-      const r = obj(o.rules[i]);
-      if (r === undefined) continue;
-      rules.push({
-        id: optStr(r.id) ?? `rule-${i}`,
-        label: str(r.label) || str(r.name),
-        active: bool(r.active, true),
-      });
-    }
-  }
+  const rule = obj(obj(raw)?.rule);
+  if (rule === undefined) return {};
   return {
-    enabled: bool(o.enabled, true),
-    minutes: Math.round(num(o.minutes, 30)),
-    maxLive: optNum(o.maxLive),
-    liveCount: Math.max(0, Math.round(num(o.liveCount, 0))),
-    releasedCount: Math.max(0, Math.round(num(o.releasedCount, 0))),
-    rules,
+    rule: { outOfView: num(rule.outOfView, 0), inView: num(rule.inView, 0), limit: optNum(rule.limit) ?? null },
   };
 }

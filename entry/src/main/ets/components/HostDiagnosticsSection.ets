@@ -17,6 +17,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { SettingSwitch } from './SettingSwitch';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
@@ -203,26 +204,14 @@ export struct HostDiagnosticsSection {
     }
   }
 
-  private async toggleVerbose(next: boolean): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
-    try {
-      await this.store.setDiagnosticsVerbose(this.hostId, next);
-    } catch {
-      // Ignore error.
-    } finally {
-      this.busy = false;
-    }
-  }
-
   private async deleteVerbose(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
     try {
       await this.store.clearDiagnosticsVerbose(this.hostId);
       this.confirmDeleteVerbose = false;
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast((error as Error).message, '', undefined, 'alert');
     } finally {
       this.busy = false;
     }
@@ -234,8 +223,8 @@ export struct HostDiagnosticsSection {
     try {
       await this.store.restartHostNormally(this.hostId);
       this.confirmRestartNormally = false;
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast((error as Error).message, '', undefined, 'alert');
     } finally {
       this.busy = false;
     }
@@ -315,14 +304,15 @@ export struct HostDiagnosticsSection {
           .alignItems(HorizontalAlign.Start)
           .layoutWeight(1);
 
-          Toggle({ type: ToggleType.Switch, isOn: isHostVerboseActive(this.diag(), this.nowMs) })
-            .selectedColor(this.palette.switchOn)
-            .enabled(!this.busy)
-            .onChange((isOn: boolean): void => {
-              if (isOn !== isHostVerboseActive(this.diag(), this.nowMs)) {
-                void this.toggleVerbose(isOn);
-              }
-            });
+          SettingSwitch({
+            on: isHostVerboseActive(this.diag(), this.nowMs),
+            usable: !this.busy,
+            onColor: this.palette.switchOn, track: this.palette.track,
+            onSet: async (isOn: boolean): Promise<void> => {
+              await this.store.setDiagnosticsVerbose(this.hostId, isOn);
+              this.nowMs = Date.now();
+            },
+          });
         }
         .padding({ left: 14, right: 14, top: 10, bottom: 10 })
         .width('100%');

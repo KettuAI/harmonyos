@@ -162,20 +162,16 @@ export interface ReportDraft {
 // Host Settings (`settings.get` / `settings.update`)
 // ---------------------------------------------------------------------------
 
-export interface HostLightModelConfig {
-  agent?: string;
-  model?: string;
-}
-
 export interface HostSettingsGeneral {
   locale: string;
   theme: string;
   themeId: string;
-  shellPath: string;
+  /** Empty when none is chosen. */
   defaultAgent: string;
+  /** What new sessions start with then: `ask` or `last`; undefined on computers that only ask. */
+  defaultAgentUnset?: string;
   sessionSort: string;
   showAgentInList: boolean;
-  lightModel?: HostLightModelConfig;
   promptSuggestions?: boolean;
   sessionTitles?: boolean;
 }
@@ -203,35 +199,29 @@ export interface HostAddedAgent {
 }
 
 export interface HostSettingsProxy {
+  /** `environment`, `off` or `custom`. */
   mode: string;
   url: string;
+  noProxy: string;
+  applyToBrowser: boolean;
 }
 
 export interface HostSettingsTerminal {
-  shell: string;
-  fontSize: number;
+  /** The shell picked for the computer; empty for its own. */
+  shellPath: string;
 }
 
 export interface HostSettingsGit {
   commitStyle: string;
   prStyle: string;
-  worktreeDirectory: string;
-  defaultBranch: string;
-}
-
-export interface HostSettingsMcp {
-  enabled: boolean;
-  disabledTools: string[];
+  /** Where the worktrees of sessions go; empty puts them next to each project. */
+  worktreeRoot: string;
 }
 
 export interface HostSettingsUpdates {
-  autoDownload: boolean;
+  /** `download`, `restart`, `notify` or `off`. */
+  automatic: string;
   channel: string;
-}
-
-export interface HostSettingsUsage {
-  enabled: boolean;
-  alert: boolean;
 }
 
 export interface OwnRelayConfig {
@@ -328,9 +318,8 @@ export interface HostSettingsRemote {
 }
 
 export interface HostSettingsIdleSessions {
-  enabled: boolean;
-  minutes: number;
-  maxLive?: number;
+  /** `auto`, `custom` or `never`. */
+  release: string;
 }
 
 export interface HostSettingsWorkflow {
@@ -359,9 +348,7 @@ export interface HostSettings {
   proxy: HostSettingsProxy;
   terminal: HostSettingsTerminal;
   git: HostSettingsGit;
-  mcp: HostSettingsMcp;
   updates: HostSettingsUpdates;
-  usage: HostSettingsUsage;
   remote: HostSettingsRemote;
   idleSessions?: HostSettingsIdleSessions;
   workflow?: HostSettingsWorkflow;
@@ -374,40 +361,37 @@ export interface HostSettingsGeneralPatch {
   locale?: string;
   theme?: string;
   themeId?: string;
-  shellPath?: string;
-  defaultAgent?: string;
+  /** Null for none. */
+  defaultAgent?: string | null;
+  defaultAgentUnset?: string;
   sessionSort?: string;
   showAgentInList?: boolean;
-  lightModel?: HostLightModelConfig | null;
   promptSuggestions?: boolean;
   sessionTitles?: boolean;
 }
 
 export interface HostSettingsProxyPatch {
-  mode?: string;
+  mode: string;
+  /** These three only with `custom`. */
   url?: string;
+  noProxy?: string;
+  applyToBrowser?: boolean;
 }
 
 export interface HostSettingsGitPatch {
   commitStyle?: string;
   prStyle?: string;
-  worktreeDirectory?: string;
-  defaultBranch?: string;
+  worktreeRoot?: string | null;
 }
 
-export interface HostSettingsMcpPatch {
-  enabled?: boolean;
-  disabledTools?: string[];
+export interface HostSettingsTerminalPatch {
+  /** Only null, for the computer's own shell; another is set by `settings.setShellPath`. */
+  shellPath: null;
 }
 
 export interface HostSettingsUpdatesPatch {
-  autoDownload?: boolean;
+  automatic?: string;
   channel?: string;
-}
-
-export interface HostSettingsUsagePatch {
-  enabled?: boolean;
-  alert?: boolean;
 }
 
 export interface HostSettingsRemotePatch {
@@ -433,34 +417,27 @@ export interface HostSettingsRemotePatch {
 }
 
 export interface HostSettingsIdleSessionsPatch {
-  enabled?: boolean;
-  minutes?: number;
-  maxLive?: number | null;
+  release?: string;
 }
 
 export interface HostSettingsWorkflowPatch {
   enabled?: boolean;
 }
 
-export interface HostSettingsCloudPatch {
-  enabled?: boolean;
-}
-
 export interface HostSettingsDiagnosticsPatch {
-  verbose?: boolean;
+  /** At most a day from now, by the computer's clock. */
+  verboseUntil?: number;
 }
 
 export interface HostSettingsPatch {
   general?: HostSettingsGeneralPatch;
   proxy?: HostSettingsProxyPatch;
   git?: HostSettingsGitPatch;
-  mcp?: HostSettingsMcpPatch;
+  terminal?: HostSettingsTerminalPatch;
   updates?: HostSettingsUpdatesPatch;
-  usage?: HostSettingsUsagePatch;
   remote?: HostSettingsRemotePatch;
   idleSessions?: HostSettingsIdleSessionsPatch;
   workflow?: HostSettingsWorkflowPatch;
-  cloud?: HostSettingsCloudPatch;
   diagnostics?: HostSettingsDiagnosticsPatch;
 }
 
@@ -791,19 +768,16 @@ export interface RelayRegionSample {
 // Idle Release (`sessions.idleRelease`)
 // ---------------------------------------------------------------------------
 
+/** What idle sessions follow now, in minutes; null for no limit. */
 export interface IdleReleaseRule {
-  id: string;
-  label: string;
-  active: boolean;
+  outOfView: number;
+  inView: number;
+  limit: number | null;
 }
 
 export interface IdleReleaseState {
-  enabled: boolean;
-  minutes: number;
-  maxLive?: number;
-  liveCount: number;
-  releasedCount: number;
-  rules: IdleReleaseRule[];
+  /** Undefined when they are never let go. */
+  rule?: IdleReleaseRule;
 }
 
 // ---------------------------------------------------------------------------
