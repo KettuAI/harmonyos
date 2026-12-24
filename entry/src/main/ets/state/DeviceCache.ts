@@ -4,7 +4,7 @@
 // logic itself is plain TypeScript the Node tests drive with in-memory files.
 
 import type {
-  ArtifactSummary, BotChannelView, BotRequest, BotView, NoProject, Project, SessionSummary, SessionThread, TaskSummary, ThreadEntry,
+  ArtifactSummary, BotChannelView, BotPinEntry, BotRequest, BotView, NoProject, Project, SessionSummary, SessionThread, TaskSummary, ThreadEntry,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
 export interface CacheFileOps {
@@ -26,6 +26,7 @@ export interface CachedLists {
   taskSessions?: SessionSummary[];
   artifacts?: ArtifactSummary[];
   bots?: BotView[];
+  botPins?: Record<string, BotPinEntry>;
   botRequests?: BotRequest[];
   botChannels?: BotChannelView[];
 }
