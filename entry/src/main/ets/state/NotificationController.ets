@@ -33,7 +33,7 @@ import type {
   PairingQueueNotificationSummary,
   TurnNoticeKind,
 } from '@kettu/kit';
-import { noticeActionOf, NoticeSubjects } from './NotificationAnswers';
+import { noticeActionOf, NoticeSubjects, typedReply } from './NotificationAnswers';
 import type { NoticePress, NoticeSubject } from './NotificationAnswers';
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
@@ -542,7 +542,7 @@ class NotificationController {
       sessionId: subject.sessionId,
       requestId: subject.requestId,
       entryId: subject.entryId,
-      replyText: (params[NOTIFICATION_INLINE_REPLY_KEY] ?? '').trim(),
+      replyText: typedReply(params, NOTIFICATION_INLINE_REPLY_KEY),
       optionIndex: params[PARAM_OPTION] !== undefined && Number.isInteger(option) ? option : undefined,
     };
   }

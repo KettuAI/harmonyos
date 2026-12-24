@@ -109,10 +109,10 @@ function phone() {
       page.consumeNotificationAction();
       await new Promise((rest) => setTimeout(rest, 0));
     };
-    /** The system starts the app with what a button carries, and the reply typed into it. */
+    /** The system starts the app with what a button carries, and with the reply typed into it: its name and its text. */
     const press = async (want, typed) => {
       ability.captureIncomingWant(typed === undefined ? want
-        : { ...want, parameters: { ...want.parameters, kettuReplyText: typed } });
+        : { ...want, parameters: { ...want.parameters, key: 'kettuReplyText', data: typed } });
       await deliver();
     };
     const post = (list) => controller.syncWaitingItems(list, 0, false, 'en');
@@ -162,6 +162,23 @@ test('a reply goes to no other question of the session, and its words are kept',
   await app.press(reply, 'the dev branch');
   assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
   assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
+});
+
+test('a reply is read under the name its field was given', async () => {
+  for (const [given, sent] of [
+    [{ key: 'kettuReplyText', data: ' On dev ' }, [['question', 'mac/s1', 'ask-1', 'On dev']]],
+    [{ kettuReplyText: 'On dev' }, [['question', 'mac/s1', 'ask-1', 'On dev']]],
+    [{ key: 'other', data: 'On dev' }, [['open', 'mac/s1', 'entry-ask-1']]],
+    [{ data: 'On dev' }, [['open', 'mac/s1', 'entry-ask-1']]],
+  ]) {
+    const on = phone();
+    const app = on.start([question()]);
+    await app.post(app.items);
+    const want = on.button('notifActionReply');
+    await app.press({ ...want, parameters: { ...want.parameters, ...given } });
+    assert.deepEqual(app.done, sent, JSON.stringify(given));
+    assert.equal(app.drafts.size, 0);
+  }
 });
 
 test('Allow and Deny answer no other request, in the session or elsewhere', async () => {

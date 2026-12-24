@@ -44,6 +44,11 @@ export function noticeActionOf(raw: string | undefined): NotificationActionKind 
   return raw === 'open' || raw === 'allow' || raw === 'deny' || raw === 'reply' || raw === 'mute' ? raw : undefined;
 }
 
+/** What was typed into the reply field `name`: the system hands on the name as `key` and the text as `data`. */
+export function typedReply(params: Record<string, string>, name: string): string {
+  return ((params['key'] === name ? params['data'] : params[name]) ?? '').trim();
+}
+
 function savedNotice(raw: KeptNotice | null | undefined): boolean {
   const subject = raw?.subject;
   return typeof raw?.key === 'string' && raw.key.length > 0 && typeof subject?.id === 'number' &&
