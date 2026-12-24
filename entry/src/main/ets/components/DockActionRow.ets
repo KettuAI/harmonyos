@@ -103,12 +103,17 @@ export struct DockActionRow {
     return line !== 'all' || isMain(action) || this.mainActions().length === 0 ? 1 : 0;
   }
 
-  /**
-   * A Flex that may wrap keeps a gap after its last button too, which leaves the row short of the
-   * dock's edge. So only buttons that need a second row may wrap.
-   */
+  /** Only buttons that need a second row may wrap; see `lineWidth` for what wrapping changes. */
   private wrapOf(line: DockLine): FlexWrap {
     return line === 'other' && !this.fitsOneRow(this.otherActions()) ? FlexWrap.Wrap : FlexWrap.NoWrap;
+  }
+
+  /**
+   * A Flex that wraps keeps a gap after the last button of every row too. It is made wider by that
+   * gap, so its buttons still end where the main button does.
+   */
+  private lineWidth(line: DockLine): Length {
+    return this.wrapOf(line) === FlexWrap.Wrap && this.rowWidth > 0 ? this.rowWidth + BUTTON_GAP : '100%';
   }
 
   @Builder
@@ -121,7 +126,7 @@ export struct DockActionRow {
           `${action.id}\u0001${action.label}\u0001${action.tone}\u0001${this.growOf(line, action)}`,
       );
     }
-    .width('100%');
+    .width(this.lineWidth(line));
   }
 
   build() {
@@ -138,6 +143,7 @@ export struct DockActionRow {
       }
     }
     .width('100%')
+    .alignItems(HorizontalAlign.Start)
     .onSizeChange((_before: SizeOptions, now: SizeOptions): void => {
       const width = Number(now.width);
       if (Math.abs(width - this.rowWidth) >= 1) this.rowWidth = width;

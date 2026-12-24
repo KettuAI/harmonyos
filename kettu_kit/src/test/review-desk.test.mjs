@@ -152,9 +152,9 @@ test('the Overview pages draw from their state, not from values handed to the ro
   }
 });
 
-// A Flex that may wrap leaves a gap after its last button, so the row ends short of the dock's
-// edge. Only the line that needs a second row may wrap.
-test('the dock buttons reach both edges unless they need a second row', () => {
+// A Flex that may wrap leaves a gap after the last button of a row, so the row ends short of the
+// dock's edge. Only the line that needs a second row may wrap, and it is wider by that gap.
+test('the dock buttons reach both edges, in one row and in several', () => {
   const row = readFileSync(
     new URL('../../../entry/src/main/ets/components/DockActionRow.ets', import.meta.url),
     'utf8',
@@ -164,4 +164,6 @@ test('the dock buttons reach both edges unless they need a second row', () => {
     row,
     /line === 'other' && !this\.fitsOneRow\(this\.otherActions\(\)\) \? FlexWrap\.Wrap : FlexWrap\.NoWrap/,
   );
+  assert.match(row, /this\.wrapOf\(line\) === FlexWrap\.Wrap && this\.rowWidth > 0 \? this\.rowWidth \+ BUTTON_GAP : '100%'/);
+  assert.match(row, /\.width\(this\.lineWidth\(line\)\)/);
 });
