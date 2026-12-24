@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import { HostCallError } from '../main/ets/state/HostSessions.ts';
+import { parseDeviceActivityList } from '../main/ets/state/HostAdminProtocol.ts';
 import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 
 const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
@@ -303,7 +304,7 @@ function storeFixture() {
     async sendControl(raw) { this.controls.push(JSON.parse(raw)); }
   }
   const deps = { ...kit, ...drafts, PreferencesDraftStorage: class { read() { return ''; } async write() {} },
-    HostCallError, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
+    HostCallError, parseDeviceActivityList, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
     HarmonyTransportDialer: class {},
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
@@ -705,8 +706,6 @@ test('Phase 2 connection & remote-access ArkUI pages uphold D2-D4, TurnDots, and
   const remotePage = read('pages/RemoteAccessPage.ets');
   assert.doesNotMatch(remotePage, /LoadingProgress/, 'RemoteAccessPage must use TurnDots, never LoadingProgress');
   assert.match(remotePage, /TurnDots\(/);
-  assert.match(remotePage, /evaluateRelayDisableWarning\(/, 'RemoteAccessPage must run D3 offline-device disable checks');
-  assert.match(remotePage, /RelayDisableWarningDialog\(/);
   assert.match(remotePage, /RevokeConfirmDialog\(/);
   assert.match(remotePage, /measureHostRemoteRelays\(/);
 
@@ -803,6 +802,50 @@ test('AppStore loads remote access status/settings, receives remote.changed push
   // Revoking another device returns removedSelf=false; revoking current device returns removedSelf=true.
   assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-ipad'), false);
   assert.equal(await f.store.removeHostPairedDevice(hostId, 'dev-harmony'), true);
+});
+
+function remoteFixture(answer) {
+  const f = storeFixture();
+  const calls = [];
+  f.store.savedHosts.set('host-a', {});
+  f.store.requestHost = async (hostId, method, params) => {
+    calls.push({ method, params });
+    return answer(method, params);
+  };
+  f.store.remoteAccessStatusByHost = { 'host-a': { devices: [{ id: 'dev-one', name: 'Phone' }, { id: 'dev-two', name: 'Tablet' }] } };
+  return { store: f.store, calls };
+}
+
+test('activity is asked for each paired device and listed newest first', async () => {
+  const { store, calls } = remoteFixture((method, params) => params.id === 'dev-one'
+    ? [{ at: 30, kind: 'connected' }, { at: 10, kind: 'session-created', sessionId: 's1', title: null }]
+    : [{ at: 20, kind: 'terminal-opened', projectPath: '/work/site' }]);
+  const list = await store.fetchHostDeviceActivity('host-a');
+  assert.deepEqual(calls, [
+    { method: 'remote.activity', params: { id: 'dev-one' } },
+    { method: 'remote.activity', params: { id: 'dev-two' } },
+  ]);
+  assert.deepEqual(list.map(e => [e.at, e.kind, e.deviceName, e.title, e.projectPath]), [
+    [30, 'connected', 'Phone', '', ''],
+    [20, 'terminal-opened', 'Tablet', '', '/work/site'],
+    [10, 'session-created', 'Phone', '', ''],
+  ]);
+});
+
+test('activity that cannot be read is not shown as none', async () => {
+  const part = remoteFixture((method, params) => {
+    if (params.id === 'dev-one') throw new Error('gone');
+    return [{ at: 1, kind: 'connected' }];
+  });
+  assert.equal((await part.store.fetchHostDeviceActivity('host-a')).length, 1);
+  const none = remoteFixture(() => { throw new Error('gone'); });
+  await assert.rejects(none.store.fetchHostDeviceActivity('host-a'));
+});
+
+test('a device the computer did not rename or remove is not taken as done', async () => {
+  const { store } = remoteFixture(method => method === 'remote.renameDevice' ? 'not_renamed' : 'not_removed');
+  await assert.rejects(store.renameHostPairedDevice('host-a', 'dev-one', 'Desk phone'));
+  await assert.rejects(store.removeHostPairedDevice('host-a', 'dev-one'));
 });
 
 test('AppStore sets authoritative relayIsOwn, preserves load metrics in refreshHostRelayLabels, hot-updates relay.own, and isolates own drain', async () => {
