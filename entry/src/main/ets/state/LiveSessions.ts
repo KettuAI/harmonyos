@@ -2245,7 +2245,7 @@ function applyBatch(current: WireThread, batch: WireObject): WireThread {
 }
 
 /** An event as the pages that listen for it take it, beside what the store reads from it. */
-function wireEvent(event: UnknownRecord): HostWireEvent {
+function wireEvent(event: WireObject): HostWireEvent {
   return { type: text(event.type), raw: event as Object };
 }
 
