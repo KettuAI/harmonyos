@@ -53,6 +53,13 @@ export interface RequestStrings {
   batchOfflineError: string;
   batchFailedError: string;
   waitingForYou: string;
+  targetCommand: string;
+  targetFile: string;
+  targetFiles: string;
+  targetAddress: string;
+  targetTool: string;
+  targetInput: string;
+  targetShowAll: string;
   autoDenyIn: string;
   closesIn: string;
   requestOf: string;
@@ -489,6 +496,13 @@ const EN: RequestStrings = {
   batchOfflineError: 'Computer is offline',
   batchFailedError: 'Failed to send response',
   waitingForYou: 'Waiting for your answer',
+  targetCommand: 'Command',
+  targetFile: 'File',
+  targetFiles: '{n} files',
+  targetAddress: 'Address',
+  targetTool: 'Tool',
+  targetInput: 'Input',
+  targetShowAll: 'Not all of it is shown. Show all (lines: {lines}, characters: {n})',
   autoDenyIn: 'Auto-deny in {time}',
   closesIn: 'Closes in {time}',
   requestOf: '{index} of {total}',
@@ -904,6 +918,13 @@ const ZH: RequestStrings = {
   batchOfflineError: '电脑当前离线',
   batchFailedError: '发送回复失败',
   waitingForYou: '等待你的确认',
+  targetCommand: '命令',
+  targetFile: '文件',
+  targetFiles: '{n} 个文件',
+  targetAddress: '地址',
+  targetTool: '工具',
+  targetInput: '输入',
+  targetShowAll: '没有显示完。查看全文（{lines} 行，{n} 个字符）',
   autoDenyIn: '{time} 后自动拒绝',
   closesIn: '{time} 后自动关闭',
   requestOf: '第 {index} / {total} 项',

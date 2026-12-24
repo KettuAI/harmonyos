@@ -5,6 +5,7 @@ import {
   botDeliveryAwaitsAction,
   botWorkRequestWaits,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
+  permissionHeadline,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   BotChangeEntry,
@@ -77,6 +78,8 @@ export interface PendingBotAsk {
   fullSessionId: string;
   headline: string;
   requestId: string;
+  /** What a permission request asks for, drawn in full by the cards that answer it. */
+  permission?: PermissionRequest;
   approveOptionId?: string;
   approveLabel?: string;
   botMcpOptionId?: string;
@@ -106,8 +109,7 @@ export function extractPendingAsk(
         perm.options.find((o): boolean => o.tone !== 'danger');
       const botMcp = perm.options.find((o): boolean => o.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID);
       const decline = perm.options.find((o): boolean => o.tone === 'danger');
-      const detail = perm.command ?? perm.filePath ?? perm.summary;
-      const headline = detail.length > 0 ? `${perm.title}: ${detail}` : perm.title;
+      const headline = permissionHeadline(perm, '', false);
       return {
         kind: 'permission',
         hostId,
@@ -115,6 +117,7 @@ export function extractPendingAsk(
         fullSessionId,
         headline,
         requestId: perm.requestId,
+        permission: perm,
         approveOptionId: approve?.optionId,
         approveLabel: approve?.label,
         botMcpOptionId: botMcp?.optionId,

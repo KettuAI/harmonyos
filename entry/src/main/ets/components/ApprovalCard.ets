@@ -8,21 +8,22 @@ import {
   parseMarkdown,
   permissionAllows,
   permissionRiskOf,
-  permissionSubject,
+  permissionTarget,
+  permissionTargetLine,
 } from '@kettu/kit';
 import type { DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
-import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
+import { PermissionTargetBox } from './PermissionTargetBox';
 import {
   RequestAgentHeading,
   RequestDoneLine,
-  RequestReasonBar,
   RequestWaitingFooter,
 } from './RequestCardParts';
 import type { DoneLineTone } from './RequestCardParts';
@@ -82,8 +83,9 @@ export struct ApprovalCard {
     return s.wantsTo.replace('{agent}', agent).replace('{what}', this.wantsVerb());
   }
 
+  /** The target on one line, for places that show it whole elsewhere or on a tap. */
   private subjectText(): string {
-    return permissionSubject(this.request, this.folder);
+    return permissionTargetLine(permissionTarget(this.request, this.folder), this.strings.language === 'zh-CN');
   }
 
   private riskLevel(): PermissionRisk {
@@ -194,9 +196,8 @@ export struct ApprovalCard {
   }
 
   private hasSettledDetails(): boolean {
-    return this.allDiffs().length > 0 || (this.request.toolOutput?.length ?? 0) > 0 ||
-      (this.request.command?.length ?? 0) > 0 || (this.request.description?.length ?? 0) > 0 ||
-      (this.request.answeredNote?.length ?? 0) > 0;
+    // The line above is one line long, so the whole target always stands below it.
+    return true;
   }
 
   private async respond(option: PermissionOption): Promise<void> {
@@ -278,19 +279,13 @@ export struct ApprovalCard {
 
         if (this.expandedSettled) {
           Column({ space: 8 }) {
-            if (this.request.command !== undefined && this.request.command.length > 0) {
-              Text(`$ ${this.request.command}`)
-                .fontSize(scaledFont(12.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink)
-                .width('100%')
-                .padding(9)
-                .backgroundColor(this.palette.codeBlock)
-                .borderRadius(9);
-            }
-            if (this.request.description !== undefined && this.request.description.length > 0) {
-              RequestReasonBar({ reason: this.request.description, palette: this.palette, textSizeIndex: this.textSizeIndex });
-            }
+            PermissionTargetBox({
+              request: this.request,
+              folder: this.folder,
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.textSizeIndex,
+            });
             if (this.request.answeredNote !== undefined && this.request.answeredNote.length > 0) {
               Text(this.request.answeredNote)
                 .fontSize(scaledFont(13, this.textSizeIndex))
@@ -332,17 +327,17 @@ export struct ApprovalCard {
             isDark: this.isDark,
           });
 
+          PermissionTargetBox({
+            request: this.request,
+            folder: this.folder,
+            palette: this.palette,
+            lang: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+          });
+
           if (this.request.diff !== undefined) {
             Row({ space: 7 }) {
               KettuIcon({ icon: this.kindIcon(), iconSize: 15, tint: this.palette.ink3 });
-              Text(this.subjectText())
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1);
               Text(`+${this.diffCounts().added}`)
                 .fontSize(scaledFont(12.5, this.textSizeIndex))
                 .fontColor(this.palette.added);
@@ -366,46 +361,6 @@ export struct ApprovalCard {
               .fontColor(this.palette.control)
               .padding({ top: 2, bottom: 2 })
               .onClick((): void => { this.fullDiffOpen = true; });
-          } else {
-            Row({ space: 8 }) {
-              KettuIcon({ icon: this.kindIcon(), iconSize: 15, tint: this.palette.ink3 });
-              Text(this.subjectText())
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink)
-                .maxLines(4)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1);
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .backgroundColor(this.palette.codeBlock)
-            .borderRadius(11)
-            .border({ width: 0.5, color: this.palette.line });
-          }
-
-          if (this.request.reason !== undefined && this.request.reason.length > 0 &&
-            this.request.reason !== this.subjectText()) {
-            RequestReasonBar({
-              reason: this.request.reason,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (this.request.description !== undefined && this.request.description.length > 0 &&
-            this.request.description !== this.subjectText()) {
-            RequestReasonBar({
-              reason: this.request.description,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (this.request.summary.length > 0 && this.request.summary !== this.subjectText() &&
-            this.request.summary !== this.request.description) {
-            RequestReasonBar({
-              reason: this.request.summary,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
           }
         }
         .width('100%')

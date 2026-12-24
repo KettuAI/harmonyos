@@ -26,6 +26,7 @@ export * from './model/ThreadRequestModels';
 export * from './model/SshSessionModels';
 export * from './model/PlanDiff';
 export * from './model/OpenRequests';
+export * from './model/PermissionTarget';
 export * from './model/BotModels';
 export * from './model/BotAvatarImage';
 export * from './model/BotModelsV2';

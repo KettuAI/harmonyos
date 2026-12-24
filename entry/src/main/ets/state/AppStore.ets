@@ -5706,7 +5706,7 @@ export class AppStore {
     return this.swarmCoordinatorIdFor(fullSessionId) !== null;
   }
 
-  swarmApprovalsFor(fullSessionId: string, fallbackTitle: string = 'Approval requested'): SwarmPendingApproval[] {
+  swarmApprovalsFor(fullSessionId: string, fallbackTitle: string = 'Approval requested', zh: boolean = false): SwarmPendingApproval[] {
     const coordId = this.swarmCoordinatorIdFor(fullSessionId);
     if (coordId === null) return [];
     const slash = coordId.indexOf('/');
@@ -5758,7 +5758,7 @@ export class AppStore {
       }
     }
 
-    return extractSwarmPendingApprovals(sources, fallbackTitle);
+    return extractSwarmPendingApprovals(sources, fallbackTitle, zh);
   }
 
   swarmMemberTurnStartedAtFor(fullSessionId: string): Record<string, number> {

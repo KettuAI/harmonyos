@@ -64,6 +64,7 @@ import { DiffBlock } from '../components/DiffBlock';
 import { ElicitationCard } from '../components/ElicitationCards';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
+import { PermissionTargetBox } from '../components/PermissionTargetBox';
 import { OverviewContextSheet } from '../components/OverviewContextSheet';
 import type { OverviewContextTab } from '../components/OverviewContextSheet';
 import {
@@ -74,6 +75,7 @@ import {
   reviewItemProjectPath,
   reviewItemSubtitle,
   reviewItemTagLabel,
+  reviewItemIsMonoTitle,
   reviewItemTitle,
   reviewItemTone,
 } from '../components/OverviewReviewTypes';
@@ -876,7 +878,10 @@ export struct OverviewDetailPage {
         .fontSize(scaledFont(19, this.textStep()))
         .fontWeight(FontWeight.Bold)
         .fontColor(this.palette.ink)
-        .lineHeight(scaledFont(25, this.textStep()));
+        .lineHeight(scaledFont(25, this.textStep()))
+        // The whole command stands in the body.
+        .maxLines(reviewItemIsMonoTitle(item, this.lang) ? 3 : 1000)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
 
       if (reviewItemSubtitle(item, this.store.hosts.length > 1).length > 0) {
         Text(reviewItemSubtitle(item, this.store.hosts.length > 1))
@@ -1148,19 +1153,15 @@ export struct OverviewDetailPage {
 
       // Command / target facts
       Column({ space: 8 }) {
-        if (perm.command !== undefined && perm.command.trim().length > 0) {
-          this.FactRow(overviewStrings(this.lang).detailFactCommand, perm.command.trim(), true);
-        } else if (perm.filePath !== undefined && perm.filePath.length > 0) {
-          this.FactRow(overviewStrings(this.lang).detailFactDirectory, perm.filePath, true);
-        }
+        PermissionTargetBox({
+          request: perm,
+          folder: need.folder,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textStep(),
+        });
         if (need.folder.length > 0) {
           this.FactRow(overviewStrings(this.lang).detailFactDirectory, need.folder, true);
-        }
-        if (perm.reason !== undefined && perm.reason.trim().length > 0) {
-          Text(perm.reason.trim())
-            .fontSize(scaledFont(13.5, this.textStep()))
-            .lineHeight(scaledFont(19.5, this.textStep()))
-            .fontColor(this.palette.ink2);
         }
       }
       .width('100%')

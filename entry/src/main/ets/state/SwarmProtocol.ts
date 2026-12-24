@@ -3,6 +3,10 @@
 
 import {
   DEFAULT_SWARM_CHANNEL,
+  agentWordsText,
+  permissionNotes,
+  permissionTarget,
+  permissionTargetText,
   assignSwarmMemberColors,
   computeSwarmTimelineSpan,
   countSwarmActivity,
@@ -651,6 +655,7 @@ export interface SwarmMemberApprovalSource {
 export function extractSwarmPendingApprovals(
   sources: ReadonlyArray<SwarmMemberApprovalSource>,
   fallbackTitle: string,
+  zh: boolean = false,
 ): SwarmPendingApproval[] {
   const out: SwarmPendingApproval[] = [];
   for (let i = 0; i < sources.length; i++) {
@@ -670,9 +675,11 @@ export function extractSwarmPendingApprovals(
           (entry.tool?.name?.trim() ?? '') ||
           (entry.tool?.summary?.trim() ?? '') ||
           fallbackTitle;
-        const rawDetail = (perm.reason?.trim() ?? '') ||
-          (perm.command?.trim() ?? '') ||
-          (perm.toolKind === 'execute' ? (perm.rawInput?.trim() ?? '') : '');
+        const target = permissionTarget(perm);
+        const notes = permissionNotes(perm, target);
+        const rawDetail = [permissionTargetText(target, zh), notes.reason,
+          notes.agentWords.length > 0 ? agentWordsText(notes.agentWords, zh) : '']
+          .filter((part: string): boolean => part.length > 0).join('\n');
         const approval: SwarmPendingApproval = {
           memberName: src.memberName,
           sessionId: src.sessionId,

@@ -73,6 +73,7 @@ import {
   BotSshLevelPill,
 } from './BotV2Parts';
 import { KettuIcon } from './KettuIcon';
+import { PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 import { askWorktreeRemoval } from './WorktreeRemovalSheet';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -1311,7 +1312,14 @@ export struct BotWorkRequestCard {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
-      if (this.entry.rawInput !== undefined && this.entry.rawInput.length > 0) {
+      if (this.entry.permission !== undefined && this.entry.permission.plan === undefined) {
+        PermissionTargetBox({
+          request: this.entry.permission,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.store.textSizeIndex,
+        });
+      } else if (this.entry.rawInput !== undefined && this.entry.rawInput.length > 0) {
         Text(this.entry.rawInput)
           .fontSize(scaledFont(12, this.store.textSizeIndex))
           .fontFamily(MONO_FONT_FAMILY)

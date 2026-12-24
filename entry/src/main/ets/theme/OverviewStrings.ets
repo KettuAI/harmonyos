@@ -146,7 +146,6 @@ export interface OverviewStrings {
   detailUndoPrompt: string;
   detailNudgeWriteAnswer: string;
   detailNudgePickOption: string;
-  detailFactCommand: string;
   detailFactDirectory: string;
   detailFactHost: string;
 
@@ -386,7 +385,6 @@ const OVERVIEW_EN: OverviewStrings = {
   detailUndoPrompt: 'Hold on — I undid my last approval. Pause before proceeding with that action and wait for my next instruction.',
   detailNudgeWriteAnswer: 'Write an answer first',
   detailNudgePickOption: 'Pick an option first',
-  detailFactCommand: 'Command',
   detailFactDirectory: 'Directory',
   detailFactHost: 'Computer',
 
@@ -623,7 +621,6 @@ const OVERVIEW_ZH: OverviewStrings = {
   detailUndoPrompt: '先别做，我撤回了刚才的批准，请暂停该操作并等待我下一步指示。',
   detailNudgeWriteAnswer: '请先写下回答',
   detailNudgePickOption: '请先选一个选项',
-  detailFactCommand: '命令',
   detailFactDirectory: '目录',
   detailFactHost: '电脑',
 

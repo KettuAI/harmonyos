@@ -20,7 +20,7 @@ import {
   parseMarkdown,
   permissionAllows,
   permissionRiskOf,
-  permissionSubject,
+  permissionHeadline,
   planBuildOptions,
   planFeedbackOption,
   preferredPlanOptionId,
@@ -74,12 +74,13 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
+import { PermissionTargetBox } from './PermissionTargetBox';
 import { MarkdownText } from './MarkdownText';
 import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
 import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
 import { TurnDots } from './TurnDots';
-import { RequestCountdown, RequestReasonBar } from './RequestCardParts';
+import { RequestCountdown } from './RequestCardParts';
 
 interface DockActionSpec {
   id: string;
@@ -112,6 +113,8 @@ export struct RequestDock {
   @State planOptionId: string = '';
   @State planKeepMode: boolean = false;
   @State planFeedback: string = '';
+  /** The line of a permission request was tapped, and the whole request stands under it. */
+  @State targetOpen: boolean = false;
   // PublishDock state
   @State pubVisibility: MarketPublishVisibility = 'public';
   @State pubHandle: string = '';
@@ -153,6 +156,7 @@ export struct RequestDock {
     this.lastRequestId = req.id;
     this.dockError = '';
     this.planKeepMode = false;
+    this.targetOpen = false;
     this.planFeedback = '';
     if (req.kind === 'plan' && req.entry?.permission !== undefined) {
       this.planOptionId = preferredPlanOptionId(req.entry.permission.options);
@@ -238,14 +242,7 @@ export struct RequestDock {
       case 'permission': {
         const perm: PermissionRequest | undefined = req.entry?.permission;
         if (perm === undefined) return '';
-        const subj = permissionSubject(perm, this.folder);
-        if (perm.toolKind === 'execute') return this.lang === 'zh-CN' ? `运行 ${subj}` : `Run ${subj}`;
-        if (perm.toolKind === 'edit') return this.lang === 'zh-CN' ? `编辑 ${subj}` : `Edit ${subj}`;
-        if (perm.toolKind === 'delete') return this.lang === 'zh-CN' ? `删除 ${subj}` : `Delete ${subj}`;
-        if (perm.toolKind === 'move') return this.lang === 'zh-CN' ? `移动 ${subj}` : `Move ${subj}`;
-        if (perm.toolKind === 'read') return this.lang === 'zh-CN' ? `读取 ${subj}` : `Read ${subj}`;
-        if (perm.toolKind === 'fetch') return this.lang === 'zh-CN' ? `访问 ${subj}` : `Fetch ${subj}`;
-        return subj.length > 0 ? subj : perm.title;
+        return permissionHeadline(perm, this.folder, this.lang === 'zh-CN');
       }
       case 'plan': {
         const md = req.entry?.permission?.plan?.markdown ?? '';
@@ -927,12 +924,9 @@ export struct RequestDock {
     return '';
   }
 
-  private permissionDetailReason(perm: PermissionRequest): string {
-    const subj = permissionSubject(perm, this.folder);
-    if (perm.reason !== undefined && perm.reason.length > 0 && perm.reason !== subj) return perm.reason;
-    if (perm.description !== undefined && perm.description.length > 0 && perm.description !== subj) return perm.description;
-    if (perm.summary.length > 0 && perm.summary !== subj) return perm.summary;
-    return '';
+  private showsPermissionLine(): boolean {
+    const req = this.current();
+    return !this.inSheet && req !== undefined && req.kind === 'permission' && req.entry?.permission !== undefined;
   }
 
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
@@ -940,53 +934,33 @@ export struct RequestDock {
   }
 
   @Builder
-  private SheetPermissionPreview(perm: PermissionRequest) {
+  private SheetPermissionPreview() {
+    // Read here and not handed over: a builder keeps the values it was first called with.
     Column({ space: 8 }) {
-      if (perm.diff !== undefined) {
+      PermissionTargetBox({
+        request: this.current()!.entry!.permission!,
+        folder: this.folder,
+        palette: this.palette,
+        lang: this.lang,
+        textSizeIndex: this.textSizeIndex,
+      });
+      if (this.current()!.entry!.permission!.diff !== undefined) {
         Row({ space: 6 }) {
-          Text(permissionSubject(perm, this.folder))
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
-          Text(`+${perm.diff.added}`)
+          Text(`+${this.current()!.entry!.permission!.diff!.added}`)
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.added);
-          Text(`-${perm.diff.removed}`)
+          Text(`-${this.current()!.entry!.permission!.diff!.removed}`)
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.removed);
         }
-        .width('100%')
-        .alignItems(VerticalAlign.Center);
+        .width('100%');
 
         Column() {
-          DiffBlock({ diff: perm.diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
+          DiffBlock({ diff: this.current()!.entry!.permission!.diff!, palette: this.palette, textSizeIndex: this.textSizeIndex });
         }
         .width('100%')
         .constraintSize({ maxHeight: 150 })
         .clip(true);
-      } else if (permissionSubject(perm, this.folder).length > 0) {
-        Text(permissionSubject(perm, this.folder))
-          .fontSize(scaledFont(12.5, this.textSizeIndex))
-          .fontFamily(MONO_FONT_FAMILY)
-          .fontColor(this.palette.ink)
-          .maxLines(5)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .backgroundColor(this.palette.codeBlock)
-          .borderRadius(10)
-          .border({ width: 0.5, color: this.palette.lineSubtle });
-      }
-
-      if (this.permissionDetailReason(perm).length > 0) {
-        RequestReasonBar({
-          reason: this.permissionDetailReason(perm),
-          palette: this.palette,
-          textSizeIndex: this.textSizeIndex,
-        });
       }
     }
     .width('100%')
@@ -1005,7 +979,17 @@ export struct RequestDock {
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .layoutWeight(1);
+          .layoutWeight(1)
+          .onClick((): void => { if (this.showsPermissionLine()) this.targetOpen = !this.targetOpen; });
+
+        if (this.showsPermissionLine()) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: this.targetOpen ? 'chevron-down' : 'chevron-up', iconSize: 13, tint: this.palette.ink2 });
+          }
+          .width(26)
+          .height(26)
+          .onClick((): void => { this.targetOpen = !this.targetOpen; });
+        }
 
         if (this.permissionRiskTag(this.current()!).length > 0) {
           Text(this.permissionRiskTag(this.current()!))
@@ -1068,8 +1052,25 @@ export struct RequestDock {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
+      if (this.showsPermissionLine() && this.targetOpen) {
+        Scroll() {
+          PermissionTargetBox({
+            request: this.current()!.entry!.permission!,
+            folder: this.folder,
+            startsOpen: true,
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+          });
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 240 })
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto);
+      }
+
       if (this.inSheet && this.current()!.kind === 'permission' && this.current()!.entry?.permission !== undefined) {
-        this.SheetPermissionPreview(this.current()!.entry!.permission!);
+        this.SheetPermissionPreview();
       }
 
       if (this.inSheet && this.current()!.kind === 'plan' &&

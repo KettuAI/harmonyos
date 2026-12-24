@@ -16,6 +16,7 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
+import { ExpandableCode } from './PermissionTargetBox';
 import { SwarmMemberMark } from './SwarmMarks';
 
 const LANE_ROW_HEIGHT: number = 48;
@@ -415,11 +416,13 @@ export struct SwarmLanesView {
         .alignItems(VerticalAlign.Top);
 
         if (task.ask !== undefined && task.ask.length > 0) {
-          Text(task.ask)
-            .fontSize(12.5)
-            .lineHeight(17.5)
-            .fontColor(this.palette.ink2)
-            .width('100%');
+          Scroll() {
+            ExpandableCode({ content: task.ask, palette: this.palette, lang: this.language });
+          }
+          .width('100%')
+          .constraintSize({ maxHeight: 220 })
+          .align(Alignment.Top)
+          .scrollBar(BarState.Auto);
         }
 
         Row({ space: 8 }) {

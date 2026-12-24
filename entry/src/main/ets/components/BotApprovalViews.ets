@@ -12,6 +12,7 @@ import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 
 @Component
@@ -126,12 +127,27 @@ export struct BotNeedsApprovalCard {
 
         Column({ space: 3 }) {
           if (this.currentAsk() !== undefined) {
-            Text(this.currentAsk()!.headline)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.currentAsk()!.permission !== undefined) {
+              Scroll() {
+                PermissionTargetBox({
+                  request: this.currentAsk()!.permission!,
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                });
+              }
+              .width('100%')
+              .constraintSize({ maxHeight: 260 })
+              .align(Alignment.Top)
+              .scrollBar(BarState.Auto);
+            } else {
+              Text(this.currentAsk()!.headline)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
             if (this.current()!.title.length > 0) {
               Text(this.current()!.title)
                 .fontSize(scaledFont(11.5, this.store.textSizeIndex))
@@ -361,12 +377,27 @@ export struct BotWorkApprovalDock {
 
         Column({ space: 4 }) {
           if (this.currentAsk() !== undefined) {
-            Text(this.currentAsk()!.headline)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.currentAsk()!.permission !== undefined) {
+              Scroll() {
+                PermissionTargetBox({
+                  request: this.currentAsk()!.permission!,
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                });
+              }
+              .width('100%')
+              .constraintSize({ maxHeight: 260 })
+              .align(Alignment.Top)
+              .scrollBar(BarState.Auto);
+            } else {
+              Text(this.currentAsk()!.headline)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
             if (this.current()!.title.length > 0) {
               Text(this.current()!.title)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
