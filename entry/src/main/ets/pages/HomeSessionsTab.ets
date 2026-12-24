@@ -18,6 +18,7 @@ import {
   buildHomeGroups,
   buildHomeProjectsSnapshot,
   computeHomeProjectReorder,
+  hasOpenTurn,
   homeHostFoldKey,
   homeNodeTitle,
   homeNodeUnseen,
@@ -82,6 +83,7 @@ import { TurnDots } from '../components/TurnDots';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { WorktreeSettingsPage } from './WorktreeSettingsPage';
+import { Scrim } from '../components/Scrim';
 
 PersistentStorage.persistProp(HOME_BOTS_COLLAPSED_KEY, false);
 
@@ -800,7 +802,8 @@ export struct HomeSessionsTab {
     }
     if (node.session === undefined) return;
     const kids = userSubSessionsOf(this.store, node.session.id);
-    const hasRunningKid = kids.some((k: SessionSummary): boolean => k.phase === 'running' || k.phase === 'needs_you');
+    const hasRunningKid = kids.some((k: SessionSummary): boolean => 
+      k.phase === 'running' || k.phase === 'background' || k.phase === 'needs_you');
     if (kids.length > 0 && hasRunningKid) {
       this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
       return;
@@ -1103,7 +1106,7 @@ export struct HomeSessionsTab {
   @Builder
   private SessionFullContextMenu(node: HomeNode) {
     Menu() {
-      if (node.session !== undefined && node.session.phase === 'running') {
+      if (node.session !== undefined && hasOpenTurn(node.session)) {
         MenuItemGroup() {
           MenuItem({ content: homeNewSessionStrings(this.lang()).stopAction })
             .onClick((): void => {
@@ -1778,13 +1781,9 @@ export struct HomeSessionsTab {
   @Builder
   private ArchiveProjectModal(target: ArchiveProjectTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.archivingProject) this.archiveProjectTarget = null;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(homeNewSessionStrings(this.lang()).archiveProjectTitle.replace('{name}', target.projectName))
@@ -1852,13 +1851,9 @@ export struct HomeSessionsTab {
   @Builder
   private RemoveProjectModal(target: RemoveProjectTarget) {
     Stack({ alignContent: Alignment.Center }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => {
+      Scrim({ tint: '#55000000', onBack: (): void => {
           if (!this.removingProject) this.removeTarget = null;
-        });
+        } });
 
       Column({ space: 12 }) {
         Text(projectStrings(this.lang()).removeProjectTitle.replace('{name}', target.projectName))

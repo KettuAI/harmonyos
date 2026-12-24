@@ -33,18 +33,20 @@ import type {
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh, WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply,
-  WorktreeFailure, WorktreeHold, WorktreeInspection, WorktreeSavedCommits,
+  StillRunning, UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh,
+  WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeHold, WorktreeInspection,
+  WorktreeSavedCommits,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams,
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
-  parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
-  parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, registerDecisionEntry, registerKettuEvent, registerSessionContinuesAt,
+  parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
+  registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
-  sessionSwarmOf, stepCheckKindOfTitle, unknownEntryMarker, worktreeExpected,
+  sessionSwarmOf, sessionWork, sessionWorkPhase, stepCheckKindOfTitle, unknownEntryMarker, worktreeExpected,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   MAX_DISCOVERY_DEVICE_NAME_LENGTH,
@@ -1755,6 +1757,22 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     const permission = optionalObject(raw.permission);
     const answered = optionalObject(raw.permissionResult);
     const askedElicitation = parseAskedElicitation(raw.elicitation);
+    const questionEnd = parseQuestionEnd(raw.questionEnd);
+    if (questionEnd !== undefined && permission === undefined && answered === undefined) {
+      const ended: AgentQuestion = {
+        requestId: id,
+        sessionId,
+        title: text(raw.title) || undefined,
+        prompt: questionFirstLine(text(raw.question)) || text(raw.title),
+        multiSelect: false,
+        choices: [],
+        selectedIds: [],
+        submitted: true,
+        resultKind: text(raw.permissionResult) || undefined,
+        questionEnd,
+      };
+      return { id, kind: 'question', createdAt, question: ended };
+    }
     if (permission !== undefined || answered !== undefined || typeof raw.permissionResult === 'string') {
       const requestId = text(permission?.requestId) || id;
       const answeredDevice = parseFromDevice(answered?.device);
@@ -3334,6 +3352,15 @@ export class LiveSessions {
       sessionId: identifier(sessionId),
       entryId: identifier(entryId),
       draft: messageContent(draftText, attachments, refs),
+    });
+  }
+
+  /** Sends the message again whose turn ended at the `turn_end` entry `entryId` with nothing. */
+  retryEmptyReply(sessionId: string, entryId: string, requestId: string): LiveSessionRequest {
+    return this.request('sessions.retryEmpty', {
+      sessionId: identifier(sessionId),
+      entryId: identifier(entryId),
+      requestId,
     });
   }
 
@@ -5520,6 +5547,9 @@ export class LiveSessions {
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       waitingBackground: raw.session.waitingBackground === true ? true : undefined,
+      emptyReplies: emptyReplies(raw.entries, {
+        origin: rawOrigin, waitingBackground: raw.session.waitingBackground === true,
+      }),
       noRewind: raw.session.noRewind === true ? true : undefined,
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
@@ -5699,6 +5729,13 @@ export class LiveSessions {
     const worktree = mapSessionWorktree(raw.worktree);
     const lastTurn = mapLastTurn(raw.lastTurn);
     const lastTurnReason = lastTurn?.reason;
+    const still = mapStillRunning(raw.stillRunning);
+    const work = sessionWork({
+      status: validStatus,
+      holdsTurn: raw.phase === 'waiting_background',
+      failed: raw.attention === 'error' || lastTurnReason === 'failed' || lastTurnReason === 'limit',
+      still,
+    });
     const rawLastTurn = optionalObject(raw.lastTurn);
     const continuesAt = optionalNumber(rawLastTurn?.continuesAt);
     const fullSummaryId = `${this.hostId}/${id}`;
@@ -5760,7 +5797,7 @@ export class LiveSessions {
       branch: text(raw.branch) || undefined, agentId, agentName: this.agentNames.get(agentId) ?? agentId,
       model: text(raw.model), effort: 'medium', permissionMode: 'default',
       status: validStatus, attention,
-      phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : status === 'running' || status === 'starting' ? 'running' : 'idle',
+      phase: needsYou ? 'needs_you' : status === 'failed' || raw.attention === 'error' ? 'error' : sessionWorkPhase(work),
       needsYouReason: needsYou ? status : undefined, pendingRequestCount,
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
       cache,
@@ -5768,19 +5805,26 @@ export class LiveSessions {
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
       parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
       waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
-      backgroundWork: mapBackgroundWork(raw.stillRunning),
+      backgroundWork: still === undefined ? undefined : work.kind === 'background',
+      backgroundTasks: work.tasks,
       interrupted: raw.interrupted !== undefined && raw.interrupted !== null ? true : undefined,
     };
   }
 }
 
-/** Whether a summary's `stillRunning` counts any work; an explicit null means none is running. */
-function mapBackgroundWork(raw: unknown): boolean | undefined {
-  if (raw === null) return false;
+/** A summary's `stillRunning`: null means none is running, undefined that the host is too old to tell. */
+function mapStillRunning(raw: unknown): StillRunning | null | undefined {
+  if (raw === null) return null;
   const still = optionalObject(raw);
   if (still === undefined) return undefined;
-  return number(still.commands) > 0 || number(still.subagents) > 0 || number(still.monitors) > 0 ||
-    number(still.workflows) > 0 || number(still.scheduled) > 0 || still.unnamed === true;
+  return {
+    commands: number(still.commands),
+    subagents: number(still.subagents),
+    monitors: number(still.monitors),
+    workflows: number(still.workflows),
+    scheduled: number(still.scheduled),
+    unnamed: still.unnamed === true,
+  };
 }
 
 function parseSessionSort(raw: unknown): SessionSort | undefined {

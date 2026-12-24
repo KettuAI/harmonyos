@@ -252,6 +252,7 @@ export struct ApprovalCard {
         .width('100%')
         .padding(14);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
     }

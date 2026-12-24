@@ -23,6 +23,7 @@ import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { PageTitleBar } from './PageTitleBar';
 import { ContextPie } from './ContextMarks';
+import { BackgroundWait } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -165,6 +166,12 @@ export struct ThreadSubagentCard {
             Text(sessionStrings(this.strings.language).subagentRunning)
               .fontSize(scaledFont(13, this.textSizeIndex))
               .fontColor(this.palette.threadMuted);
+          } else if (this.liveSummary()?.phase === 'background') {
+            BackgroundWait({
+              palette: this.palette,
+              language: this.strings.language,
+              textSize: scaledFont(13, this.textSizeIndex),
+            });
           } else if (this.liveSummary() !== undefined && isSubSessionFailed(this.liveSummary()!)) {
             KettuIcon({ icon: 'alert', iconSize: 12, tint: this.palette.dangerStrong });
             Text(sessionStrings(this.strings.language).failed)
@@ -515,6 +522,13 @@ export struct SubSessionsPage {
           Text(this.rowDuration(summary) || sessionStrings(this.strings.language).subagentRunning)
             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);
+        } else if (summary.phase === 'background') {
+          BackgroundWait({
+            palette: this.palette,
+            language: this.strings.language,
+            textSize: scaledFont(12.5, this.store.textSizeIndex),
+            brief: true,
+          });
         } else if (isSubSessionFailed(summary)) {
           KettuIcon({ icon: 'alert', iconSize: 13, tint: this.palette.dangerStrong });
           Text(sessionStrings(this.strings.language).failed)
@@ -638,6 +652,7 @@ export struct SubSessionsPage {
           .width('100%')
           .padding({ bottom: 24 });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .width('100%');
       }

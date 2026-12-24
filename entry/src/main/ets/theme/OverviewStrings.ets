@@ -97,6 +97,9 @@ export interface OverviewStrings {
   tagDeferred: string;
 
   // Detail stage (`OverviewDetailPage`)
+  detailItemGone: string;
+  detailItemGoneNext: string;
+  detailItemChanged: string;
   detailOpenSession: string;
   detailOpenBot: string;
   detailOpenTask: string;
@@ -104,6 +107,8 @@ export interface OverviewStrings {
   detailDestructiveBody: string;
   detailBotDeliveryTitle: string;
   detailBotDeliveryStuck: string;
+  detailBotDeliveryMergeStopped: string;
+  detailBotDeliveryPrStopped: string;
   detailBotDeliveryNoRule: string;
   detailBotDeliveryHeld: string;
   detailBotDeliveryBase: string;
@@ -337,6 +342,9 @@ const OVERVIEW_EN: OverviewStrings = {
   tagFailed: 'Failed',
   tagDeferred: 'Later',
 
+  detailItemGone: 'This item no longer waits for you',
+  detailItemGoneNext: 'Next item',
+  detailItemChanged: 'This item changed, so nothing was sent. Check it again.',
   detailOpenSession: 'Open session',
   detailOpenBot: 'Open Bot',
   detailOpenTask: 'Open task',
@@ -344,6 +352,8 @@ const OVERVIEW_EN: OverviewStrings = {
   detailDestructiveBody: 'This action cannot be undone and cannot be batch-allowed. Review the command and target carefully before approving.',
   detailBotDeliveryTitle: '{project} worktree ready to deliver',
   detailBotDeliveryStuck: '{project} delivery stopped short',
+  detailBotDeliveryMergeStopped: 'The merge stopped before it was done. The change is still in its worktree. Choose again how to deliver it.',
+  detailBotDeliveryPrStopped: 'Opening the pull request stopped before it was done. The change is still in its worktree. Choose again how to deliver it.',
   detailBotDeliveryNoRule: 'No automatic delivery rule is configured for this project. Choose how to deliver the worktree changes.',
   detailBotDeliveryHeld: 'Held before merging. Continue to merge or pick another delivery option.',
   detailBotDeliveryBase: 'Base branch',
@@ -574,6 +584,9 @@ const OVERVIEW_ZH: OverviewStrings = {
   tagFailed: '异常恢复',
   tagDeferred: '稍后',
 
+  detailItemGone: '这一条已经不用你处理了',
+  detailItemGoneNext: '看下一条',
+  detailItemChanged: '这一条有变化，没有发送。请重新看一下。',
   detailOpenSession: '打开会话',
   detailOpenBot: '打开 Bot',
   detailOpenTask: '打开需求',
@@ -581,6 +594,8 @@ const OVERVIEW_ZH: OverviewStrings = {
   detailDestructiveBody: '此操作不可撤回，不能批量允许，请逐项核对命令与目标后再决定。',
   detailBotDeliveryTitle: '{project} 工作树改动待交付',
   detailBotDeliveryStuck: '{project} 交付步骤中断，请决定下一步',
+  detailBotDeliveryMergeStopped: '合并中途停住了，没有完成。改动还在工作树里，请重新选择怎么交付。',
+  detailBotDeliveryPrStopped: '开 PR 中途停住了，没有完成。改动还在工作树里，请重新选择怎么交付。',
   detailBotDeliveryNoRule: '该 Bot 未配置此项目的自动交付规则，请决定如何处理工作树改动。',
   detailBotDeliveryHeld: '已在合并前暂停等待你确认，可继续合入或改走其他方式。',
   detailBotDeliveryBase: '基线分支',

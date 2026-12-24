@@ -10,6 +10,7 @@ import type {
   ThreadEntry,
 } from './DomainModels';
 import { isWindowsPath, quoteForFolder } from './ShellQuote';
+import { isSessionAtWork } from './SessionWork';
 
 export type SessionMenuLanguage = 'en' | 'zh-CN';
 
@@ -148,7 +149,7 @@ export function rawSessionIdOf(fullOrRawId: string, hostId?: string): string {
   return slash > 0 ? fullOrRawId.substring(slash + 1) : fullOrRawId;
 }
 
-/** True when a session is actively running or starting. */
+/** True when a session has a turn open, also one that only waits on background tasks; `isSessionAtWork` counts those out. */
 export function isSessionRunning(summary: SessionSummary): boolean {
   if (summary.status !== undefined) {
     return summary.status === 'running' || summary.status === 'awaiting_permission' || summary.status === 'starting';
@@ -270,7 +271,7 @@ export function panelSubSessionsDisplay(
     const s = subSessions[i];
     if (sessionNeedsAnswer(s)) {
       waiting++;
-    } else if (isSessionRunning(s)) {
+    } else if (isSessionAtWork(s)) {
       running++;
     }
   }
@@ -337,7 +338,7 @@ export function panelBoardRunningCount(
   const agents = directSubagentsOf(sessions, sessionId);
   let count = 0;
   for (let i = 0; i < agents.length; i++) {
-    if (!sessionNeedsAnswer(agents[i]) && isSessionRunning(agents[i])) {
+    if (!sessionNeedsAnswer(agents[i]) && isSessionAtWork(agents[i])) {
       count++;
     }
   }

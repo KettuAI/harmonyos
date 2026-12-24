@@ -25,6 +25,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { SwarmBoardView } from '../components/SwarmBoardView';
 import { SwarmLanesView } from '../components/SwarmLanesView';
 import { TurnDots } from '../components/TurnDots';
+import { BackArrow } from '../components/BackStep';
 
 const DONE_FREEZE_GRACE_MS: number = 2 * 60_000;
 const LIVE_TICK_MS: number = 1_000;
@@ -263,7 +264,7 @@ export struct SwarmPanelPage {
       if (!this.embedded) {
         Row({ space: 10 }) {
           if (this.onClose !== undefined) {
-            Row() { KettuIcon({ icon: 'back', iconSize: 17, tint: this.palette.ink }); }
+            Row() { BackArrow({ iconSize: 17, tint: this.palette.ink, onBack: (): void => { this.onClose?.(); } }); }
               .width(34)
               .height(34)
               .borderRadius(17)

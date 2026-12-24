@@ -122,6 +122,7 @@ import {
 } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
+import { BackArrow } from '../components/BackStep';
 
 interface MarketplaceRefreshParams {
   refresh?: boolean;
@@ -1290,7 +1291,7 @@ export struct SearchMarketplace {
   private TopBar() {
     Row({ space: 8 }) {
       Button({ type: ButtonType.Circle }) {
-        KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+        BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.onBack() });
       }
       .width(40)
       .height(40)
@@ -1913,6 +1914,7 @@ export struct SearchMarketplace {
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 32 + this.bottomInset });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
       }
@@ -2119,6 +2121,7 @@ export struct SearchMarketplace {
           .width('100%')
           .padding({ left: 16, right: 16, top: 2, bottom: 32 + this.bottomInset });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
       } else if (this.installedLoading && this.installedSummary.items.length === 0) {
@@ -2477,6 +2480,7 @@ export struct SearchMarketplace {
           .width('100%')
           .padding({ left: 16, right: 16, bottom: 32 + this.bottomInset });
         }
+        .align(Alignment.Top)
         .layoutWeight(1)
         .scrollBar(BarState.Off);
       }
@@ -2492,7 +2496,7 @@ export struct SearchMarketplace {
     Column({ space: 0 }) {
       Row({ space: 10 }) {
         Button({ type: ButtonType.Circle }) {
-          KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+          BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => { this.expandedSectionId = null; } });
         }
         .width(40)
         .height(40)
@@ -2535,6 +2539,7 @@ export struct SearchMarketplace {
         .clip(true)
         .margin({ left: 16, right: 16, top: 6, bottom: 32 + this.bottomInset });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
     }
@@ -2947,6 +2952,7 @@ export struct SearchMarketplace {
               .width('100%')
               .padding({ left: 16, right: 16, top: 8, bottom: 32 + this.bottomInset });
             }
+            .align(Alignment.Top)
             .layoutWeight(1)
             .scrollBar(BarState.Off);
           } else {

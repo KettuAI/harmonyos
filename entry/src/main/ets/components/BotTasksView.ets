@@ -60,6 +60,7 @@ import {
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { askWorktreeRemoval } from './WorktreeRemovalSheet';
+import { Scrim } from './Scrim';
 
 // MARK: Task Detail Modal Sheet
 
@@ -276,11 +277,7 @@ export struct BotTaskDetailSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Column()
@@ -602,11 +599,7 @@ export struct BotMoveRequestSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -738,11 +731,7 @@ struct BotNotDoneSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()
@@ -902,11 +891,7 @@ struct BotDoneIssuesSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor('#55000000')
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: '#55000000', onBack: (): void => this.onDismiss() });
 
       Column({ space: 10 }) {
         Column()

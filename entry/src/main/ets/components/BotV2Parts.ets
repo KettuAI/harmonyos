@@ -42,6 +42,7 @@ import { KettuIcon } from './KettuIcon';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { Scrim } from './Scrim';
 
 /** Copies plain text to the HarmonyOS pasteboard and optionally shows a toast. */
 export function copyPlainText(text: string, toastMessage: string = ''): void {
@@ -399,7 +400,7 @@ export struct BotDeliveryDetailBlock {
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontColor(this.palette.ink3)
           .width('100%');
-      } else if (botDeliveryIsUnfinished(this.delivery)) {
+      } else if (botDeliveryIsUnfinished(this.delivery) && this.delivery.choice === undefined) {
         Column({ space: 8 }) {
           Text(this.s().deliveryUnfinishedNotice)
             .fontSize(scaledFont(12.5, this.textSizeIndex))
@@ -430,7 +431,14 @@ export struct BotDeliveryDetailBlock {
           .width('100%');
         }
         .width('100%');
-      } else if (botDeliveryAwaitsChoice(this.delivery)) {
+      } else if (botDeliveryAwaitsChoice(this.delivery) || botDeliveryIsUnfinished(this.delivery)) {
+        if (botDeliveryIsUnfinished(this.delivery)) {
+          Text(this.s().deliveryUnfinishedNotice)
+            .fontSize(scaledFont(12.5, this.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.att)
+            .width('100%');
+        }
         Row({ space: 8 }) {
           Button(this.s().pushAndPr)
             .layoutWeight(1)
@@ -520,11 +528,7 @@ export struct BotPausedCallsSheet {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
-      Column()
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.scrim)
-        .onClick((): void => this.onDismiss());
+      Scrim({ tint: this.palette.scrim, onBack: (): void => this.onDismiss() });
 
       Column({ space: 0 }) {
         Row() {

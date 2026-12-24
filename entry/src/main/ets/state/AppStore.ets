@@ -593,6 +593,7 @@ import { HostCallError, HostSessions } from './HostSessions';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
 import { withSessionChanges, withThread } from './SessionUpdates';
+import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { PreferencesDraftStorage } from './DraftStore';
 import { ComposerDrafts, withRefs } from './ComposerDrafts';
@@ -615,8 +616,8 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { resolveRunningSendMode } from '@kettu/kit';
-import type { RunningSendMode } from '@kettu/kit';
+import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
+import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -661,6 +662,10 @@ export interface AppTurnCompletedEvent {
   agentName?: string;
   summaryText: string;
   isError: boolean;
+  /** What the change is worth saying; a finished or failed turn when absent. */
+  notice?: TurnNoticeKind;
+  /** The background tasks left, when they can be counted. */
+  backgroundTasks?: number;
   isRoutine?: boolean;
   isSubtask?: boolean;
   isBot?: boolean;
@@ -1141,6 +1146,8 @@ export class AppStore {
   private hostGeneration: number = 0;
   private openGeneration: number = 0;
   threadError: string | null = null;
+  readonly emptyRetries: EmptyReplyRetries = new EmptyReplyRetries();
+  emptyRetryRevision: number = 0;
   readySession: string | null = null;
   hostStorageError: boolean = false;
   failedListHosts: string[] = [];
@@ -6523,7 +6530,7 @@ export class AppStore {
     const status = this.getThread(id).status;
     const session = this.findSession(id);
     return status === 'running' || status === 'awaiting_permission' ||
-      (status === undefined && (session?.phase === 'running' || session?.needsYouReason === 'awaiting_permission'));
+      (status === undefined && session !== undefined && (hasOpenTurn(session) || session.needsYouReason === 'awaiting_permission'));
   }
 
   isLive(id: string): boolean {
@@ -7324,10 +7331,9 @@ export class AppStore {
     for (let i = 0; i < nextHostList.length; i++) {
       const next = nextHostList[i];
       const prev = prevById.get(next.id);
-      if (prev === undefined || prev.phase !== 'running') continue;
-      if (next.phase !== 'idle' && next.phase !== 'error') continue;
-      if (next.lastTurnReason === 'cancelled' || next.lastTurnReason === 'stopped') continue;
-      const isError = next.phase === 'error' || next.lastTurnReason === 'error';
+      if (prev === undefined) continue;
+      const notice = turnNotice(prev, next);
+      if (notice === null) continue;
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
@@ -7338,7 +7344,9 @@ export class AppStore {
         sessionTitle: next.title,
         agentName: next.agentName,
         summaryText: next.description ?? '',
-        isError,
+        isError: notice === 'failed',
+        notice,
+        backgroundTasks: next.backgroundTasks,
         isRoutine: next.origin === 'routine' || next.routine !== undefined,
         isSubtask,
         isBot,
@@ -7464,6 +7472,36 @@ export class AppStore {
     } catch {
       if (generation === this.openGeneration && this.signal(this.activeHost) === 'connected') this.threadError = id;
     }
+  }
+
+  isSessionArchived(id: string): boolean {
+    return this.findSession(id)?.archivedAt !== undefined;
+  }
+
+  /** Whether the message of an empty reply can go again now: connected, and no turn runs. */
+  canRetryEmptyReply(id: string): boolean {
+    const thread = this.getThread(id);
+    return this.isLive(id) && thread.heldOutside !== true && (thread.status === 'ready' || thread.status === 'closed');
+  }
+
+  /** Has the computer send the message again whose turn ended at `endId` with nothing. */
+  async retryEmptyReply(id: string, endId: string): Promise<void> {
+    const target = this.target(id);
+    if (target === undefined || !this.canRetryEmptyReply(id)) return;
+    await this.emptyRetries.press(id, endId, (): string => util.generateRandomUUID(),
+      async (requestId: string): Promise<void> => {
+        await target.client.call(target.client.wire.retryEmptyReply(target.id, endId, requestId));
+      },
+      (): void => { this.emptyRetryRevision++; });
+  }
+
+  /** Why the last press of Retry sent nothing; empty when it did not fail. */
+  emptyRetryFailure(id: string, endId: string, language: AppLanguage): string {
+    const error = this.emptyRetries.failure(id, endId);
+    if (error === undefined) return '';
+    const strings = sessionStrings(language);
+    if (this.isMethodUnavailable(error)) return strings.emptyReplyHostTooOld;
+    return error instanceof HostCallError && error.message.length > 0 ? error.message : strings.actionFailed;
   }
 
   async retrySession(id: string): Promise<void> {

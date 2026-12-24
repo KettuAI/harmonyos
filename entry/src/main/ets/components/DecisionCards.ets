@@ -1367,6 +1367,7 @@ export struct DecisionCompareSheet {
         .width('100%')
         .padding({ left: 16, right: 16, bottom: 16 });
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .scrollBar(BarState.Off);
 

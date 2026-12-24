@@ -18,7 +18,7 @@ import {
   browserTabDisplayName,
   browserTabSubtitle,
   directSubagentsOf,
-  isSessionRunning,
+  isSessionAtWork,
   pullRequestIcon,
   pullRequestStateLabel,
   rawSessionIdOf,
@@ -50,6 +50,7 @@ import { ArtifactPreview } from './ArtifactPreview';
 import { ChangesPage } from './ChangesPage';
 import { DiffBlock } from './DiffBlock';
 import { FilesPage } from './FilesPage';
+import { BackgroundDots } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
 import type { SessionSheetPanelKind } from './SessionBarMenus';
@@ -60,6 +61,7 @@ import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
 import { DeviceViewerPage } from '../pages/DeviceViewerPage';
 import { SurfacesPage } from '../pages/SurfacesPage';
 import { TerminalPage } from '../pages/TerminalPage';
+import { BackArrow } from './BackStep';
 
 function buildUnifiedDiff(result: GitFileDiffResult): DiffFile {
   const oldLines = result.oldText !== undefined ? result.oldText.split('\n') : [];
@@ -378,7 +380,7 @@ export struct SessionPanelSheet {
         Row({ space: 10 }) {
           if (this.hasSubView()) {
             Row() {
-              KettuIcon({ icon: 'back', iconSize: 18, tint: this.palette.ink });
+              BackArrow({ iconSize: 18, tint: this.palette.ink, onBack: (): void => this.closeSubView() });
             }
             .width(34)
             .height(34)
@@ -528,6 +530,7 @@ export struct SessionPanelSheet {
         .alignItems(HorizontalAlign.Start)
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else {
@@ -618,6 +621,7 @@ export struct SessionPanelSheet {
         .width('100%')
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else if (this.changedFiles.length === 0) {
@@ -858,6 +862,7 @@ export struct SessionPanelSheet {
         .width('100%')
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     } else {
@@ -889,11 +894,15 @@ export struct SessionPanelSheet {
                   });
                 } else {
                   KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
-                  Circle()
-                    .width(8)
-                    .height(8)
-                    .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
-                      isSessionRunning(sub) ? this.palette.fox : this.palette.ok);
+                  if (sub.phase === 'background') {
+                    BackgroundDots({ palette: this.palette });
+                  } else {
+                    Circle()
+                      .width(8)
+                      .height(8)
+                      .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
+                        isSessionAtWork(sub) ? this.palette.fox : this.palette.ok);
+                  }
                 }
                 Column({ space: 2 }) {
                   Text(this.swarmMemberForSubagent(sub)?.name ?? sub.title)
@@ -987,6 +996,7 @@ export struct SessionPanelSheet {
         .alignItems(HorizontalAlign.Start)
         .padding(16);
       }
+      .align(Alignment.Top)
       .layoutWeight(1)
       .width('100%');
     }
@@ -1132,6 +1142,7 @@ export struct SessionPanelSheet {
       .alignItems(HorizontalAlign.Start)
       .padding(16);
     }
+    .align(Alignment.Top)
     .layoutWeight(1)
     .width('100%');
   }

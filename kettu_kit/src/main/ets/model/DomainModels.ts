@@ -1,5 +1,6 @@
 // Core domain models mirroring Kettu for iOS (Hosts, Sessions, Threads, Approvals, Questions, Diffs, Usage, Bots).
 
+import type { EmptyReply } from './EmptyReply';
 import type { HostSignal } from '../protocol/HostLink';
 import type { HostRelayRoutePreference } from '../protocol/ProtocolTypes';
 import type { BotChangeEntry, BotDispatchEntry, BotHandoffEntry, BotSessionRef } from './BotModels';
@@ -210,7 +211,8 @@ export interface GitHubStarState {
   checkedAt?: number;
 }
 
-export type SessionPhase = 'needs_you' | 'running' | 'idle' | 'error';
+/** `background`: it replied, or holds its turn open, and waits on background tasks. */
+export type SessionPhase = 'needs_you' | 'running' | 'background' | 'idle' | 'error';
 export type SessionStatus = 'starting' | 'auth_required' | 'ready' | 'running' | 'awaiting_permission' | 'failed' | 'closed';
 export type PermissionMode = 'default' | 'accept_edits' | 'plan' | 'auto';
 export type EffortLevel = 'low' | 'medium' | 'high' | 'max';
@@ -381,6 +383,8 @@ export interface SessionSummary {
   waitsOnBackground?: boolean;
   /** Whether background work is running; absent from hosts too old to tell. */
   backgroundWork?: boolean;
+  /** How many background tasks it waits on, scheduled wake-ups left out; absent when it waits on none or nobody can count them. */
+  backgroundTasks?: number;
   /** A restart, an update or a crash cut its running turn off. */
   interrupted?: boolean;
   plan?: PlanProgress;
@@ -485,6 +489,9 @@ export interface QuestionResult {
   secret?: boolean;
 }
 
+/** Why a question ended without an answer. */
+export type QuestionEnd = 'cancelled' | 'interrupted' | 'replaced';
+
 export interface AgentQuestion extends QuestionPrompt {
   requestId: string;
   sessionId: string;
@@ -496,6 +503,8 @@ export interface AgentQuestion extends QuestionPrompt {
   answeredQuestions?: QuestionResult[];
   answeredDevice?: FromDevice;
   resultKind?: string;
+  /** Set only on a question that ended without an answer, when the computer says why. */
+  questionEnd?: QuestionEnd;
 }
 
 export type ToolStatus = 'running' | 'pending' | 'done' | 'error' | 'cancelled';
@@ -880,6 +889,8 @@ export interface SessionThread {
   suggestion?: string;
   status?: SessionStatus;
   waitingBackground?: boolean;
+  /** The turns that ended though the agent returned nothing. */
+  emptyReplies?: EmptyReply[];
   noRewind?: boolean;
   rewound?: SessionRewound;
   heldOutside?: boolean;
