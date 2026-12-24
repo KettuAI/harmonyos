@@ -49,6 +49,7 @@ import { FleetUpdateBanner, FleetUpdateSheet } from '../components/FleetUpdateSh
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
+import { DamagedPairingsCard } from '../components/DamagedPairingsCard';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -1527,6 +1528,10 @@ export struct HostsView {
               .onClick(() => {
                 this.store.reopenPairingRequestSheet();
               });
+            }
+
+            if (this.store.hostsUnread || this.store.unreadableHostIds.length > 0) {
+              DamagedPairingsCard({ store: this.store, palette: this.palette, strings: this.strings });
             }
 
             // Host storage warning banner, if any

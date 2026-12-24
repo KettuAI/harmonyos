@@ -249,6 +249,8 @@ export struct SubagentBar {
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
+  /** What to add to the computer's times to get this phone's. */
+  @Prop clockOffset: number = 0;
   @State private nowMs: number = Date.now();
   private tickTimer: number = -1;
   onStop: () => void = () => {};
@@ -302,7 +304,7 @@ export struct SubagentBar {
       parts.push(copy.subagentRunning);
       const start = this.thread.startedAt ?? this.session?.startedAt ?? this.session?.createdAt ?? 0;
       if (start > 0) {
-        parts.push(elapsed(Math.max(0, this.nowMs - start), chinese));
+        parts.push(elapsed(Math.max(0, this.nowMs - this.clockOffset - start), chinese));
       }
     } else if (this.thread.status === 'failed' || (this.session !== undefined && isSubSessionFailed(this.session))) {
       parts.push(copy.failed);
@@ -446,7 +448,7 @@ export struct SubSessionsPage {
     const chinese = this.strings.language === 'zh-CN';
     if (isSubSessionRunning(summary)) {
       const start = summary.startedAt ?? summary.createdAt ?? summary.updatedAt;
-      return start > 0 ? elapsed(Math.max(0, Date.now() - start), chinese) : '';
+      return start > 0 ? elapsed(Math.max(0, Date.now() - this.store.onPhoneClock(summary.hostId, start)), chinese) : '';
     }
     if (summary.createdAt !== undefined && summary.updatedAt >= summary.createdAt) {
       return elapsed(summary.updatedAt - summary.createdAt, chinese);

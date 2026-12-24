@@ -59,6 +59,13 @@ export interface PendingSessionAskState {
   readKey: string;
 }
 
+/** What a computer said about the requests a session waits with. */
+export interface PendingAskRead {
+  requests: OpenRequest[];
+  askedAt: number;
+  askedAtByEntry?: Record<string, number>;
+}
+
 export interface BuildNeedItemsInput {
   hosts: HostSummary[];
   hostOnline: (hostId: string) => boolean;
@@ -74,8 +81,9 @@ export interface BuildNeedItemsInput {
   hostIds?: string[];
 }
 
-export function pendingAskReadKey(session: SessionSummary): string {
-  return `${session.updatedAt}:${session.pendingRequestCount}:${session.phase}:${session.needsYouReason ?? ''}`;
+/** What a session's requests are read at. `round` is its `RequestRounds.of`, for what the rest does not tell. */
+export function pendingAskReadKey(session: SessionSummary, round: string): string {
+  return `${session.updatedAt}:${session.pendingRequestCount}:${session.phase}:${session.needsYouReason ?? ''}:${round}`;
 }
 
 export function isSessionPending(session: SessionSummary): boolean {

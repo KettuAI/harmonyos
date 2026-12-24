@@ -4,8 +4,8 @@
 import { bundleManager } from '@kit.AbilityKit';
 
 // 与 AppScope/app.json5 同步的兜底版本常量，仅在系统包信息不可用时降级使用。
-export const FALLBACK_APP_VERSION: string = '0.1.22';
-export const FALLBACK_APP_VERSION_CODE: number = 24;
+export const FALLBACK_APP_VERSION: string = '0.1.25';
+export const FALLBACK_APP_VERSION_CODE: number = 27;
 
 export interface AppBundleVersion {
   versionName: string;

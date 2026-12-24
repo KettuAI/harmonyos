@@ -64,6 +64,8 @@ export interface TerminalDevicesCopy {
   startedByAgent: string;
   runFromReply: string;
   nothingOpenInSession: string;
+  noTerminalInChat: string;
+  noTerminalInChatHint: string;
   devicesOnHost: string;
   noOtherDevices: string;
   deviceRunning: string;
@@ -207,6 +209,8 @@ const EN: TerminalDevicesCopy = {
   startedByAgent: 'Started by {agent} · {time}',
   runFromReply: 'Run from {agent}’s reply · {time}',
   nothingOpenInSession: 'Nothing is open in this session.',
+  noTerminalInChat: 'No terminal is open in this chat.',
+  noTerminalInChatHint: 'A terminal the Bot starts, or you open for this chat on the computer, shows up here. You can also open one now.',
   devicesOnHost: 'Devices on {host}',
   noOtherDevices: 'No other devices',
   deviceRunning: 'Running',
@@ -346,6 +350,8 @@ const ZH: TerminalDevicesCopy = {
   startedByAgent: '由 {agent} 启动 · {time}',
   runFromReply: '从 {agent} 的回复运行 · {time}',
   nothingOpenInSession: '当前会话尚未打开终端或设备。',
+  noTerminalInChat: '这个对话还没有打开终端。',
+  noTerminalInChatHint: 'Bot 启动的终端，和你在电脑上为这个对话打开的终端，都会显示在这里。你也可以现在新建一个。',
   devicesOnHost: '{host} 上的设备',
   noOtherDevices: '没有其他设备',
   deviceRunning: '运行中',
