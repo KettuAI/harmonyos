@@ -26,6 +26,8 @@ function gate() {
 }
 
 // An in-memory Noise host with server.ts's one active connection, one standby and counted outbox.
+// `times` gives paths a fixed round trip. Where a test needs one path to be the faster one, a measured
+// handshake is not enough: on a busy machine a local one can take 70 ms, and staying put is right then.
 async function fixture(t, config = {}) {
   const crypto = currentCryptoPrimitives();
   const hostKey = await crypto.generateX25519KeyPair();
@@ -33,14 +35,25 @@ async function fixture(t, config = {}) {
   const f = {
     rounds: [], connected: [], received: [], states: [], read: [], outbox: [], lastRequest: 0,
     current: null, standby: null, preferred: null, available: [RELAY_URL], direct: false,
-    protocol: 4, features: ['standby', 'bytes'], handshakeDelay: {}, dials: [], denied: [], ...config,
+    protocol: 4, features: ['standby', 'bytes'], handshakeDelay: {}, dials: [], denied: [], times: {}, ...config,
   };
+  let waits = [];
+  /** Looks at what `f.reached` waits for, whenever either side did something. */
+  const changed = () => {
+    const met = waits.filter(wait => wait.predicate());
+    waits = waits.filter(wait => !met.includes(wait));
+    for (const wait of met) wait.resolve();
+  };
+  /** Resolves with the event that makes `predicate` true, however long the machine takes to get there. */
+  f.reached = predicate => predicate() ? Promise.resolve()
+    : new Promise(resolve => { waits.push({ predicate, resolve }); });
   const relay = { id: 'aaaaaaaaaaaaaaaaaaaaaaaaaa', urls: [RELAY_URL, 'https://hk.relay.kettu.sh'] };
   const address = { host: '192.168.1.2', port: 1234 };
   async function dial(path, onDrain) {
     const handshake = await NoiseHandshake.create({ role: 'responder', pattern: 'IK', staticKey: hostKey });
     const round = { path, messages: [], requests: [], closed: false };
     f.rounds.push(round);
+    changed();
     round.drain = () => onDrain?.(path);
     let frameHandler;
     let closeHandler;
@@ -67,6 +80,7 @@ async function fixture(t, config = {}) {
       if (round.closed) throw new Error('Transport closed');
       if (message.type === 'hello') {
         round.hello = message;
+        changed();
         if (f.beforeHello) await f.beforeHello(round, message);
         if (round.closed) throw new Error('Transport closed');
         if (message.standby === 'join') {
@@ -100,6 +114,7 @@ async function fixture(t, config = {}) {
         if (f.current === round && !f.skipRequest?.(round, message)) {
           f.lastRequest = message.id;
           f.read.push(message);
+          changed();
         }
       }
     }
@@ -154,10 +169,12 @@ async function fixture(t, config = {}) {
     ...(config.linkOptions ?? {}),
   }, {
     onState: state => f.states.push(state),
-    onConnected: (host, resumed) => f.connected.push({ host, resumed }),
-    onReceive: raw => f.received.push(JSON.parse(raw)),
+    onConnected: (host, resumed) => { f.connected.push({ host, resumed }); changed(); },
+    onReceive: raw => { f.received.push(JSON.parse(raw)); changed(); },
   });
   f.link = link;
+  const sample = link.times.sample.bind(link.times);
+  link.times.sample = (key, ms) => sample(key, f.times[key.startsWith('relay ') ? key.slice(6) : 'direct'] ?? ms);
   f.request = (id, method = 'sessions.prompt') => link.send(JSON.stringify({ type: 'request', id, method, params: {} }));
   t.after(() => link.close());
   const id = encodeBase64Url(hostKey.publicKey);
@@ -198,8 +215,7 @@ test('manual relay changes hold new requests and replay each late event once', a
 });
 
 test('network recovery moves to faster LAN, keeps the relay and promotes it without redial', async t => {
-  // networkChanged() sends a 0ms local pong alongside the 200ms handshake -> median 100ms (score 35 >= 25 gain over LAN).
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
+  const f = await fixture(t, { times: { [RELAY_URL]: 200, direct: 5 } });
   const relay = f.current;
   f.direct = true;
   const pending = f.request(8);
@@ -374,21 +390,21 @@ test('composite stability scoring applies 150ms sweet spot, jitter, fixed-step f
   assert.equal(shouldMove(unknown, b, times, false), true);
 });
 
-test('failed welcome on a relay-to-direct move reclaims the old connection and replays its frozen cursor', async t => {
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
+test('failed welcome on a relay-to-direct move reclaims the old connection and replays its frozen cursor', { timeout: 30000 }, async t => {
+  const f = await fixture(t, { times: { [RELAY_URL]: 200, direct: 5 } });
   const old = f.current;
   const greeting = gate();
   f.direct = true;
   f.beforeHello = async round => { if (round.path === 'direct') await greeting.promise; };
   f.beforeWelcome = async round => { if (round.path === 'direct') throw new Error('Lost welcome'); };
   const pending = f.request(7);
-  await until(() => f.read.length === 1);
+  await f.reached(() => f.read.length === 1);
   f.link.networkChanged(false);
-  await until(() => f.rounds.some(round => round.path === 'direct' && round.hello));
+  await f.reached(() => f.rounds.some(round => round.path === 'direct' && round.hello));
   await f.publish({ type: 'response', id: 1, result: 'finished' });
   const queued = f.request(8);
   greeting.resolve();
-  await until(() => f.connected.length === 2 && f.read.length === 2);
+  await f.reached(() => f.connected.length === 2 && f.read.length === 2);
   assert.equal(f.current, old);
   assert.equal(old.closed, false);
   assert.equal(old.messages.filter(message => message.type === 'standby.promote').length, 1);
@@ -428,7 +444,7 @@ test('a reclaimed connection closed just after welcome goes through reconnect be
     this.disconnect(new Error('Reclaim path lost'));
     return host;
   };
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 200 } });
+  const f = await fixture(t, { times: { [RELAY_URL]: 200, direct: 5 } });
   const old = f.current;
   f.direct = true;
   f.beforeWelcome = async round => {
@@ -867,7 +883,7 @@ test('cold start prepares relay token BEFORE resolving targets so regional and p
 
 test('connecting over relay automatically schedules comparison after 3 seconds and migrates to faster LAN', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 120 } });
+  const f = await fixture(t, { times: { [RELAY_URL]: 120, direct: 5 } });
   assert.equal(f.current.path, RELAY_URL);
   f.direct = true;
   // No manual networkChanged or relayRegionsChanged call: HostLink.connected() schedules compareSoon(3000).
@@ -977,15 +993,15 @@ test('manual relay switch to a slower node is not cancelled by faster non-prefer
   assert.equal(f.current.path, sh);
 });
 
-test('unrelated global relay preference does not freeze host optimization or churn healthy standby', async t => {
+test('unrelated global relay preference does not freeze host optimization or churn healthy standby', { timeout: 30000 }, async t => {
   // 1) Host A on slow relay must still migrate to faster hk when global preference names Computer B's own relay.
   const hk = 'https://hk.relay.kettu.sh';
-  const f = await fixture(t, { handshakeDelay: { [RELAY_URL]: 120 } });
+  const f = await fixture(t, { times: { [RELAY_URL]: 120, [hk]: 5 } });
   assert.equal(f.current.path, RELAY_URL);
   f.available.push(hk);
   f.preferred = 'https://computer-b-own.example';
   f.link.relayChanged();
-  await until(() => f.connected.length === 2);
+  await f.reached(() => f.connected.length === 2);
   assert.equal(f.current.path, hk);
 
   // 2) Host on direct LAN with healthy standby must NOT rotate/close standby for unrelated or matching preferences.
@@ -1571,4 +1587,21 @@ test('welcome timeout during reconnect records failure cooldown and steers next 
   assert.equal(f.link.times.isRepeatedFailureCoolingDown(`relay ${hk}`), true);
   heldWelcome.resolve();
   f.link.close();
+});
+
+test('a path that is not clearly faster leaves the link connected where it is, and requests go on', { timeout: 30000 }, async t => {
+  const f = await fixture(t, { times: { [RELAY_URL]: 100, direct: 90 } });
+  const relay = f.current;
+  f.direct = true;
+  f.link.networkChanged(false);
+  await f.reached(() => f.rounds.some(round => round.path === 'direct'));
+  await until(() => f.rounds.every(round => round === relay || round.closed));
+  assert.equal(f.current, relay);
+  assert.equal(relay.closed, false);
+  assert.deepEqual(f.states, ['connecting', 'connected']);
+  const pending = f.request(1);
+  await f.reached(() => f.read.length === 1);
+  await f.publish({ type: 'response', id: 1, result: null });
+  await pending;
+  assert.equal(f.received.length, 1);
 });

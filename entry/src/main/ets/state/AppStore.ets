@@ -62,11 +62,13 @@ import {
   BotDraft,
   BotExportResult,
   BotGrantLevel,
+  BotGroupsState,
   BotHostProjectMode,
   BotHostTarget,
   BotMemoryProposal,
   BotNewChatResult,
   BotPairingCode,
+  BotPinEntry,
   BotRequest,
   BotRoutineSummary,
   BotScreens,
@@ -116,10 +118,16 @@ import {
   threadHasGrantedSshLease,
   wireBotAvatarForHost,
   withBotUnread,
+  buildBotPinPayload,
   buildHarmonyHello,
   buildHomeGroups,
   buildPreferMessage,
+  buildProjectPinPayload,
+  buildSessionPinPayload,
+  buildTaskPinPatch,
+  ContainerPinScope,
   countOverviewReady,
+  effectiveSessionPinScope,
   InboxNeedFilter,
   ComputerAppChoice,
   ComputerUseStatus,
@@ -212,6 +220,7 @@ import {
   partitionHostSessions,
   PendingPairingCard,
   PendingPairingRequest,
+  PinScope,
   ProblemReportOutcome,
   Project,
   ProjectHooksChoice,
@@ -225,6 +234,8 @@ import {
   removePrefixFromSequence,
   ReportExtra,
   ReportRange,
+  ResolvedBotPin,
+  resolveBotPin,
   RichAgentStatus,
   seedSequence,
   SharingStatus,
@@ -636,7 +647,13 @@ import type { UsageLimitsFeedState, UsageLimitsSpendCode } from './UsageLimitsFe
 import type { UsageLimitsCards, UsageLimitsHost } from './UsageLimitsModel';
 import { UsageCalendar } from './UsageCalendar';
 import type { UsageHost, UsageRange, UsageScope, UsageState } from './UsageTypes';
-import { createDemoPairedHosts, DemoHostResponder } from './DemoHostResponder';
+import {
+  createDemoPairedHosts,
+  createGlobalPinDemoHosts,
+  DemoHostResponder,
+  GlobalPinDemoResponder,
+  PIN_DEMO_BUILD_ID,
+} from './DemoHostResponder';
 import {
   buildSessionsSnapshotParams,
   deriveSwarmSidebarMembers,
@@ -906,6 +923,10 @@ export class AppStore {
   usageLimitHosts: UsageLimitsHost[] = [];
   usageLimitsBusy: boolean = false;
   bots: BotView[] = [];
+  /** Host-stored Bot pins keyed by hostId -> botId -> BotPinEntry (from bots.groups / bot.groupsChanged). */
+  botPinsByHost: Record<string, Record<string, BotPinEntry>> = {};
+  /** Legacy phone-local Bot pins persisted in BOT_PINS_PREF_KEY (`${hostId}/${botId}`). */
+  localBotPinnedKeys: string[] = [];
   botRequests: BotRequest[] = [];
   botChannels: BotChannelView[] = [];
   botSessions: SessionSummary[] = [];
@@ -1160,7 +1181,9 @@ export class AppStore {
   private connections: Map<string, LiveHost> = new Map();
   private clients: Map<string, HostSessions> = new Map();
   private demoHosts: Set<string> = new Set();
-  private demoResponders: Map<string, DemoHostResponder> = new Map();
+  /** When true, this store holds in-memory demo data only and never reads/writes disk storage or real paired hosts. */
+  demoOnly: boolean = false;
+  private demoResponders: Map<string, DemoHostResponder | GlobalPinDemoResponder> = new Map();
   private usageFeed: UsageFeed | null = null;
   private usageLimitsFeed: UsageLimitsFeed | null = null;
   private usageHostId: string | undefined;
@@ -1439,6 +1462,7 @@ export class AppStore {
     this.homeShowEmptyProjects = loadStoredBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, true);
     this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
+    this.localBotPinnedKeys = loadStoredStringListPref('botsTabPinnedKeys');
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
     }
@@ -1453,35 +1477,35 @@ export class AppStore {
   setHomeProjectStyle(style: HomeProjectStyle): void {
     if (this.homeProjectStyle === style) return;
     this.homeProjectStyle = style;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
+    if (!this.demoOnly) writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectStyle, style);
   }
 
   /** 切换首页项目布局（按电脑分组 / 平铺列表）并持久化。 */
   setHomeProjectLayout(layout: HomeProjectLayout): void {
     if (this.homeProjectLayout === layout) return;
     this.homeProjectLayout = layout;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, layout);
+    if (!this.demoOnly) writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectLayout, layout);
   }
 
   /** 切换首页项目排序策略（自定义 / 最近活跃 / 名称）并持久化。 */
   setHomeProjectSort(sort: HomeProjectSort): void {
     if (this.homeProjectSort === sort) return;
     this.homeProjectSort = sort;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectSort, sort);
+    if (!this.demoOnly) writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.projectSort, sort);
   }
 
   /** 切换首页是否显示空项目并持久化。 */
   setHomeShowEmptyProjects(show: boolean): void {
     if (this.homeShowEmptyProjects === show) return;
     this.homeShowEmptyProjects = show;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
+    if (!this.demoOnly) writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showEmptyProjects, show);
   }
 
   /** 切换首页是否显示顶部 Bots 区块并持久化。 */
   setHomeShowBots(show: boolean): void {
     if (this.homeShowBots === show) return;
     this.homeShowBots = show;
-    writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
+    if (!this.demoOnly) writeAppearancePref(HOME_DISPLAY_STORAGE_KEYS.showBots, show);
   }
 
   /** 在首页编辑电脑顺序时重排当前可见主机，保留隐藏/其他账号主机槽位，并同步全 App 主机列表顺序。 */
@@ -1492,7 +1516,7 @@ export class AppStore {
     }
     const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.hostOrder);
     this.hostOrder = nextOrder;
-    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextOrder);
+    if (!this.demoOnly) writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextOrder);
     this.hosts = this.applyHostOrder(this.hosts);
   }
 
@@ -1500,14 +1524,14 @@ export class AppStore {
   moveFlatProjects(shownIds: string[], fromIndex: number, toIndex: number): void {
     const nextOrder = moveSequence(fromIndex, toIndex, shownIds, this.homeFlatProjectOrder);
     this.homeFlatProjectOrder = nextOrder;
-    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
+    if (!this.demoOnly) writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
   }
 
   /** 将当前可见的平铺顺序写入本机自定义序列，避免从最近活跃或名称排序切入拖拽时列表跳变。 */
   seedFlatProjectOrder(shownIds: string[]): void {
     const nextOrder = seedSequence(shownIds, this.homeFlatProjectOrder);
     this.homeFlatProjectOrder = nextOrder;
-    writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
+    if (!this.demoOnly) writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextOrder);
   }
 
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
@@ -1523,7 +1547,7 @@ export class AppStore {
   /** Selects a computer scope (`null` = All computers), persists it, and returns true if the host needs a Kettu update. */
   pickComputer(hostId: string | null): boolean {
     this.selectedHostId = hostId;
-    writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, hostId ?? '');
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, hostId ?? '');
     this.updateUsageHosts();
     if (hostId === null) return false;
     const host = this.hostById(hostId);
@@ -1538,7 +1562,7 @@ export class AppStore {
     const nextOrder = moveHomeBotOrder(botKey, visibleKeys[to], visibleKeys, this.homeBotOrder);
     if (nextOrder === undefined) return;
     this.homeBotOrder = nextOrder;
-    writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
   }
 
   /** 通过拖拽起止索引直接重排首页 Bot 横排顺序（跨电脑自由拖拽）。 */
@@ -1549,7 +1573,7 @@ export class AppStore {
     const nextOrder = moveHomeBotOrder(visibleKeys[fromIndex], visibleKeys[clampedTo], visibleKeys, this.homeBotOrder);
     if (nextOrder === undefined) return;
     this.homeBotOrder = nextOrder;
-    writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_HOME_BOT_ORDER, nextOrder);
   }
 
   setRequestBarHeight(height: number): void {
@@ -2368,6 +2392,9 @@ export class AppStore {
           if (this.clients.get(hostId) === client && res.noProject !== undefined) {
             this.noProjectByHost = recordSet(this.noProjectByHost, hostId, res.noProject);
             this.saveListsToCache(hostId);
+            if (res.noProject.sidebarPins === true) {
+              void this.refreshBotGroups(hostId);
+            }
           }
         } catch {
           // Older hosts before projects.noProject omit scratch sort settings.
@@ -2507,10 +2534,372 @@ export class AppStore {
     return `${hostId}/${res.summary.id}`;
   }
 
+  /** True when the computer advertises NoProject.sidebarPins === true. */
+  hostSupportsSidebarPins(hostId: string): boolean {
+    return this.noProjectByHost[hostId]?.sidebarPins === true;
+  }
+
+  /** True only when Home lists projects by computer with several computers shown. */
+  showsComputerPinPlace(): boolean {
+    return this.selectedHostId === null && this.hosts.length > 1 && this.homeProjectLayout === 'computer';
+  }
+
+  /** Resolves a Bot's effective pin, combining host BotGroupsState.pins with phone-local legacy pins. */
+  botPinOf(hostId: string, botId: string): ResolvedBotPin | null {
+    return resolveBotPin(hostId, botId, this.botPinsByHost[hostId], this.localBotPinnedKeys);
+  }
+
+  /** Effective pin scope for a Bot ('global' | 'sidebar' | null). */
+  effectiveBotPinScope(hostId: string, botId: string): ContainerPinScope | null {
+    return this.botPinOf(hostId, botId)?.scope ?? null;
+  }
+
+  async refreshBotGroups(hostId: string): Promise<void> {
+    if (!this.hostSupportsSidebarPins(hostId)) return;
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return;
+    try {
+      const res = await client.call(client.wire.getBotGroups());
+      if (this.clients.get(hostId) === client && res.botGroups !== undefined) {
+        this.botPinsByHost = recordSet(this.botPinsByHost, hostId, res.botGroups.pins ?? {});
+        this.saveListsToCache(hostId);
+      }
+    } catch {
+      // Ignore transient errors or hosts that do not support bots.groups yet.
+    }
+  }
+
+  /**
+   * Pins or unpins a project (or No project when projectPath === null) optimistically with rollback on refusal.
+   * Enforces the sidebarPins capability gate so older hosts never receive `scope`.
+   */
+  private cloneProjectWithPin(
+    p: LiveProject,
+    pinned: boolean,
+    pinnedAt: number | undefined,
+    pinScope: 'sidebar' | undefined,
+  ): LiveProject {
+    const out: LiveProject = {
+      path: p.path,
+      name: p.name,
+      customName: p.customName,
+      icon: p.icon,
+      folders: p.folders,
+      missing: p.missing,
+      lastOpenedAt: p.lastOpenedAt,
+      archivedAt: p.archivedAt,
+      order: p.order,
+      movable: p.movable,
+      sessionSort: p.sessionSort,
+      sessionOrder: p.sessionOrder,
+      repositories: p.repositories,
+      isRepository: p.isRepository,
+    };
+    if (pinned && pinnedAt !== undefined) {
+      out.pinnedAt = pinnedAt;
+      if (pinScope === 'sidebar') out.pinScope = 'sidebar';
+    }
+    return out;
+  }
+
+  private cloneNoProjectWithPin(
+    np: NoProject | undefined,
+    pinned: boolean,
+    pinnedAt: number | undefined,
+    pinScope: 'sidebar' | undefined,
+  ): NoProject {
+    const out: NoProject = {
+      sidebarPins: np?.sidebarPins,
+      sessionSort: np?.sessionSort,
+      sessionOrder: np?.sessionOrder,
+      pinnedSessionSort: np?.pinnedSessionSort,
+      pinnedSessionOrder: np?.pinnedSessionOrder,
+      pinnedProjectOrder: np?.pinnedProjectOrder,
+      pinnedBotOrder: np?.pinnedBotOrder,
+      pinnedProjectSort: np?.pinnedProjectSort,
+    };
+    if (pinned && pinnedAt !== undefined) {
+      out.pinnedAt = pinnedAt;
+      if (pinScope === 'sidebar') out.pinScope = 'sidebar';
+    }
+    return out;
+  }
+
+  private cloneTaskWithPin(
+    t: TaskSummary,
+    pinned: boolean,
+    pinnedAt: number | undefined,
+    pinScope: PinScope | undefined,
+    archivedAt?: number,
+  ): TaskSummary {
+    const out: TaskSummary = {
+      id: t.id,
+      hostId: t.hostId,
+      hostName: t.hostName,
+      projectPath: t.projectPath,
+      projectName: t.projectName,
+      title: t.title,
+      workflowId: t.workflowId,
+      workflowName: t.workflowName,
+      status: t.status,
+      end: t.end,
+      steps: t.steps,
+      at: t.at,
+      needsYou: t.needsYou,
+      error: t.error,
+      running: t.running,
+      branch: t.branch,
+      worktreePath: t.worktreePath,
+      agents: t.agents,
+      archivedAt: archivedAt !== undefined ? archivedAt : t.archivedAt,
+      unread: t.unread,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      endedAt: t.endedAt,
+      from: t.from,
+    };
+    if (pinned && pinnedAt !== undefined) {
+      out.pinnedAt = pinnedAt;
+      if (pinScope !== undefined) out.pinScope = pinScope;
+    }
+    return out;
+  }
+
+  private cloneTaskViewWithSummary(view: TaskViewSummary, summary: TaskSummary): TaskViewSummary {
+    return {
+      summary,
+      workflow: view.workflow,
+      fullWorkflow: view.fullWorkflow,
+      text: view.text,
+      pace: view.pace,
+      paceReason: view.paceReason,
+      workflowHash: view.workflowHash,
+      pins: view.pins,
+      notes: view.notes,
+      rounds: view.rounds,
+      fullRounds: view.fullRounds,
+      waiting: view.waiting,
+      arrows: view.arrows,
+      needs: view.needs,
+      from: view.from,
+      deliverables: view.deliverables,
+      keptWorktrees: view.keptWorktrees,
+    };
+  }
+
+  async pinProject(
+    hostId: string,
+    projectPath: string | null,
+    pinned: boolean,
+    scope?: ContainerPinScope,
+  ): Promise<boolean> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    const sidebarPins = this.hostSupportsSidebarPins(hostId);
+    const payload = buildProjectPinPayload(projectPath, pinned, scope, sidebarPins);
+    if (payload === null) return false;
+
+    const prevProjects = this.hostProjectsByHost[hostId];
+    const prevNoProject = this.noProjectByHost[hostId];
+    const now = Date.now();
+    const nextPinScope: 'sidebar' | undefined = payload.scope === 'sidebar' ? 'sidebar' : undefined;
+    if (projectPath !== null) {
+      const list = prevProjects ?? [];
+      const nextList: LiveProject[] = list.map((p: LiveProject): LiveProject => {
+        if (p.path !== projectPath) return p;
+        return this.cloneProjectWithPin(p, pinned, pinned ? now : undefined, nextPinScope);
+      });
+      this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, nextList);
+    } else {
+      const nextNp: NoProject = this.cloneNoProjectWithPin(
+        prevNoProject,
+        pinned,
+        pinned ? now : undefined,
+        nextPinScope,
+      );
+      this.noProjectByHost = recordSet(this.noProjectByHost, hostId, nextNp);
+    }
+
+    try {
+      const res = await client.call(client.wire.pinProject(payload.path, payload.pinned, payload.scope));
+      if (res.projects !== undefined) {
+        this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, res.projects);
+      }
+      if (res.updatedProject !== undefined) {
+        this.upsertHostProject(hostId, res.updatedProject);
+      }
+      if (res.noProject !== undefined) {
+        this.noProjectByHost = recordSet(this.noProjectByHost, hostId, res.noProject);
+      }
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      if (projectPath !== null) {
+        if (prevProjects !== undefined) {
+          this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, prevProjects);
+        }
+      } else if (prevNoProject !== undefined) {
+        this.noProjectByHost = recordSet(this.noProjectByHost, hostId, prevNoProject);
+      } else {
+        this.noProjectByHost = recordDropKey(this.noProjectByHost, hostId);
+      }
+      return false;
+    }
+  }
+
+  /**
+   * Pins or unpins a Bot:
+   * - On a host with sidebarPins: sends `bots.pin`, updates host pin state optimistically, and drops
+   *   any legacy phone-local mark in BOT_PINS_PREF_KEY; rolls both back if the host refuses.
+   * - On a host without sidebarPins: never calls `bots.pin`; keeps phone-local marks for `'global'`/Unpin
+   *   and refuses `'sidebar'`.
+   */
+  async pinBot(
+    hostId: string,
+    botId: string,
+    pinned: boolean,
+    scope?: ContainerPinScope,
+  ): Promise<boolean> {
+    const sidebarPins = this.hostSupportsSidebarPins(hostId);
+    const localKey = `${hostId}/${botId}`;
+    if (!sidebarPins) {
+      if (pinned && scope === 'sidebar') return false;
+      const hadLocal = this.localBotPinnedKeys.includes(localKey);
+      if (pinned && !hadLocal) {
+        this.localBotPinnedKeys = [localKey].concat(this.localBotPinnedKeys);
+        if (!this.demoOnly) writeStoredStringListPref('botsTabPinnedKeys', this.localBotPinnedKeys);
+      } else if (!pinned && hadLocal) {
+        this.localBotPinnedKeys = this.localBotPinnedKeys.filter((k: string): boolean => k !== localKey);
+        if (!this.demoOnly) writeStoredStringListPref('botsTabPinnedKeys', this.localBotPinnedKeys);
+      }
+      return true;
+    }
+
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) return false;
+    const payload = buildBotPinPayload(botId, pinned, scope, true);
+    if (payload === null) return false;
+
+    const prevHostPins = this.botPinsByHost[hostId];
+    const prevLocalKeys = this.localBotPinnedKeys;
+    const nextHostPins: Record<string, BotPinEntry> = {};
+    if (prevHostPins !== undefined) {
+      const existingKeys = Object.keys(prevHostPins);
+      for (let i = 0; i < existingKeys.length; i++) {
+        const k = existingKeys[i];
+        if (!pinned && k === botId) continue;
+        nextHostPins[k] = prevHostPins[k];
+      }
+    }
+    if (pinned) {
+      nextHostPins[botId] = payload.scope === 'sidebar'
+        ? { pinnedAt: Date.now(), pinScope: 'sidebar' }
+        : { pinnedAt: Date.now() };
+    }
+    this.botPinsByHost = recordSet(this.botPinsByHost, hostId, nextHostPins);
+
+    const droppedLocal = this.localBotPinnedKeys.includes(localKey);
+    if (droppedLocal) {
+      this.localBotPinnedKeys = this.localBotPinnedKeys.filter((k: string): boolean => k !== localKey);
+      if (!this.demoOnly) writeStoredStringListPref('botsTabPinnedKeys', this.localBotPinnedKeys);
+    }
+
+    try {
+      const res = await client.call(client.wire.pinBot(payload.botId, payload.pinned, payload.scope));
+      if (res.botGroups !== undefined) {
+        this.botPinsByHost = recordSet(this.botPinsByHost, hostId, res.botGroups.pins ?? {});
+      }
+      this.saveListsToCache(hostId);
+      return true;
+    } catch {
+      if (prevHostPins !== undefined) {
+        this.botPinsByHost = recordSet(this.botPinsByHost, hostId, prevHostPins);
+      } else {
+        this.botPinsByHost = recordDropKey(this.botPinsByHost, hostId);
+      }
+      if (droppedLocal) {
+        this.localBotPinnedKeys = prevLocalKeys;
+        if (!this.demoOnly) writeStoredStringListPref('botsTabPinnedKeys', prevLocalKeys);
+      }
+      return false;
+    }
+  }
+
+  async pinTask(hostId: string, taskId: string, pinned: boolean, pinScope?: PinScope): Promise<boolean> {
+    const sidebarPins = this.hostSupportsSidebarPins(hostId);
+    const patch = buildTaskPinPatch(pinned, pinScope, sidebarPins);
+    if (patch === null) return false;
+    const prevTasks = this.tasks;
+    const prevTask = this.tasks.find((t: TaskSummary): boolean => t.hostId === hostId && t.id === taskId);
+    const viewKey = `${hostId}/${taskId}`;
+    const prevView = this.taskViews[viewKey];
+    const now = Date.now();
+    if (prevTask !== undefined) {
+      this.tasks = this.tasks.map((t: TaskSummary): TaskSummary => {
+        if (t.hostId !== hostId || t.id !== taskId) return t;
+        return this.cloneTaskWithPin(t, pinned, pinned ? now : undefined, patch.pinScope);
+      });
+    }
+    if (prevView !== undefined) {
+      const summaryCopy: TaskSummary = this.cloneTaskWithPin(
+        prevView.summary,
+        pinned,
+        pinned ? now : undefined,
+        patch.pinScope,
+      );
+      this.taskViews = recordSet(this.taskViews, viewKey, this.cloneTaskViewWithSummary(prevView, summaryCopy));
+    }
+    const ok = await this.updateTask(hostId, taskId, patch);
+    if (!ok) {
+      this.tasks = prevTasks;
+      if (prevView !== undefined) {
+        this.taskViews = recordSet(this.taskViews, viewKey, prevView);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  async archiveTaskClearingPin(hostId: string, taskId: string): Promise<PinScope | null | undefined> {
+    const prevTask = this.tasks.find((t: TaskSummary): boolean => t.hostId === hostId && t.id === taskId);
+    const prevPinScope: PinScope | null = prevTask !== undefined
+      ? effectiveSessionPinScope(prevTask.pinnedAt, prevTask.pinScope)
+      : null;
+    const prevTasks = this.tasks;
+    if (prevTask !== undefined) {
+      this.tasks = this.tasks.map((t: TaskSummary): TaskSummary => {
+        if (t.hostId !== hostId || t.id !== taskId) return t;
+        return this.cloneTaskWithPin(t, false, undefined, undefined, Date.now());
+      });
+    }
+    const ok = await this.updateTask(hostId, taskId, { archived: true });
+    if (!ok) {
+      this.tasks = prevTasks;
+      return undefined;
+    }
+    return prevPinScope;
+  }
+
+  async unarchiveTaskRestoringPin(hostId: string, taskId: string, prevPinScope: PinScope | null): Promise<boolean> {
+    const ok = await this.updateTask(hostId, taskId, { archived: false });
+    if (ok && prevPinScope !== null) {
+      await this.pinTask(hostId, taskId, true, prevPinScope);
+    }
+    return ok;
+  }
+
   async unarchiveSession(fullSessionId: string): Promise<boolean> {
     const target = this.target(fullSessionId);
     if (target === undefined) return false;
     return this.call(fullSessionId, target, target.client.wire.unarchiveSession(target.id));
+  }
+
+  async unarchiveSessionRestoringPin(fullSessionId: string, prevPinScope: PinScope | null): Promise<boolean> {
+    const ok = await this.unarchiveSession(fullSessionId);
+    if (ok && prevPinScope !== null) {
+      await this.pinSession(fullSessionId, true, prevPinScope);
+    }
+    return ok;
   }
 
   async fetchRunningWork(hostId: string, fullSessionIds: string[]): Promise<RunningWork[]> {
@@ -2528,8 +2917,16 @@ export class AppStore {
   async updateTask(hostId: string, taskId: string, patch: TaskUpdatePatch): Promise<boolean> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) return false;
+    const safePatch: TaskUpdatePatch = {};
+    if (patch.title !== undefined) safePatch.title = patch.title;
+    if (patch.pinned !== undefined) safePatch.pinned = patch.pinned;
+    if (patch.archived !== undefined) safePatch.archived = patch.archived;
+    if (patch.unread !== undefined) safePatch.unread = patch.unread;
+    if (patch.pinScope !== undefined && this.hostSupportsSidebarPins(hostId) && patch.pinned === true) {
+      safePatch.pinScope = patch.pinScope;
+    }
     try {
-      const res = await client.call(client.wire.updateTask(taskId, patch));
+      const res = await client.call(client.wire.updateTask(taskId, safePatch));
       if (res.taskChanged !== undefined) this.upsertTask(res.taskChanged);
       return true;
     } catch {
@@ -2571,7 +2968,7 @@ export class AppStore {
     }
     this.homeFoldOrder = trimmedOrder;
     this.homeFolds = next;
-    writeHomeFolds(this.homeFoldOrder, next);
+    if (!this.demoOnly) writeHomeFolds(this.homeFoldOrder, next);
   }
 
   /** 批量写入一组折叠键的展开/折叠态并按 LRU 400 上限持久化。 */
@@ -2603,7 +3000,7 @@ export class AppStore {
     }
     this.homeFoldOrder = trimmedOrder;
     this.homeFolds = next;
-    writeHomeFolds(this.homeFoldOrder, next);
+    if (!this.demoOnly) writeHomeFolds(this.homeFoldOrder, next);
   }
 
   /** 批量设置多台电脑分组的展开/折叠态（用于全部折叠 / 全部展开）。 */
@@ -3347,12 +3744,12 @@ export class AppStore {
 
   setThemePreference(pref: ThemePreference): void {
     this.themePreference = pref;
-    writeAppearancePref(APPEARANCE_KEY_THEME, pref);
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_THEME, pref);
   }
 
   setLanguagePreference(pref: LanguagePreference): void {
     this.languagePreference = pref;
-    writeAppearancePref(APPEARANCE_KEY_LANGUAGE, pref);
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_LANGUAGE, pref);
     this.refreshHostRelayLabels();
   }
 
@@ -4240,6 +4637,7 @@ export class AppStore {
           }
         })(),
         this.refreshBotTargets(id),
+        this.refreshBotGroups(id),
         this.refreshHostBotMeta(id),
       ]);
     }));
@@ -7299,6 +7697,7 @@ export class AppStore {
   // lazily when the debounced cache write runs, so a list or thread that keeps changing is not
   // serialized for every batch.
   private saveListsToCache(hostId: string): void {
+    if (this.demoOnly || this.demoHosts.has(hostId)) return;
     this.deviceCache?.saveLists(hostId, () => ({
       savedAt: Date.now(),
       sessions: this.sessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
@@ -7310,12 +7709,14 @@ export class AppStore {
       taskSessions: this.taskSessions.filter((s: SessionSummary): boolean => s.hostId === hostId),
       artifacts: this.artifacts.filter(a => a.hostId === hostId),
       bots: this.bots.filter((b: BotView): boolean => b.hostId === hostId),
+      botPins: this.botPinsByHost[hostId],
       botRequests: this.botRequests.filter((r: BotRequest): boolean => r.hostId === hostId),
       botChannels: this.botChannels.filter((c: BotChannelView): boolean => c.hostId === hostId),
     }));
   }
 
   private saveThreadToCache(hostId: string, sessionId: string): void {
+    if (this.demoOnly || this.demoHosts.has(hostId)) return;
     const id = hostId + '/' + sessionId;
     this.deviceCache?.saveThread(hostId, sessionId, () => {
       const thread = this.threads[id];
@@ -7356,8 +7757,12 @@ export class AppStore {
       this.upsertHostProject(hostId, update.updatedProject);
     }
     if (update.noProject !== undefined) {
+      const hadSidebarPins = this.noProjectByHost[hostId]?.sidebarPins === true;
       this.noProjectByHost = recordSet(this.noProjectByHost, hostId, update.noProject);
       this.saveListsToCache(hostId);
+      if (!hadSidebarPins && update.noProject.sidebarPins === true) {
+        void this.refreshBotGroups(hostId);
+      }
     }
     if (update.workflowSuggestion !== undefined) {
       this.upsertWorkflowSuggestion(hostId, update.workflowSuggestion);
@@ -7386,6 +7791,10 @@ export class AppStore {
     }
     if (update.botChanged !== undefined) this.upsertBot(update.botChanged);
     if (update.botRemovedId !== undefined) this.removeBotLocal(hostId, update.botRemovedId);
+    if (update.botGroups !== undefined) {
+      this.botPinsByHost = recordSet(this.botPinsByHost, hostId, update.botGroups.pins ?? {});
+      this.saveListsToCache(hostId);
+    }
     if (update.botRequest !== undefined) this.upsertBotRequest(update.botRequest);
     if (update.botRequests !== undefined) this.upsertBotRequests(hostId, update.botRequests);
     if (update.botMemoryProposals !== undefined) {
@@ -7984,10 +8393,45 @@ export class AppStore {
     return this.call(fullSessionId, target, target.client.wire.renameSession(target.id, trimmed.length > 0 ? trimmed : null));
   }
 
-  async pinSession(fullSessionId: string, pinned: boolean): Promise<boolean> {
+  async pinSession(fullSessionId: string, pinned: boolean, scope?: PinScope): Promise<boolean> {
     const target = this.target(fullSessionId);
     if (target === undefined) return false;
-    return this.call(fullSessionId, target, target.client.wire.pinSession(target.id, pinned));
+    const slash = fullSessionId.indexOf('/');
+    const hostId = slash > 0 ? fullSessionId.substring(0, slash) : '';
+    const sidebarPins = hostId.length > 0 && this.hostSupportsSidebarPins(hostId);
+    const prevSession = this.findSession(fullSessionId);
+    const isScratch = prevSession !== undefined && (prevSession.scratch === true || prevSession.projectPath.length === 0);
+    const payload = buildSessionPinPayload(target.id, pinned, scope, sidebarPins, isScratch);
+    if (payload === null) return false;
+
+    const prevSessions = this.sessions;
+    const now = Date.now();
+    if (prevSession !== undefined) {
+      this.sessions = this.sessions.map((s: SessionSummary): SessionSummary => {
+        if (s.id !== fullSessionId) return s;
+        if (pinned) {
+          return withSessionChanges(s, {
+            pinned: true,
+            pinnedAt: now,
+            pinScope: payload.scope,
+          });
+        }
+        return withSessionChanges(s, {
+          pinned: false,
+          pinnedAt: undefined,
+          pinScope: undefined,
+        });
+      });
+      this.syncSelection();
+    }
+
+    const ok = await this.call(fullSessionId, target, target.client.wire.pinSession(payload.sessionId, payload.pinned, payload.scope));
+    if (!ok) {
+      this.sessions = prevSessions;
+      this.syncSelection();
+      return false;
+    }
+    return true;
   }
 
   async markSessionUnread(fullSessionId: string, unread: boolean): Promise<boolean> {
@@ -8012,10 +8456,25 @@ export class AppStore {
     }
   }
 
-  async archiveSession(fullSessionId: string): Promise<boolean> {
+  async archiveSession(fullSessionId: string, subSessions: boolean = true): Promise<boolean> {
     const target = this.target(fullSessionId);
     if (target === undefined) return false;
-    return this.call(fullSessionId, target, target.client.wire.archiveSession(target.id));
+    const prevSessions = this.sessions;
+    const prevSession = this.findSession(fullSessionId);
+    if (prevSession !== undefined && prevSession.pinnedAt !== undefined) {
+      this.sessions = this.sessions.map((s: SessionSummary): SessionSummary =>
+        s.id === fullSessionId
+          ? withSessionChanges(s, { pinned: false, pinnedAt: undefined, pinScope: undefined })
+          : s);
+      this.syncSelection();
+    }
+    const ok = await this.call(fullSessionId, target, target.client.wire.archiveSession(target.id, subSessions));
+    if (!ok) {
+      this.sessions = prevSessions;
+      this.syncSelection();
+      return false;
+    }
+    return true;
   }
 
   async deleteSession(fullSessionId: string): Promise<boolean> {
@@ -8726,6 +9185,7 @@ export class AppStore {
 
   private async finishAccountPairing(host: PairedHost, privateKey: Uint8Array, generation: number): Promise<void> {
     const hostGeneration = this.hostGeneration;
+    if (this.demoOnly) return;
     try {
       await LiveHost.savePairedHost(host, privateKey);
     } catch {
@@ -8859,7 +9319,9 @@ export class AppStore {
       if (healed.changed) {
         this.savedHosts.set(matched.id, healed.host);
         healedAnyRelay = true;
-        void LiveHost.updatePairedHost(healed.host).catch((): void => {});
+        if (!this.demoOnly && !this.demoHosts.has(matched.id)) {
+          void LiveHost.updatePairedHost(healed.host).catch((): void => {});
+        }
       }
       const link = this.connections.get(matched.id);
       if (link !== undefined) {
@@ -9093,7 +9555,9 @@ export class AppStore {
     }
     this.savedHosts.set(hostId, updated);
     relayRegions.setHostRoutePreference(hostId, normalized);
-    void LiveHost.updatePairedHost(updated).catch((): void => {});
+    if (!this.demoOnly && !this.demoHosts.has(hostId)) {
+      void LiveHost.updatePairedHost(updated).catch((): void => {});
+    }
     const current = this.hosts.find((row: HostSummary): boolean => row.id === hostId);
     if (current !== undefined) {
       this.showHost(updated, this.signal(current), current.connectionReason);
@@ -9499,6 +9963,9 @@ export class AppStore {
     if (cached.bots && !this.bots.some((b: BotView): boolean => b.hostId === hostId)) {
       this.bots = sortBotsHomeOrder(this.bots.concat(cached.bots));
     }
+    if (cached.botPins && this.botPinsByHost[hostId] === undefined) {
+      this.botPinsByHost = recordSet(this.botPinsByHost, hostId, cached.botPins);
+    }
     if (cached.botRequests && !this.botRequests.some((r: BotRequest): boolean => r.hostId === hostId)) {
       this.botRequests = this.botRequests.concat(cached.botRequests)
         .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
@@ -9510,6 +9977,7 @@ export class AppStore {
   }
 
   async restoreHosts(): Promise<void> {
+    if (this.demoOnly) return;
     const generation = this.hostGeneration;
     // Region or timing changes resend `relay.prefer` to every connected host.
     if (relayRegions.onStateChange === null) {
@@ -9569,6 +10037,7 @@ export class AppStore {
 
   /** Removes the unreadable records there is a copy of, and nothing else. Returns why it did not work, or null. */
   async removeUnreadableHosts(): Promise<string | null> {
+    if (this.demoOnly) return null;
     for (const id of this.removableHostIds.slice()) {
       // Paired again meanwhile, so the record is a good one now.
       if (this.savedHosts.has(id)) { continue; }
@@ -9695,11 +10164,13 @@ export class AppStore {
   }
 
   async removeHost(hostId: string): Promise<void> {
-    try { await LiveHost.forgetHost(hostId); } catch {
-      this.hostStorageError = true;
-      return;
+    if (!this.demoOnly && !this.demoHosts.has(hostId)) {
+      try { await LiveHost.forgetHost(hostId); } catch {
+        this.hostStorageError = true;
+        return;
+      }
+      this.deviceCache?.remove(hostId);
     }
-    this.deviceCache?.remove(hostId);
     this.usageFeed?.forget(hostId);
     this.usageLimitsFeed?.forget(hostId);
     this.publishedArtifacts.delete(hostId);
@@ -9743,7 +10214,9 @@ export class AppStore {
     this.savedHosts.delete(hostId);
     this.clockAsked.delete(hostId);
     this.clockOffsetByHost = recordDropKey(this.clockOffsetByHost, hostId);
-    relayRegions.setHostRoutePreference(hostId, 'auto');
+    if (!this.demoOnly && !this.demoHosts.has(hostId)) {
+      relayRegions.setHostRoutePreference(hostId, 'auto');
+    }
     const link = this.connections.get(hostId);
     this.connections.delete(hostId);
     this.clients.get(hostId)?.close();
@@ -9760,12 +10233,12 @@ export class AppStore {
     const nextHostOrder = removeFromSequence(hostId, this.hostOrder);
     if (nextHostOrder.length !== this.hostOrder.length) {
       this.hostOrder = nextHostOrder;
-      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextHostOrder);
+      if (!this.demoOnly) writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.hostOrder, nextHostOrder);
     }
     const nextFlatOrder = removePrefixFromSequence(`${hostId}/`, this.homeFlatProjectOrder);
     if (nextFlatOrder.length !== this.homeFlatProjectOrder.length) {
       this.homeFlatProjectOrder = nextFlatOrder;
-      writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextFlatOrder);
+      if (!this.demoOnly) writeStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder, nextFlatOrder);
     }
     const foldKey = homeHostFoldKey(hostId);
     const projectFoldPrefix = `project:${hostId}/`;
@@ -9785,7 +10258,7 @@ export class AppStore {
         (k: string): boolean => k !== foldKey && !k.startsWith(projectFoldPrefix),
       );
       this.homeFolds = nextFolds;
-      writeHomeFolds(this.homeFoldOrder, this.homeFolds);
+      if (!this.demoOnly) writeHomeFolds(this.homeFoldOrder, this.homeFolds);
     }
     this.sessions = this.sessions.filter((s) => s.hostId !== hostId);
     this.subSessions = this.subSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
@@ -9839,7 +10312,7 @@ export class AppStore {
     this.syncSelection();
     if (this.selectedHostId === hostId) {
       this.selectedHostId = null;
-      writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
+      if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_HOST_FILTER, '');
     }
     void this.refreshDevices();
   }
@@ -9975,6 +10448,178 @@ export class AppStore {
     }
   }
 
+  /**
+   * Debug-only helper mounting the neutral, personal-data-free three-host fixture strictly in memory
+   * (online modern host with sidebarPins, online older host without sidebarPins, offline cached host).
+   * Runs on a detached in-memory AppStore (`demoOnly = true`, `deviceCache = null`);
+   * never touches real paired hosts, preferences, or device cache on disk.
+   */
+  loadGlobalPinDemoHosts(): void {
+    this.demoOnly = true;
+    this.deviceCache = null;
+    this.resetForDemoOnboarding();
+    this.hostProjectsByHost = {};
+    this.noProjectByHost = {};
+    this.hostOfflineSince = {};
+    this.tasks = [];
+    this.taskViews = {};
+    this.subSessions = [];
+    this.botRequests = [];
+    this.botPendingAsks = {};
+    this.pendingAsksBySession = {};
+    this.botChannels = [];
+    this.botSessions = [];
+    this.localBotPinnedKeys = [];
+    this.threads = {};
+    const seeds = createGlobalPinDemoHosts();
+    this.onboardingFinished = true;
+    this.hostStorageError = false;
+    const now = Date.now();
+    for (let i = 0; i < seeds.length; i++) {
+      const seed = seeds[i];
+      const host: PairedHost = {
+        id: seed.id,
+        hostKey: seed.hostKey,
+        name: seed.name,
+        platform: seed.platform,
+        version: seed.version,
+        route: seed.route,
+        addresses: seed.addresses,
+        relay: seed.relay,
+      };
+      this.demoHosts.add(host.id);
+      this.savedHosts.set(host.id, host);
+
+      if (host.id === PIN_DEMO_BUILD_ID) {
+        const offlineSummary: HostSummary = {
+          id: host.id,
+          name: host.name,
+          platform: 'linux',
+          version: host.version,
+          connection: 'offline',
+          signal: 'offline',
+          latencyMs: null,
+          addresses: [],
+          activeSessions: 0,
+          needsYouCount: 0,
+          pairedAt: now - 864000000,
+        };
+        this.hosts = this.hosts.concat([offlineSummary]);
+        const nextOffline: Record<string, number> = {};
+        const offKeys = Object.keys(this.hostOfflineSince);
+        for (let k = 0; k < offKeys.length; k++) nextOffline[offKeys[k]] = this.hostOfflineSince[offKeys[k]];
+        nextOffline[host.id] = now - 86400000;
+        this.hostOfflineSince = nextOffline;
+
+        const nextNp: Record<string, NoProject> = {};
+        const npKeys = Object.keys(this.noProjectByHost);
+        for (let k = 0; k < npKeys.length; k++) nextNp[npKeys[k]] = this.noProjectByHost[npKeys[k]];
+        nextNp[host.id] = { sidebarPins: true };
+        this.noProjectByHost = nextNp;
+
+        const nextProjs: Record<string, Project[]> = {};
+        const pKeys = Object.keys(this.hostProjectsByHost);
+        for (let k = 0; k < pKeys.length; k++) nextProjs[pKeys[k]] = this.hostProjectsByHost[pKeys[k]];
+        nextProjs[host.id] = [{
+          name: 'ci-images',
+          path: '/srv/demo/ci-images',
+          folders: ['/srv/demo/ci-images'],
+          isRepository: true,
+          missing: false,
+          movable: true,
+          lastOpenedAt: now - 172800000,
+          icon: { kind: 'icon', value: 'terminal', color: 'slate' },
+        }];
+        this.hostProjectsByHost = nextProjs;
+
+        const offlineSession: SessionSummary = {
+          id: `${host.id}/sess-slim-image`,
+          hostId: host.id,
+          hostName: host.name,
+          agentId: 'codex',
+          agentName: 'Codex',
+          model: 'gpt-5.3-codex',
+          effort: 'medium',
+          permissionMode: 'default',
+          title: 'Trim build container image',
+          projectPath: '/srv/demo/ci-images',
+          projectName: 'ci-images',
+          phase: 'idle',
+          pendingRequestCount: 0,
+          contextPercent: 0,
+          unread: false,
+          pinned: false,
+          updatedAt: now - 172800000,
+          createdAt: now - 259200000,
+        };
+        this.sessions = this.sessions.concat([offlineSession]);
+
+        const offlineBot: BotView = {
+          id: 'bot-logs',
+          hostId: host.id,
+          name: 'Log Watch',
+          handle: 'log-watch',
+          description: 'Aggregates build logs overnight',
+          avatar: { kind: 'preset', preset: 'penguin', palette: 'slate' },
+          agentId: 'claude-code',
+          targets: [],
+          status: 'idle',
+          paused: false,
+          activeCount: 0,
+          needsYouCount: 0,
+          pendingHostCount: 0,
+          todayCount: 1,
+          memoryCount: 0,
+          unread: false,
+          createdAt: now - 864000000,
+          updatedAt: now - 86400000,
+          lastActivityAt: now - 86400000,
+          roleMarkdown: '',
+          scope: { level: 'read', web: false },
+          limits: { maxConcurrent: 4, maxDaily: 40, timeLimitMinutes: 20, maxUnattendedRounds: 6 },
+          chats: [],
+          authorizedHosts: [],
+          webhooks: [],
+        };
+        this.bots = this.bots.concat([offlineBot]);
+
+        const nextBotPins: Record<string, Record<string, BotPinEntry>> = {};
+        const bpKeys = Object.keys(this.botPinsByHost);
+        for (let k = 0; k < bpKeys.length; k++) nextBotPins[bpKeys[k]] = this.botPinsByHost[bpKeys[k]];
+        nextBotPins[host.id] = {
+          'bot-logs': { pinnedAt: now - 290000, pinScope: 'sidebar' },
+        };
+        this.botPinsByHost = nextBotPins;
+        continue;
+      }
+
+      const responder = new GlobalPinDemoResponder(host.id);
+      this.demoResponders.set(host.id, responder);
+      const client = new HostSessions(
+        host.id,
+        host.name,
+        async (raw: string, _upload?: Uint8Array): Promise<void> => {
+          const reply = responder.handle(raw);
+          if (reply !== null) {
+            setTimeout((): void => {
+              const activeClient = this.clients.get(host.id);
+              if (activeClient !== client) return;
+              try {
+                const parsed = JSON.parse(reply) as Record<string, Object>;
+                activeClient.receive(parsed);
+              } catch {
+                // Ignore malformed demo payload.
+              }
+            }, 0);
+          }
+        },
+        (update: LiveSessionUpdate): void => this.receiveUpdate(host.id, update),
+      );
+      this.clients.set(host.id, client);
+      this.connected(host, false, 'demo-harmony-phone');
+    }
+  }
+
   /** Debug-only reset to inspect onboarding flows on an emulator even after demo hosts loaded. */
   resetForDemoOnboarding(): void {
     for (const id of Array.from(this.demoHosts)) {
@@ -9988,6 +10633,7 @@ export class AppStore {
     this.hosts = [];
     this.sessions = [];
     this.bots = [];
+    this.botPinsByHost = {};
     this.artifacts = [];
     this.routines = [];
     this.agentInboxState = createEmptyAgentInboxState();
@@ -10066,7 +10712,9 @@ export class AppStore {
         relayPreference: saved.relayPreference,
       };
       this.savedHosts.set(hostId, updated);
-      void LiveHost.updatePairedHost(updated).catch((): void => {});
+      if (!this.demoOnly && !this.demoHosts.has(hostId)) {
+        void LiveHost.updatePairedHost(updated).catch((): void => {});
+      }
       const summary = this.hostById(hostId);
       if (summary !== undefined) this.showHost(updated, this.signal(summary), summary.connectionReason);
     }

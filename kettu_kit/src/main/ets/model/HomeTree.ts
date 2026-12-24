@@ -3,6 +3,7 @@
 // under one collapsible parent node, with precomputed TreePlace connector geometry.
 
 import type { SessionSummary } from './DomainModels';
+import type { PinScope } from './PinModels';
 import type { TaskStepSummary, TaskSummary } from './WorkflowModels';
 import { startedTaskSteps } from './WorkflowModels';
 
@@ -40,6 +41,7 @@ export interface HomeNode {
   createdAt: number;
   updatedAt: number;
   pinnedAt?: number;
+  pinScope?: PinScope;
   projectPath: string;
   scratch: boolean;
   needsYou: boolean;
@@ -348,6 +350,7 @@ function buildHostTree(
       createdAt: summary.createdAt ?? summary.updatedAt,
       updatedAt: summary.updatedAt,
       pinnedAt,
+      pinScope: summary.pinScope,
       projectPath: summary.projectPath,
       scratch: summary.scratch === true || summary.projectName.length === 0,
       needsYou,
@@ -423,6 +426,7 @@ function buildHostTree(
       createdAt: task.createdAt,
       updatedAt: Math.max(task.updatedAt, originUpdatedAt),
       pinnedAt: task.pinnedAt,
+      pinScope: task.pinScope,
       projectPath: task.projectPath,
       scratch: false,
       needsYou,
