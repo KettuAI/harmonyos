@@ -15,6 +15,7 @@ export struct ReviewItemTitle {
   @Prop @Watch('onItemChanged') itemId: string;
   @Prop palette: ThemePalette;
   @Prop textSizeIndex: number = 2;
+  @Prop lines: number = 1000;
   drawn: DrawnItem | undefined = undefined;
   private token: number = 0;
 
@@ -35,6 +36,8 @@ export struct ReviewItemTitle {
       .fontSize(scaledFont(19, this.textSizeIndex))
       .fontWeight(FontWeight.Bold)
       .fontColor(this.palette.ink)
-      .lineHeight(scaledFont(25, this.textSizeIndex));
+      .lineHeight(scaledFont(25, this.textSizeIndex))
+      .maxLines(this.lines)
+      .textOverflow({ overflow: TextOverflow.Ellipsis });
   }
 }

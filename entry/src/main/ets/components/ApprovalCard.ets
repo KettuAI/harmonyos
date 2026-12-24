@@ -2,27 +2,30 @@
 // ported from Kettu for iOS RequestCards.swift.
 
 import {
+  boxAllowStep,
   isDestructivePermission,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
   KETTU_ALLOW_SESSION_OPTION_ID,
   parseMarkdown,
   permissionAllows,
+  permissionOpenKey,
   permissionRiskOf,
-  permissionSubject,
+  permissionTarget,
+  permissionTargetLine,
 } from '@kettu/kit';
-import type { DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
+import type { AllowStep, DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
-import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
+import { confirmAllowUnseen, PermissionTargetBox } from './PermissionTargetBox';
 import {
   RequestAgentHeading,
   RequestDoneLine,
-  RequestReasonBar,
   RequestWaitingFooter,
 } from './RequestCardParts';
 import type { DoneLineTone } from './RequestCardParts';
@@ -48,6 +51,7 @@ export struct ApprovalCard {
   @State submitting: boolean = false;
   @State fullDiffOpen: boolean = false;
   @State expandedSettled: boolean = false;
+  @State openedKey: string = '';
   onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
 
   private kindIcon(): string {
@@ -82,8 +86,9 @@ export struct ApprovalCard {
     return s.wantsTo.replace('{agent}', agent).replace('{what}', this.wantsVerb());
   }
 
+  /** The target on one line, for places that show it whole elsewhere or on a tap. */
   private subjectText(): string {
-    return permissionSubject(this.request, this.folder);
+    return permissionTargetLine(permissionTarget(this.request, this.folder), this.strings.language === 'zh-CN');
   }
 
   private riskLevel(): PermissionRisk {
@@ -119,11 +124,29 @@ export struct ApprovalCard {
     return result;
   }
 
+  private targetOpen(): boolean {
+    return this.openedKey === permissionOpenKey(this.request);
+  }
+
+  private setTargetOpen(open: boolean): void {
+    this.openedKey = open ? permissionOpenKey(this.request) : '';
+  }
+
+  private allowStep(): AllowStep {
+    return boxAllowStep(this.request, this.targetOpen(), true, this.folder);
+  }
+
+  /** Without its command a request is answered here only, also while the buttons at the bottom stand in for the rest. */
+  private showsAnswers(): boolean {
+    return !this.answersInDock || this.allowStep() === 'warn';
+  }
+
   private orderedInlineOptions(): PermissionOption[] {
     const destructive = this.isDestructive();
-    const opts = destructive
-      ? this.request.options.filter((o: PermissionOption): boolean => o.kind !== 'allow_always')
-      : this.request.options;
+    const step = this.allowStep();
+    const mayAllow = step === 'now' || step === 'warn';
+    const opts = this.request.options.filter((o: PermissionOption): boolean =>
+      permissionAllows(o.kind) ? mayAllow && !(destructive && o.kind === 'allow_always') : true);
     const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
     const always = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
     const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
@@ -194,12 +217,28 @@ export struct ApprovalCard {
   }
 
   private hasSettledDetails(): boolean {
-    return this.allDiffs().length > 0 || (this.request.toolOutput?.length ?? 0) > 0 ||
-      (this.request.command?.length ?? 0) > 0 || (this.request.description?.length ?? 0) > 0 ||
-      (this.request.answeredNote?.length ?? 0) > 0;
+    // The line above is one line long, so the whole target always stands below it.
+    return true;
   }
 
   private async respond(option: PermissionOption): Promise<void> {
+    if (permissionAllows(option.kind)) {
+      const step = this.allowStep();
+      if (step === 'warn') {
+        const key = permissionOpenKey(this.request);
+        confirmAllowUnseen(this.getUIContext(), this.request, this.strings.language, (): void => {
+          // The request may be answered or changed while the question stands.
+          if (this.request.resolvedOptionId === undefined && permissionOpenKey(this.request) === key) void this.send(option);
+        });
+        return;
+      }
+      if (step !== 'now') return;
+    }
+    await this.send(option);
+  }
+
+  private async send(option: PermissionOption): Promise<void> {
+    if (!this.online || this.submitting) return;
     this.submitting = true;
     try {
       await this.onRespond(this.request.requestId, option.optionId, option.takesNote ? this.note : undefined);
@@ -278,19 +317,16 @@ export struct ApprovalCard {
 
         if (this.expandedSettled) {
           Column({ space: 8 }) {
-            if (this.request.command !== undefined && this.request.command.length > 0) {
-              Text(`$ ${this.request.command}`)
-                .fontSize(scaledFont(12.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink)
-                .width('100%')
-                .padding(9)
-                .backgroundColor(this.palette.codeBlock)
-                .borderRadius(9);
-            }
-            if (this.request.description !== undefined && this.request.description.length > 0) {
-              RequestReasonBar({ reason: this.request.description, palette: this.palette, textSizeIndex: this.textSizeIndex });
-            }
+            PermissionTargetBox({
+              request: this.request,
+              folder: this.folder,
+              open: this.targetOpen(),
+              waiting: false,
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.textSizeIndex,
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+            });
             if (this.request.answeredNote !== undefined && this.request.answeredNote.length > 0) {
               Text(this.request.answeredNote)
                 .fontSize(scaledFont(13, this.textSizeIndex))
@@ -332,17 +368,20 @@ export struct ApprovalCard {
             isDark: this.isDark,
           });
 
+          PermissionTargetBox({
+            request: this.request,
+            folder: this.folder,
+            open: this.targetOpen(),
+            inThread: true,
+            palette: this.palette,
+            lang: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+            onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+          });
+
           if (this.request.diff !== undefined) {
             Row({ space: 7 }) {
               KettuIcon({ icon: this.kindIcon(), iconSize: 15, tint: this.palette.ink3 });
-              Text(this.subjectText())
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontWeight(FontWeight.Medium)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1);
               Text(`+${this.diffCounts().added}`)
                 .fontSize(scaledFont(12.5, this.textSizeIndex))
                 .fontColor(this.palette.added);
@@ -366,53 +405,13 @@ export struct ApprovalCard {
               .fontColor(this.palette.control)
               .padding({ top: 2, bottom: 2 })
               .onClick((): void => { this.fullDiffOpen = true; });
-          } else {
-            Row({ space: 8 }) {
-              KettuIcon({ icon: this.kindIcon(), iconSize: 15, tint: this.palette.ink3 });
-              Text(this.subjectText())
-                .fontSize(scaledFont(13.5, this.textSizeIndex))
-                .fontFamily(MONO_FONT_FAMILY)
-                .fontColor(this.palette.ink)
-                .maxLines(4)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .layoutWeight(1);
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Top)
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
-            .backgroundColor(this.palette.codeBlock)
-            .borderRadius(11)
-            .border({ width: 0.5, color: this.palette.line });
-          }
-
-          if (this.request.reason !== undefined && this.request.reason.length > 0 &&
-            this.request.reason !== this.subjectText()) {
-            RequestReasonBar({
-              reason: this.request.reason,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (this.request.description !== undefined && this.request.description.length > 0 &&
-            this.request.description !== this.subjectText()) {
-            RequestReasonBar({
-              reason: this.request.description,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
-          } else if (this.request.summary.length > 0 && this.request.summary !== this.subjectText() &&
-            this.request.summary !== this.request.description) {
-            RequestReasonBar({
-              reason: this.request.summary,
-              palette: this.palette,
-              textSizeIndex: this.textSizeIndex,
-            });
           }
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
         .padding(12);
 
-        if (!this.answersInDock) {
+        if (this.showsAnswers()) {
           Divider().color(this.palette.line).strokeWidth(0.5);
           Column({ space: 8 }) {
             if (this.request.options.some((option: PermissionOption): boolean => option.takesNote === true)) {
@@ -492,6 +491,19 @@ export struct ApprovalCard {
                     .onClick((): void => { void this.respond(option); });
                 }
               }, (option: PermissionOption): string => `${option.optionId}:${this.isDestructive() ? 1 : 0}`);
+
+              if (this.allowStep() === 'open') {
+                Button(requestStrings(this.strings.language).targetOpen)
+                  .fontSize(scaledFont(13.5, this.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.primaryInk)
+                  .backgroundColor(this.palette.primaryBg)
+                  .borderRadius(10)
+                  .height(36)
+                  .padding({ left: 13, right: 13 })
+                  .margin({ right: 8, bottom: 6 })
+                  .onClick((): void => this.setTargetOpen(true));
+              }
             }
             .width('100%');
           }
