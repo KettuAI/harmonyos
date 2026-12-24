@@ -2,11 +2,15 @@
 // to be answered in-place without leaving the current screen.
 
 import {
+  AnswerPause,
+  askedRequestOf,
   extractLastAgentMessage,
   inboxFilterMatches,
   inboxNeedCategoryOf,
+  pagerIndex,
 } from '@kettu/kit';
 import type {
+  AskedRequest,
   DecisionEntry,
   ElicitationFormValue,
   GenUiStateMap,
@@ -16,6 +20,7 @@ import type {
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
@@ -25,6 +30,7 @@ import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { DecisionCompareSheet } from './DecisionCards';
 import { ElicitationCard } from './ElicitationCards';
@@ -52,7 +58,7 @@ function formatShortRelativeClock(ts: number, lang: AppLanguage): string {
 
 @Component
 export struct RequestSheet {
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
@@ -62,6 +68,19 @@ export struct RequestSheet {
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
   @State activeIndex: number = 0;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private shownId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    const item = this.current();
+    if (waits && item !== undefined) {
+      const summary = needItemSummary(item, this.askStateFor(item), this.taskViewFor(item), this.lang);
+      showSwitchedTitle(this.getUIContext(), `${item.title}, ${summary}`, this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   @State justSaidExpanded: boolean = false;
   @State compareDecision: DecisionEntry | null = null;
   @State compareInitialOptionId: string = '';
@@ -80,7 +99,36 @@ export struct RequestSheet {
         this.activeIndex = found;
       }
     }
+    this.pauseIfMoved();
     this.ensureJustSaidLoaded();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  /** Stays on the item shown while the list around it changes. */
+  onItemsChanged(): void {
+    const before = this.shownId;
+    this.activeIndex = pagerIndex(
+      this.items().map((it: NeedItem): string => it.id), this.shownId, this.activeIndex);
+    this.pauseIfMoved();
+    if (this.shownId !== before) {
+      this.justSaidExpanded = false;
+      this.ensureJustSaidLoaded();
+    }
+  }
+
+  private pauseIfMoved(): void {
+    const item = this.current();
+    this.shownId = item?.id ?? '';
+    this.pause.show(item === undefined ? undefined : this.askedOf(item));
+  }
+
+  private askedOf(item: NeedItem): AskedRequest {
+    const req = this.activeRequestOf(item);
+    if (req !== undefined) return askedRequestOf(item.sessionId ?? item.id, req);
+    return { key: item.id, answers: [], loading: true };
   }
 
   private items(): NeedItem[] {
@@ -108,6 +156,8 @@ export struct RequestSheet {
     const len = this.items().length;
     if (len <= 1) return;
     this.activeIndex = (this.safeIndex() + delta + len) % len;
+    this.pause.choose();
+    this.pauseIfMoved();
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
   }
@@ -161,9 +211,7 @@ export struct RequestSheet {
     if (remaining.length === 0) {
       this.onDismiss();
     } else {
-      if (this.activeIndex >= remaining.length) {
-        this.activeIndex = remaining.length - 1;
-      }
+      this.onItemsChanged();
       this.ensureJustSaidLoaded();
     }
   }
@@ -415,8 +463,8 @@ export struct RequestSheet {
         if (this.activeRequestOf(item)!.kind === 'permission' && this.lastAgentMessageFor(item).length > 0) {
           this.JustSaidBlock(this.lastAgentMessageFor(item));
         }
-        // Key by item id so switching pages resets per-card input state cleanly.
-        ForEach([item.id], (_key: string) => {
+        // Keyed by the request too: neither what was typed nor a finger already down goes over to the next one.
+        ForEach([`${item.id}/${this.activeRequestOf(item)!.id}`], (_key: string) => {
           this.ResolvedRequestBody(item, this.activeRequestOf(item)!);
         }, (key: string): string => key);
       }
@@ -552,6 +600,7 @@ export struct RequestSheet {
             });
             Column({ space: 2 }) {
               Text(this.current()!.title)
+                .opacity(this.titleOpacity)
                 .fontSize(scaledFont(15, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink)
@@ -586,6 +635,8 @@ export struct RequestSheet {
               this.NeedBody(this.current()!);
             }
             .width('100%')
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
             .padding({ left: 16, right: 16, bottom: 12 });
           }
           .scrollBar(BarState.Off)

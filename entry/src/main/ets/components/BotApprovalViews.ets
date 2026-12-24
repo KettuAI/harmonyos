@@ -1,29 +1,69 @@
 // Bot approval views & live work strip — 1:1 port of Kettu for iOS
 // BotNeedsApprovalCard (BotsListView.swift), BotWorkApprovalDock & BotLiveWorkStrip (BotChatView.swift).
 
-import { isExternalBotSource } from '@kettu/kit';
-import type { BotRequest } from '@kettu/kit';
+import { AnswerPause, isExternalBotSource, pagerIndex } from '@kettu/kit';
+import type { AskedRequest, BotRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
+/** What the card of `item` asks; `ask` is read from the computer after the item is listed. */
+function askedOfBotWork(item: WaitingBotWorkItem | undefined, ask: PendingBotAsk | undefined): AskedRequest | undefined {
+  if (item === undefined) return undefined;
+  if (ask === undefined) return { key: item.id, answers: [], loading: true };
+  return {
+    key: `${item.id}\n${ask.requestId}`,
+    // A change to a Bot is answered by its entry, anything else by the request's own id.
+    answers: [ask.requestId, `${ask.sessionId}\n${ask.requestId}`],
+  };
+}
+
 @Component
 export struct BotNeedsApprovalCard {
-  @ObjectLink store: AppStore;
-  @Prop items: WaitingBotWorkItem[] = [];
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
+  @Prop @Watch('onItemsChanged') items: WaitingBotWorkItem[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private shownId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    if (waits) {
+      showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   onOpenSession: (fullSessionId: string) => void = () => {};
+
+  aboutToAppear(): void {
+    this.onItemsChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  /** Stays on the item shown while the list around it changes. */
+  onItemsChanged(): void {
+    this.selectedIndex = pagerIndex(
+      this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
+    this.shownId = this.current()?.id ?? '';
+    this.pause.show(askedOfBotWork(this.current(), this.currentAsk()));
+  }
 
   private current(): WaitingBotWorkItem | undefined {
     if (this.items.length === 0) return undefined;
@@ -44,6 +84,9 @@ export struct BotNeedsApprovalCard {
   private step(delta: number): void {
     if (this.items.length <= 1) return;
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
+    this.shownId = this.current()?.id ?? '';
+    this.pause.choose();
+    this.onItemsChanged();
   }
 
   private canDirectApprove(ask: PendingBotAsk): boolean {
@@ -62,12 +105,17 @@ export struct BotNeedsApprovalCard {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.answersWait) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
     } catch { /* ignore */ }
     this.busy = false;
+  }
+
+  /** Differs whenever the buttons answer something else. */
+  private pauseKey(): string {
+    return askedOfBotWork(this.current(), this.currentAsk())?.key ?? '';
   }
 
   build() {
@@ -127,6 +175,7 @@ export struct BotNeedsApprovalCard {
         Column({ space: 3 }) {
           if (this.currentAsk() !== undefined) {
             Text(this.currentAsk()!.headline)
+              .opacity(this.titleOpacity)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
@@ -155,6 +204,22 @@ export struct BotNeedsApprovalCard {
         .borderRadius(12)
         .border({ width: 0.5, color: this.palette.line });
 
+        // Built anew for each request, so a finger already down on the last one's button answers nothing.
+        ForEach([this.pauseKey()], (_key: string) => {
+          this.AnswerButtons();
+        }, (key: string): string => key);
+      }
+      .width('100%')
+      .padding(14)
+      .backgroundColor(this.palette.card)
+      .borderRadius(20)
+      .border({ width: 1, color: this.palette.attRing })
+      .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#0D000000', offsetY: 3 });
+    }
+  }
+
+  @Builder
+  private AnswerButtons() {
         Row({ space: 8 }) {
           if (this.currentAsk() !== undefined && this.canDirectApprove(this.currentAsk()!)) {
             Row({ space: 5 }) {
@@ -171,7 +236,9 @@ export struct BotNeedsApprovalCard {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(10)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -210,7 +277,9 @@ export struct BotNeedsApprovalCard {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.subtle)
             .borderRadius(10)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -234,28 +303,47 @@ export struct BotNeedsApprovalCard {
           }
         }
         .width('100%');
-      }
-      .width('100%')
-      .padding(14)
-      .backgroundColor(this.palette.card)
-      .borderRadius(20)
-      .border({ width: 1, color: this.palette.attRing })
-      .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#0D000000', offsetY: 3 });
-    }
   }
 }
 
 @Component
 export struct BotWorkApprovalDock {
-  @ObjectLink store: AppStore;
-  @Prop items: WaitingBotWorkItem[] = [];
+  @ObjectLink @Watch('onItemsChanged') store: AppStore;
+  @Prop @Watch('onItemsChanged') items: WaitingBotWorkItem[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
   @State selectedIndex: number = 0;
   @State busy: boolean = false;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private shownId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    if (waits) {
+      showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   onOpenSession: (fullSessionId: string) => void = () => {};
   onReplyInstead: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.onItemsChanged();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  /** Stays on the item shown while the list around it changes. */
+  onItemsChanged(): void {
+    this.selectedIndex = pagerIndex(
+      this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
+    this.shownId = this.current()?.id ?? '';
+    this.pause.show(askedOfBotWork(this.current(), this.currentAsk()));
+  }
 
   private current(): WaitingBotWorkItem | undefined {
     if (this.items.length === 0) return undefined;
@@ -279,6 +367,9 @@ export struct BotWorkApprovalDock {
   private step(delta: number): void {
     if (this.items.length <= 1) return;
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
+    this.shownId = this.current()?.id ?? '';
+    this.pause.choose();
+    this.onItemsChanged();
   }
 
   private canDirectApprove(ask: PendingBotAsk): boolean {
@@ -297,12 +388,17 @@ export struct BotWorkApprovalDock {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.answersWait) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
     } catch { /* ignore */ }
     this.busy = false;
+  }
+
+  /** Differs whenever the buttons answer something else. */
+  private pauseKey(): string {
+    return askedOfBotWork(this.current(), this.currentAsk())?.key ?? '';
   }
 
   build() {
@@ -362,6 +458,7 @@ export struct BotWorkApprovalDock {
         Column({ space: 4 }) {
           if (this.currentAsk() !== undefined) {
             Text(this.currentAsk()!.headline)
+              .opacity(this.titleOpacity)
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
@@ -390,6 +487,43 @@ export struct BotWorkApprovalDock {
         .borderRadius(13)
         .border({ width: 0.5, color: this.palette.line });
 
+        // Built anew for each request, so a finger already down on the last one's button answers nothing.
+        ForEach([this.pauseKey()], (_key: string) => {
+          this.AnswerButtons();
+        }, (key: string): string => key);
+
+        Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
+
+        Row({ space: 8 }) {
+          Text(botStrings(this.lang).approvalsStayInKettu)
+            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .layoutWeight(1);
+          Text(botStrings(this.lang).messageBot)
+            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.primaryInk)
+            .onClick((): void => this.onReplyInstead());
+        }
+        .width('100%')
+        .padding({ left: 4, right: 4 });
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 14, bottom: 12 })
+      .borderRadius(28)
+      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
+        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+        inactiveColor: this.palette.tray,
+      })
+      .border({ width: 1, color: this.palette.attRing })
+      .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#14000000', offsetY: 4 });
+    }
+  }
+
+  @Builder
+  private AnswerButtons() {
         if (this.currentAsk() !== undefined && this.canDirectApprove(this.currentAsk()!)) {
           Row({ space: 6 }) {
             KettuIcon({ icon: 'check', iconSize: 16, tint: this.palette.primaryInk });
@@ -405,7 +539,9 @@ export struct BotWorkApprovalDock {
           .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.primaryBg)
           .borderRadius(14)
-          .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+          .enabled(!this.answersWait)
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+            : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
           .onClick((): void => {
             const ask = this.currentAsk();
             if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -429,7 +565,9 @@ export struct BotWorkApprovalDock {
             .backgroundColor(this.palette.controlTint)
             .borderRadius(12)
             .border({ width: 0.5, color: this.palette.control })
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && ask.botMcpOptionId !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -470,7 +608,9 @@ export struct BotWorkApprovalDock {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.subtle)
             .borderRadius(12)
-            .opacity(this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45)
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY
+              : (this.store.isHostConnected(this.current()!.targetHostId) && !this.busy ? 1 : 0.45))
             .onClick((): void => {
               const ask = this.currentAsk();
               if (ask !== undefined && this.store.isHostConnected(this.current()!.targetHostId)) {
@@ -499,35 +639,6 @@ export struct BotWorkApprovalDock {
           }
         }
         .width('100%');
-
-        Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
-
-        Row({ space: 8 }) {
-          Text(botStrings(this.lang).approvalsStayInKettu)
-            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3)
-            .maxLines(1)
-            .layoutWeight(1);
-          Text(botStrings(this.lang).messageBot)
-            .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .onClick((): void => this.onReplyInstead());
-        }
-        .width('100%')
-        .padding({ left: 4, right: 4 });
-      }
-      .width('100%')
-      .padding({ left: 12, right: 12, top: 14, bottom: 12 })
-      .borderRadius(28)
-      .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THICK, {
-        policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-        colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-        inactiveColor: this.palette.tray,
-      })
-      .border({ width: 1, color: this.palette.attRing })
-      .shadow({ radius: 14, color: this.isDark ? '#44000000' : '#14000000', offsetY: 4 });
-    }
   }
 }
 

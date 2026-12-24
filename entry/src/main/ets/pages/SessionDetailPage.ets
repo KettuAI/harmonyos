@@ -1,4 +1,5 @@
 import type {
+  AskedRequest,
   ArtifactSummary,
   BotGrantLevel,
   BoundModelProvider,
@@ -46,6 +47,8 @@ import {
   rawSessionIdOf,
   resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
+  AnswerPause,
+  askedRequestOf,
   waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -53,6 +56,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
@@ -139,7 +143,7 @@ type ActiveSheetKind =
 @Component
 export struct SessionDetailPage {
   private editor: TextAreaController = new TextAreaController();
-  @ObjectLink @Watch('syncThreadRefs') store: AppStore;
+  @ObjectLink @Watch('onStoreChanged') store: AppStore;
   @Prop @Watch('resetScroll') sessionId: string;
   @Prop @Watch('searchChanged') searchEntryId: string = '';
   @Prop palette: ThemePalette;
@@ -191,6 +195,9 @@ export struct SessionDetailPage {
   @State seenChangesKey: string = '';
   @State seenArtifactsCount: number = -1;
   @State suppressedDockSignature: string = '';
+  /** A card was handled elsewhere and folded a moment ago, so the ones near it moved; see `AnswerPause`. */
+  @State cardsWait: boolean = false;
+  private cardsPause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => { this.cardsWait = waits; });
   @State hasNewBelow: boolean = false;
   @State outlineEntries: OutlineEntry[] = [];
   @State editFromTargetId: string = '';
@@ -284,6 +291,15 @@ export struct SessionDetailPage {
     this.store.refreshSwarmMemberAsks(this.sessionId);
   }
 
+  onStoreChanged(): void {
+    this.syncThreadRefs();
+    if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.cardsPause.showCards(waitingOpenRequests(
+      this.store.activeThread.entries,
+      this.store.workflowSuggestionsFor(this.sessionId),
+    ).map((r: OpenRequest): AskedRequest => askedRequestOf(this.sessionId, r)));
+  }
+
   private syncThreadRefs(): void {
     this.threadRefs.sync(this.store, this.sessionId.split('/')[0], this.strings.language);
   }
@@ -315,6 +331,7 @@ export struct SessionDetailPage {
   }
 
   resetScroll(): void {
+    this.cardsPause.choose();
     this.syncThreadRefs();
     this.expandedKeys = [];
     this.barMenu = 'none';
@@ -363,6 +380,7 @@ export struct SessionDetailPage {
 
   aboutToDisappear(): void {
     this.threadRefs.dispose();
+    this.cardsPause.dispose();
     this.cancelSearch();
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
@@ -1729,6 +1747,7 @@ export struct SessionDetailPage {
                     folder: this.resolvedFolder(),
                     running: this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission',
                     answersInDock: this.shouldShowRequestDock(),
+                    answersWait: this.cardsWait,
                     row, palette: this.palette, strings: this.strings, textSizeIndex: this.store.textSizeIndex,
                     anchorId: `transcript:${encodeURIComponent(this.sessionId)}:${encodeURIComponent(row.id)}`,
                     online: this.store.readySession === this.sessionId &&
