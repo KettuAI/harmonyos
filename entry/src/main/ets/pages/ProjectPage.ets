@@ -10,6 +10,10 @@ import { common } from '@kit.AbilityKit';
 import {
   botFaceKey,
   buildHomeGroups,
+  buildPinMenuModel,
+  canPinHomeNode,
+  effectiveContainerPinScope,
+  effectiveSessionPinScope,
   groupProjectSessions,
   hasOpenTurn,
   homeNodeMatchesQuery,
@@ -20,6 +24,7 @@ import {
 import type {
   BotView,
   HomeNode,
+  PinMenuModel,
   Project,
   ProjectSessionGroup,
   RunningWork,
@@ -31,6 +36,7 @@ import type { AppStore } from '../state/AppStore';
 import type { LiveAgent } from '../state/LiveSessions';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import type { ThemePalette } from '../theme/Palette';
+import { pinStrings } from '../theme/PinStrings';
 import { formatMonthHeading, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -53,6 +59,13 @@ import type { ArchiveChildrenAsk } from '../components/HomeTreeRows';
 import { HostIcon } from '../components/HostIcon';
 import { ImportSessionsSheet } from '../components/ImportSessionsSheet';
 import { KettuIcon } from '../components/KettuIcon';
+import {
+  PinPlaceSheet,
+  archiveSessionWithPinUndo,
+  archiveTaskWithPinUndo,
+  executePinChoice,
+} from '../components/PinPlaceSheet';
+import type { PinTarget } from '../components/PinPlaceSheet';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectBotsAtWorkSheet } from '../components/ProjectBotsAtWorkSheet';
 import { openRequestHeadline } from '../components/RequestCopy';
@@ -113,6 +126,7 @@ export struct ProjectPage {
   @State removingProject: boolean = false;
   @State renameTarget: SessionSummary | null = null;
   @State archiveChildrenAsk: ArchiveChildrenAsk | null = null;
+  @State pinTarget: PinTarget | null = null;
   @State subSessionParentId: string = '';
   @State private nowMs: number = Date.now();
   private scroller: ListScroller = new ListScroller();
@@ -405,16 +419,77 @@ export struct ProjectPage {
     }
   }
 
-  private async togglePinCurrentProject(): Promise<void> {
-    const project = this.currentProject();
-    if (project === undefined || !this.hostOnline()) return;
-    const params: ProjectPinWireParams = { path: project.path, pinned: project.pinnedAt === undefined };
-    try {
-      await this.store.requestHost(this.hostId, 'projects.pin', params);
-      await this.store.refreshHostProjects(this.hostId);
-    } catch {
-      // Ignore transient host errors.
+  private currentContainerPinTarget(): PinTarget {
+    if (this.activePath === null) {
+      const np = this.store.noProjectByHost[this.hostId];
+      return {
+        kind: 'no_project',
+        hostId: this.hostId,
+        hostName: this.hostName(),
+        title: projectStrings(this.lang()).noProject,
+        projectPath: null,
+        currentScope: effectiveContainerPinScope(np?.pinnedAt, np?.pinScope),
+        outOfView: true,
+      };
     }
+    const p = this.currentProject();
+    return {
+      kind: 'project',
+      hostId: this.hostId,
+      hostName: this.hostName(),
+      title: this.displayTitle(),
+      projectPath: this.activePath,
+      currentScope: effectiveContainerPinScope(p?.pinnedAt, p?.pinScope),
+      outOfView: true,
+    };
+  }
+
+  private currentContainerPinModel(): PinMenuModel {
+    const target = this.currentContainerPinTarget();
+    return buildPinMenuModel({
+      kind: target.kind,
+      currentScope: target.currentScope,
+      showComputerPlace: this.store.showsComputerPinPlace(),
+      supportsSidebarPins: this.store.hostSupportsSidebarPins(this.hostId),
+      hostName: target.hostName,
+      pinnable: this.activePath === null || this.currentProject() !== undefined,
+    });
+  }
+
+  private currentContainerPinOpensPlaces(): boolean {
+    const m = this.currentContainerPinModel();
+    return !m.singlePlace || (!m.showUnpin && m.options.length === 1 && m.options[0].disabled);
+  }
+
+  private triggerCurrentContainerPin(): void {
+    const target = this.currentContainerPinTarget();
+    const model = this.currentContainerPinModel();
+    if (model.singlePlace && (model.showUnpin || !model.options[0].disabled)) {
+      void executePinChoice(
+        this.store,
+        target,
+        model.showUnpin ? null : 'sidebar',
+        this.lang(),
+        this.getUIContext(),
+      );
+      return;
+    }
+    this.pinTarget = target;
+  }
+
+  private openNodePinPlaces(node: HomeNode): void {
+    const isTask = node.kind === 'task' && node.task !== undefined;
+    this.pinTarget = {
+      kind: isTask ? 'task' : 'session',
+      hostId: node.hostId,
+      hostName: this.store.hostById(node.hostId)?.name ?? node.hostName,
+      title: homeNodeTitle(node),
+      sessionId: isTask ? undefined : node.session?.id,
+      taskId: isTask ? node.task?.id : undefined,
+      isScratch: !isTask && (node.scratch || node.projectPath.length === 0),
+      currentScope: effectiveSessionPinScope(node.pinnedAt, node.pinScope),
+      outOfView: true,
+    };
   }
 
   private async toggleArchiveCurrentProject(): Promise<void> {
@@ -453,7 +528,7 @@ export struct ProjectPage {
 
   private async archiveNode(node: HomeNode): Promise<void> {
     if (node.kind === 'task' && node.task !== undefined) {
-      await this.store.updateTask(node.hostId, node.task.id, { archived: true });
+      await archiveTaskWithPinUndo(this.store, node.hostId, node.task.id, this.lang());
     } else if (node.session !== undefined) {
       const kids = userSubSessionsOf(this.store, node.session.id);
       const hasRunningKid = kids.some((k: SessionSummary): boolean => 
@@ -462,16 +537,7 @@ export struct ProjectPage {
         this.archiveChildrenAsk = { hostId: node.hostId, summary: node.session, kids };
         return;
       }
-      await this.store.archiveSession(node.session.id);
-    }
-  }
-
-  private async togglePinNode(node: HomeNode): Promise<void> {
-    const pinned = node.pinnedAt !== undefined;
-    if (node.kind === 'task' && node.task !== undefined) {
-      await this.store.updateTask(node.hostId, node.task.id, { pinned: !pinned });
-    } else if (node.session !== undefined) {
-      await this.store.pinSession(node.session.id, !pinned);
+      await archiveSessionWithPinUndo(this.store, node.session.id, this.lang());
     }
   }
 
@@ -549,16 +615,38 @@ export struct ProjectPage {
           .onClick((): void => this.setSort('name'));
       }
 
-      if (this.activePath !== null) {
+      if (this.activePath === null) {
         MenuItemGroup() {
-          if (this.currentProject() !== undefined) {
+          if (this.currentContainerPinOpensPlaces()) {
+            MenuItem({ content: pinStrings(this.lang()).pinAction, labelInfo: '›' })
+              .enabled(this.hostOnline())
+              .onClick((): void => this.triggerCurrentContainerPin());
+          } else {
             MenuItem({
-              content: this.currentProject()!.pinnedAt !== undefined
-                ? homeNewSessionStrings(this.lang()).unpinProject
-                : homeNewSessionStrings(this.lang()).pinProject,
+              content: this.currentContainerPinModel().showUnpin
+                ? pinStrings(this.lang()).unpinAction
+                : pinStrings(this.lang()).pinAction,
             })
               .enabled(this.hostOnline())
-              .onClick((): void => { void this.togglePinCurrentProject(); });
+              .onClick((): void => this.triggerCurrentContainerPin());
+          }
+        }
+      } else {
+        MenuItemGroup() {
+          if (this.currentProject() !== undefined) {
+            if (this.currentContainerPinOpensPlaces()) {
+              MenuItem({ content: pinStrings(this.lang()).pinAction, labelInfo: '›' })
+                .enabled(this.hostOnline())
+                .onClick((): void => this.triggerCurrentContainerPin());
+            } else {
+              MenuItem({
+                content: this.currentContainerPinModel().showUnpin
+                  ? pinStrings(this.lang()).unpinAction
+                  : pinStrings(this.lang()).pinAction,
+              })
+                .enabled(this.hostOnline())
+                .onClick((): void => this.triggerCurrentContainerPin());
+            }
             MenuItem({ content: homeNewSessionStrings(this.lang()).editProjectEllipsis })
               .onClick((): void => { this.showEditProject = true; });
           }
@@ -600,13 +688,12 @@ export struct ProjectPage {
       }
 
       MenuItemGroup() {
-        if (node.session === undefined || node.session.parentId === undefined) {
+        if (canPinHomeNode(node)) {
           MenuItem({
-            content: node.pinnedAt !== undefined
-              ? homeNewSessionStrings(this.lang()).unpinAction
-              : homeNewSessionStrings(this.lang()).pinAction,
+            content: pinStrings(this.lang()).pinAction,
+            labelInfo: '›',
           })
-            .onClick((): void => { void this.togglePinNode(node); });
+            .onClick((): void => this.openNodePinPlaces(node));
         }
 
         MenuItem({
@@ -678,7 +765,9 @@ export struct ProjectPage {
             MenuItem({ content: homeNewSessionStrings(this.lang()).archiveAllAction })
               .onClick((): void => { void this.archiveNode(node); });
             MenuItem({ content: homeNewSessionStrings(this.lang()).archiveOnlyThisAction })
-              .onClick((): void => { void archiveSessionOnly(this.store, node.session!.id); });
+              .onClick((): void => {
+                void archiveSessionWithPinUndo(this.store, node.session!.id, this.lang(), false);
+              });
           } else {
             MenuItem({ content: homeNewSessionStrings(this.lang()).archiveAction })
               .onClick((): void => { void this.archiveNode(node); });
@@ -1191,7 +1280,7 @@ export struct ProjectPage {
                   end: { builder: (): void => this.NodeSwipeEnd(node) },
                 });
               }, (node: HomeNode): string =>
-                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}`);
+                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}`);
             }, (group: ProjectSessionGroup): string => `${group.key}:${group.nodes.length}`);
           }
 
@@ -1381,6 +1470,17 @@ export struct ProjectPage {
 
       if (this.showRemoveConfirm) {
         this.RemoveConfirmModal();
+      }
+
+      if (this.pinTarget !== null) {
+        PinPlaceSheet({
+          store: this.store,
+          target: this.pinTarget,
+          palette: this.palette,
+          lang: this.lang(),
+          isDark: this.isDark,
+          onDismiss: (): void => { this.pinTarget = null; },
+        });
       }
     }
     .width('100%')
