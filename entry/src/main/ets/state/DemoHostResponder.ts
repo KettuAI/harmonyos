@@ -215,7 +215,7 @@ export class DemoHostResponder {
       case 'remote.overview':
         return this.remoteOverview();
       case 'remote.activity':
-        return this.remoteActivity();
+        return this.remoteActivity(String(params.id ?? ''));
       case 'remote.pairingLink':
         return { url: 'https://kettu.sh/pair#demo-harmonyos', shortCode: '482-917', expiresAt: this.baseNow + 300000 };
       case 'remote.pendingDiscovery':
@@ -721,10 +721,11 @@ export class DemoHostResponder {
     };
   }
 
-  private remoteActivity(): JsonObj[] {
+  private remoteActivity(deviceId: string): JsonObj[] {
+    if (deviceId !== 'demo-harmony-phone') return [];
     return [
-      { id: 'act-1', deviceName: 'HUAWEI Mate 90 Pro', platform: 'harmonyos', action: 'connected', route: this.isMac ? 'lan' : 'relay', at: this.baseNow - 60000 },
-      { id: 'act-2', deviceName: 'iPhone 16 Pro', platform: 'ios', action: 'approved_tool', route: 'relay', at: this.baseNow - 5400000 },
+      { at: this.baseNow - 60000, kind: 'connected' },
+      { at: this.baseNow - 5400000, kind: 'session-created', sessionId: 'demo-activity', title: 'Release checklist' },
     ];
   }
 
