@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  ANSWER_PAUSE_MS, AnswerPause, OWN_ANSWER_MS, OwnAnswers, answerNameOf, askedRequestOf,
+  ANSWER_PAUSE_MS, AnswerPause, DockPlace, KEYBOARD_LIMIT_MS, OWN_ANSWER_MS, OwnAnswers, WRITING_PAUSE_MS,
+  answerNameOf, askedRequestOf,
 } from '../main/ets/index.ts';
 
 const ask = (id, more = {}) => ({ key: id, answers: [id], ...more });
@@ -197,4 +198,149 @@ test('an answer sent to the computer is found again under the request it answers
   assert.equal(answerNameOf('genui.saveState', { sessionId: 's1', entryId: 'e1' }), '');
   assert.equal(answerNameOf('sessions.open', { sessionId: 's1' }), '');
   assert.equal(answerNameOf('bots.answerChange', null), '');
+});
+
+test('a request that comes up by itself waits from when its buttons rest', (t) => {
+  const { pause, told, tick } = place(t);
+  pause.comeUp('cameUp', false);
+  pause.show(ask('a'));
+  assert.equal(pause.waits, true, 'before anything is drawn');
+  tick(400);
+  pause.buttonsMoved();
+  tick(ANSWER_PAUSE_MS - 1);
+  assert.equal(pause.waits, true);
+  tick(1);
+  assert.equal(pause.waits, false);
+  pause.buttonsMoved();
+  assert.equal(pause.waits, false, 'a button that moves later was read before');
+  assert.deepEqual(told, [true, false]);
+});
+
+test('while a message is written it waits a second from when the keyboard has gone', (t) => {
+  assert.equal(WRITING_PAUSE_MS, 1000);
+  const { pause, tick } = place(t);
+  pause.comeUp('cameUpWriting', true);
+  pause.show(ask('a'));
+  tick(300);
+  pause.buttonsMoved();
+  tick(WRITING_PAUSE_MS - 100);
+  assert.equal(pause.waits, true, 'the keyboard is still going away');
+  pause.keyboardGone();
+  tick(WRITING_PAUSE_MS - 1);
+  assert.equal(pause.waits, true);
+  tick(1);
+  assert.equal(pause.waits, false);
+});
+
+test('without a keyboard on the screen the second is counted at once, and it never waits for good', (t) => {
+  const { pause, tick } = place(t);
+  pause.comeUp('cameUpWriting', false);
+  pause.show(ask('a'));
+  tick(WRITING_PAUSE_MS - 1);
+  assert.equal(pause.waits, true);
+  tick(1);
+  assert.equal(pause.waits, false);
+
+  pause.comeUp('cameUpWriting', true);
+  pause.show(ask('b'));
+  tick(300);
+  pause.buttonsMoved();
+  tick(KEYBOARD_LIMIT_MS + WRITING_PAUSE_MS - 300);
+  assert.equal(pause.waits, false, 'nothing told that the keyboard has gone');
+});
+
+test('a request that comes up and is read later waits again once it shows', (t) => {
+  const { pause, tick } = place(t);
+  pause.comeUp('cameUp', false);
+  pause.show(ask('a', { loading: true }));
+  assert.equal(pause.waits, true);
+  tick(ANSWER_PAUSE_MS);
+  assert.equal(pause.waits, false);
+  pause.show(ask('a:1'));
+  assert.equal(pause.waits, true);
+});
+
+test('the longer pause is over with the request that came up', (t) => {
+  const { pause, tick } = place(t);
+  pause.comeUp('cameUpWriting', false);
+  pause.show(ask('a'));
+  assert.equal(pause.comesUp, true, 'the arrows take no taps either');
+  tick(WRITING_PAUSE_MS);
+  assert.equal(pause.comesUp, false);
+  pause.show(ask('b'));
+  tick(ANSWER_PAUSE_MS);
+  assert.equal(pause.waits, false);
+});
+
+test('a request the user went to does not wait', (t) => {
+  const { pause } = place(t);
+  pause.comeUp('asked', true);
+  pause.show(ask('a'));
+  assert.equal(pause.waits, false);
+  assert.equal(pause.comesUp, false);
+});
+
+test('a request that takes the composer\'s place is told from one the user opened', () => {
+  const at = new DockPlace();
+  at.open();
+  at.update(true, false, false);
+  assert.equal(at.entry, 'asked', 'it waited already, as saved on this phone');
+
+  at.open();
+  at.update(false, false, false);
+  at.update(true, false, false);
+  assert.equal(at.entry, 'asked', 'it waited already, as read from the computer');
+
+  at.open();
+  at.update(false, true, false);
+  at.update(true, true, false);
+  assert.equal(at.entry, 'cameUp');
+
+  at.update(false, true, false);
+  at.update(false, true, true);
+  at.update(true, true, true);
+  assert.equal(at.entry, 'cameUpWriting');
+  at.update(true, true, false);
+  assert.equal(at.entry, 'cameUpWriting', 'the composer lost the focus as the request came up');
+
+  at.open();
+  at.update(false, false, false);
+  at.update(true, false, false);
+  assert.equal(at.entry, 'asked', 'another session is read anew');
+});
+
+test('who writes before the session is read is not taken by surprise either', () => {
+  const at = new DockPlace();
+  at.open();
+  at.update(false, false, true);
+  at.update(true, false, true);
+  assert.equal(at.entry, 'cameUpWriting');
+
+  at.open();
+  at.update(true, false, true);
+  assert.equal(at.entry, 'asked', 'the focus was still in the session shown before');
+});
+
+test('a request that came while the connection was lost came up by itself', () => {
+  const at = new DockPlace();
+  at.open();
+  at.update(false, true, false);
+  at.update(false, false, false);
+  at.update(true, false, false);
+  assert.equal(at.entry, 'cameUp');
+});
+
+test('going back from "Reply instead" does not wait, another request does', () => {
+  const at = new DockPlace();
+  at.open();
+  at.update(false, true, false);
+  at.update(true, true, false);
+  at.update(false, true, true);
+  at.ask();
+  at.update(true, true, true);
+  assert.equal(at.entry, 'asked');
+
+  at.update(false, true, true);
+  at.update(true, true, true);
+  assert.equal(at.entry, 'cameUpWriting');
 });

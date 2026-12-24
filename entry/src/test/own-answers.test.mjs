@@ -78,3 +78,27 @@ test('every place that answers requests drops taps during the pause', () => {
   assert.match(read('pages/SessionDetailPage.ets'), /answersWait: this\.cardsWait/);
   assert.match(read('components/ThreadEntryView.ets'), /\.enabled\(!this\.waitsAfterMove\(\)\)/);
 });
+
+test('a request that takes the place of the composer waits before it can be answered', () => {
+  const read = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+  const count = (source, pattern) => [...source.matchAll(pattern)].length;
+  for (const path of ['components/RequestDock.ets', 'components/BotApprovalViews.ets']) {
+    const source = read(path);
+    assert.match(source, /this\.pause\.comeUp\(this\.arrival, this\.keyboardUp\);\s*this\.(pauseIfMoved|onItemsChanged)\(\)/, path);
+    assert.match(source, /if \(!this\.keyboardUp\) this\.pause\.keyboardGone\(\)/, path);
+    assert.match(source, /\.onAreaChange\(\(\): void => this\.pause\.buttonsMoved\(\)\)/, path);
+    assert.match(source, /\.length <= 1 \|\| this\.pause\.comesUp\) return/, path);
+  }
+  const session = read('pages/SessionDetailPage.ets');
+  const bot = read('pages/BotChatPage.ets');
+  for (const source of [session, bot]) assert.match(source, /this\.dockPlace\.open\(\);\s*this\.syncDockPlace\(\);/);
+  assert.match(session, /onStoreChanged\(\): void \{\s*this\.syncThreadRefs\(\);\s*this\.syncDockPlace\(\);/);
+  assert.match(session, /@Watch\('syncDockPlace'\) hideComposer/);
+  assert.match(session, /this\.dockPlace\.ask\(\);\s*this\.suppressedDockSignature = '';/);
+  assert.match(bot, /@Watch\('syncDockPlace'\) store/);
+  assert.equal(count(session, /arrival: this\.dockPlace\.entry/g), 1);
+  assert.equal(count(bot, /arrival: this\.dockPlace\.entry/g), 2, 'an empty chat has an approval dock of its own');
+  assert.match(read('components/BotApprovalViews.ets'), /bot !== this\.shownBot\) this\.pause\.choose\(\)/);
+  assert.match(read('components/ComposerBar.ets'), /this\.editorFocused = true;\s*this\.onWriting\(true\);/);
+  assert.match(bot, /onWriting: \(writing: boolean\): void => \{ this\.writing = writing; \}/);
+});

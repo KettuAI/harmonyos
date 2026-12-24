@@ -1,11 +1,18 @@
 // When a request is handled elsewhere, the next one takes its place under the finger. For a short
 // moment after that the answer buttons take no taps, so that nobody answers what they never read.
-// Moving on by hand, or by answering, never waits.
+// Moving on by hand, or by answering, never waits. A request that comes up by itself where messages are
+// written waits as well, as the next key or tap was meant for the message.
 
 import type { OpenRequest } from './OpenRequests';
 
 /** How long the answer buttons take no taps after the page moved on by itself. Same on every platform. */
 export const ANSWER_PAUSE_MS: number = 600;
+
+/** The same for a request that comes up while a message is written, counted once the keyboard has gone. */
+export const WRITING_PAUSE_MS: number = 1000;
+
+/** Counting starts after this long at the latest, should nothing tell that the keyboard has gone. */
+export const KEYBOARD_LIMIT_MS: number = 1000;
 
 /** How long an answer that arrived still explains why its request went away. */
 export const OWN_ANSWER_MS: number = 10000;
@@ -97,16 +104,66 @@ export class OwnAnswers {
   }
 }
 
+/** How a request came to stand where messages are written. */
+export type DockEntry = 'asked' | 'cameUp' | 'cameUpWriting';
+
+/**
+ * The place at the bottom of a session or a Bot's chat, which holds either the composer or the requests
+ * that wait. Tells a request that took the composer's place by itself from one the user went to.
+ */
+export class DockPlace {
+  /** How the requests that stand there now, or did last, came up. */
+  entry: DockEntry = 'asked';
+  private shown: boolean = false;
+  private composerStood: boolean = false;
+  private read: boolean = false;
+
+  /** The user opened this session or chat: what waits in it already is what they came for. */
+  open(): void {
+    this.entry = 'asked';
+    this.shown = false;
+    this.composerStood = false;
+    this.read = false;
+  }
+
+  /** The user goes back to the requests they had put aside. */
+  ask(): void {
+    this.entry = 'asked';
+    this.shown = true;
+  }
+
+  /**
+   * Told whenever something changed, before it is drawn. `read`: what waits is known from the computer
+   * by now, so what comes after is new. `writing`: the composer has the focus.
+   */
+  update(shown: boolean, read: boolean, writing: boolean): void {
+    if (shown && !this.shown) {
+      const opened = !this.composerStood || (!this.read && !writing);
+      this.entry = opened ? 'asked' : (writing ? 'cameUpWriting' : 'cameUp');
+    }
+    if (!shown) this.composerStood = true;
+    this.shown = shown;
+    // It stays true: a request that came while the connection was lost is a new one as well.
+    if (read) this.read = true;
+  }
+}
+
 /** The pause of one place that shows requests. */
 export class AnswerPause {
   /** Taps on the answer buttons are dropped now. */
   waits: boolean = false;
+  /** The request came up by itself where messages are written, and could not be answered yet. */
+  comesUp: boolean = false;
   private readonly own: OwnAnswers;
   private readonly changed: (waits: boolean) => void;
   private shown: AskedRequest | undefined = undefined;
   private cards: AskedRequest[] = [];
   /** The page moved on by itself, to a request it could not show yet. */
   private moved: boolean = false;
+  /** How long the pause that is on lasts once it is counted. */
+  private lasts: number = ANSWER_PAUSE_MS;
+  /** The keyboard a message was written with is still going away. */
+  private keyboardUp: boolean = false;
   private timer: ReturnType<typeof setTimeout> | undefined = undefined;
 
   constructor(own: OwnAnswers, changed: (waits: boolean) => void) {
@@ -120,6 +177,28 @@ export class AnswerPause {
     this.cards = [];
     this.moved = false;
     this.end();
+  }
+
+  /** The request shown next came up as `entry` says; called before `show`. */
+  comeUp(entry: DockEntry, keyboardUp: boolean): void {
+    if (entry === 'asked') return;
+    const writing = entry === 'cameUpWriting';
+    this.comesUp = true;
+    this.lasts = writing ? WRITING_PAUSE_MS : ANSWER_PAUSE_MS;
+    this.keyboardUp = writing && keyboardUp;
+    this.moved = true;
+    this.start();
+  }
+
+  keyboardGone(): void {
+    if (!this.keyboardUp) return;
+    this.keyboardUp = false;
+    if (this.waits) this.start();
+  }
+
+  /** The buttons stand elsewhere than a moment ago: a request that comes up is counted from when they rest. */
+  buttonsMoved(): void {
+    if (this.waits && this.comesUp && !this.keyboardUp) this.start();
   }
 
   /** For a page with one request at a time: the one it shows now, or none. */
@@ -157,7 +236,7 @@ export class AnswerPause {
 
   private start(): void {
     clearTimeout(this.timer);
-    this.timer = setTimeout((): void => this.end(), ANSWER_PAUSE_MS);
+    this.timer = setTimeout((): void => this.end(), this.keyboardUp ? KEYBOARD_LIMIT_MS + this.lasts : this.lasts);
     if (this.waits) return;
     this.waits = true;
     this.changed(true);
@@ -165,6 +244,9 @@ export class AnswerPause {
 
   private end(): void {
     this.dispose();
+    this.comesUp = false;
+    this.lasts = ANSWER_PAUSE_MS;
+    this.keyboardUp = false;
     if (!this.waits) return;
     this.waits = false;
     this.changed(false);

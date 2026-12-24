@@ -49,6 +49,7 @@ import {
   sessionContinuesAtOf,
   AnswerPause,
   askedRequestOf,
+  DockPlace,
   waitingOpenRequests,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -152,7 +153,7 @@ export struct SessionDetailPage {
   @Prop showBackButton: boolean = true;
   @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
-  @Prop hideComposer: boolean = false;
+  @Prop @Watch('syncDockPlace') hideComposer: boolean = false;
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
@@ -197,6 +198,9 @@ export struct SessionDetailPage {
   @State suppressedDockSignature: string = '';
   /** A card was handled elsewhere and folded a moment ago, so the ones near it moved; see `AnswerPause`. */
   @State cardsWait: boolean = false;
+  /** Tells a request that came up by itself while the composer stood there from one the user opened. */
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
   private cardsPause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => { this.cardsWait = waits; });
   @State hasNewBelow: boolean = false;
   @State outlineEntries: OutlineEntry[] = [];
@@ -239,6 +243,7 @@ export struct SessionDetailPage {
   onOpenSession: (fullSessionId: string) => void = () => {};
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
+  onWriting: (writing: boolean) => void = () => {};
   onOpenBotMemory: () => void = () => {};
   onOpenBotTasks: (hostId: string, botId: string, requestId?: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
@@ -293,11 +298,18 @@ export struct SessionDetailPage {
 
   onStoreChanged(): void {
     this.syncThreadRefs();
+    this.syncDockPlace();
     if (this.store.activeThread.sessionId !== this.sessionId) return;
     this.cardsPause.showCards(waitingOpenRequests(
       this.store.activeThread.entries,
       this.store.workflowSuggestionsFor(this.sessionId),
     ).map((r: OpenRequest): AskedRequest => askedRequestOf(this.sessionId, r)));
+  }
+
+  /** Before the change is drawn, so that the dock learns how it came up. */
+  syncDockPlace(): void {
+    if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.dockPlace.update(this.shouldShowRequestDock(), this.store.readySession === this.sessionId, this.writing);
   }
 
   private syncThreadRefs(): void {
@@ -346,6 +358,8 @@ export struct SessionDetailPage {
     this.seenChangesKey = '';
     this.seenArtifactsCount = -1;
     this.suppressedDockSignature = '';
+    this.dockPlace.open();
+    this.syncDockPlace();
     this.hasNewBelow = false;
     this.outlineEntries = [];
     this.editFromTargetId = '';
@@ -2049,7 +2063,11 @@ export struct SessionDetailPage {
               textSizeIndex: this.store.textSizeIndex,
               isDark: this.isDark,
               hideReplyInstead: this.isBotWorkSession(),
-              onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+              arrival: this.dockPlace.entry,
+              onReplyInstead: (): void => {
+                this.suppressedDockSignature = this.dockSignature();
+                this.syncDockPlace();
+              },
               onOpenRequest: (entryId: string): void => this.jumpToOutlineEntry(entryId),
               onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
                 this.compareDecision = decEntry;
@@ -2151,7 +2169,10 @@ export struct SessionDetailPage {
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.control)
-                .onClick((): void => { this.suppressedDockSignature = ''; });
+                .onClick((): void => {
+                  this.dockPlace.ask();
+                  this.suppressedDockSignature = '';
+                });
             }
             .width('100%')
             .padding({ left: 14, right: 14, top: 7, bottom: 7 })
@@ -2161,6 +2182,10 @@ export struct SessionDetailPage {
           ComposerBar({
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
             editor: this.editor,
+            onWriting: (writing: boolean): void => {
+              this.writing = writing;
+              this.onWriting(writing);
+            },
             session: this.store.activeSummary, thread: this.store.activeThread, host: this.store.activeHost,
             projectIcon: this.store.activeSummary !== undefined
               ? this.store.projectIconFor(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)

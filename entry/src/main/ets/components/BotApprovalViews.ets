@@ -10,8 +10,9 @@ import {
   permissionOpenKey,
   targetInSight,
 } from '@kettu/kit';
-import type { AllowStep, AskedRequest, BotRequest, PermissionRequest } from '@kettu/kit';
+import type { AllowStep, AskedRequest, BotRequest, DockEntry, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
@@ -358,7 +359,11 @@ export struct BotWorkApprovalDock {
   /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  /** How these requests came to stand here; read once, when the dock comes up. */
+  arrival: DockEntry = 'asked';
   private shownId: string = '';
+  private shownBot: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     if (waits) {
@@ -371,6 +376,7 @@ export struct BotWorkApprovalDock {
   onReplyInstead: () => void = () => {};
 
   aboutToAppear(): void {
+    this.pause.comeUp(this.arrival, this.keyboardUp);
     this.onItemsChanged();
   }
 
@@ -378,8 +384,17 @@ export struct BotWorkApprovalDock {
     this.pause.dispose();
   }
 
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) this.pause.keyboardGone();
+  }
+
   /** Stays on the item shown while the list around it changes. */
   onItemsChanged(): void {
+    const first = this.items[0];
+    const bot = first === undefined ? '' : `${first.homeHostId}/${first.botId}`;
+    // The chat of another Bot was opened in place of this one.
+    if (this.shownBot.length > 0 && bot.length > 0 && bot !== this.shownBot) this.pause.choose();
+    this.shownBot = bot;
     this.selectedIndex = pagerIndex(
       this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
     this.shownId = this.current()?.id ?? '';
@@ -406,7 +421,8 @@ export struct BotWorkApprovalDock {
   }
 
   private step(delta: number): void {
-    if (this.items.length <= 1) return;
+    // While requests come up by themselves, a tap on the arrows was meant for the message too.
+    if (this.items.length <= 1 || this.pause.comesUp) return;
     this.selectedIndex = (this.selectedIndex + delta + this.items.length) % this.items.length;
     this.shownId = this.current()?.id ?? '';
     this.pause.choose();
@@ -569,7 +585,12 @@ export struct BotWorkApprovalDock {
 
         // Built anew for each request, so a finger already down on the last one's button answers nothing.
         ForEach([this.pauseKey()], (_key: string) => {
-          this.AnswerButtons();
+          Column({ space: 10 }) {
+            this.AnswerButtons();
+          }
+          .width('100%')
+          .enabled(!this.answersWait)
+          .onAreaChange((): void => this.pause.buttonsMoved());
         }, (key: string): string => key);
 
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
@@ -668,6 +689,7 @@ export struct BotWorkApprovalDock {
           .justifyContent(FlexAlign.Center)
           .backgroundColor(this.palette.primaryBg)
           .borderRadius(14)
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
           .onClick((): void => {
             const fid = this.current()?.fullSessionId;
             if (fid !== undefined) this.onOpenSession(fid);
@@ -712,6 +734,7 @@ export struct BotWorkApprovalDock {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.subtle)
             .borderRadius(12)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
             .onClick((): void => {
               const fid = this.current()?.fullSessionId;
               if (fid !== undefined) this.onOpenSession(fid);
