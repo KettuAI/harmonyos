@@ -1758,15 +1758,17 @@ export struct HomeSessionsTab {
   @Builder
   private EmptyWorkspace() {
     Column({ space: 12 }) {
-      Text(projectStrings(this.lang()).noComputersTitle)
-        .fontSize(scaledFont(KettuType.body.size, this.store.textSizeIndex))
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.palette.ink);
-      Text(projectStrings(this.lang()).noComputersBody)
-        .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
-        .fontColor(this.palette.ink3)
-        .textAlign(TextAlign.Center)
-        .width('86%');
+      if (this.store.nothingPaired) {
+        Text(projectStrings(this.lang()).noComputersTitle)
+          .fontSize(scaledFont(KettuType.body.size, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink);
+        Text(projectStrings(this.lang()).noComputersBody)
+          .fontSize(scaledFont(KettuType.facts.size, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .textAlign(TextAlign.Center)
+          .width('86%');
+      }
       KettuButton({
         text: this.strings.addComputer,
         palette: this.palette,

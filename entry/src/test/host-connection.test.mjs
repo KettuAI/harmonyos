@@ -1213,6 +1213,7 @@ test('pairings out of reach at first are read when the app is opened again', asy
   // Nothing is damaged as far as it can tell, so there is nothing to remove.
   assert.deepEqual(f.store.removableHostIds, []);
   assert.equal(f.store.showsOnboarding, false);
+  assert.equal(f.store.nothingPaired, false, 'Home does not say that no computer is paired');
   // A new pairing has a record of its own.
   await f.store.finishAccountPairing(travel, new Uint8Array(32), f.store.pairingGeneration);
   assert.equal(f.stored(desk.id), JSON.stringify(desk));

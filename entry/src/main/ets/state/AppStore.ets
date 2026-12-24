@@ -1355,9 +1355,13 @@ export class AppStore {
     return this.hosts.length > 0;
   }
 
+  /** Whether no computer is paired. Those that could not be read are, and the tabs say so. */
+  get nothingPaired(): boolean {
+    return !this.hasWorkspace && !this.hostsUnread && this.unreadableHostIds.length === 0;
+  }
+
   get showsOnboarding(): boolean {
-    // What could not be read is said on the tabs, also when no computer could be.
-    return !this.onboardingFinished && !this.hasWorkspace && !this.hostsUnread && this.unreadableHostIds.length === 0;
+    return !this.onboardingFinished && this.nothingPaired;
   }
 
   finishOnboarding(): void {
