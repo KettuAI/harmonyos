@@ -432,7 +432,7 @@ const STORAGE_COLORS: StorageColors = {
 @Component
 export struct SettingsPage {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
-  @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
+  @StorageLink(SYSTEM_FONT_SCALE_KEY) @Watch('placeSlider') systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
   @StorageLink(APP_UPDATE_STATE_KEY) appUpdate: HarmonyUpdateSnapshot = emptyHarmonyUpdateSnapshot(getAppVersionName());
@@ -483,6 +483,12 @@ export struct SettingsPage {
 
   private readonly scrollers: Map<YouSubPage, Scroller> = new Map();
 
+  /** The slider stands at the size the app shows, also when the system's changes while the page is open. */
+  placeSlider(): void {
+    this.sliderPos = this.store.textSizeFollowsSystem ?
+      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+  }
+
   aboutToAppear(): void {
     themeStore.initialize();
     this.installedThemes = themeStore.installed.slice();
@@ -493,8 +499,7 @@ export struct SettingsPage {
     }).catch((): void => {});
     void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
     this.measureStorage();
-    this.sliderPos = this.store.textSizeFollowsSystem ?
-      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+    this.placeSlider();
     if (this.effectiveSubPage() === 'about') {
       void appUpdateStore.checkForUpdates(false, true);
     }
@@ -2968,7 +2973,7 @@ export struct SettingsPage {
           .fontColor(this.palette.control)
           .onClick(() => {
             this.store.followSystemTextSize();
-            this.sliderPos = systemScaleStepIndex(this.systemFontScale);
+            this.placeSlider();
           });
       }
     }
