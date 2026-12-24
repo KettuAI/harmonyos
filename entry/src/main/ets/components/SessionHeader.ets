@@ -415,7 +415,8 @@ export struct SessionHeader {
             if (this.isDark) {
               Column().width('100%').height('100%').backgroundColor('#14FFFFFF');
             }
-            KettuIcon({ icon: 'panel', iconSize: 19, tint: this.palette.ink });
+            // It opens a sheet; the button that shows and hides a column is TabletWorkbenchToggleButton.
+            KettuIcon({ icon: 'more', iconSize: 19, tint: this.palette.ink });
             if (this.panelHasNew) {
               Circle()
                 .width(7)
