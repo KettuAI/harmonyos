@@ -51,6 +51,7 @@ import type {
   ControlAskEntry,
   DecisionAnswerKind,
   DecisionEntry,
+  DockEntry,
   DeviceAccessEntry,
   FileAccessEntry,
   HostRequestEntry,
@@ -79,6 +80,7 @@ import type {
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AppStore } from '../state/AppStore';
+import { KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -145,6 +147,9 @@ export struct RequestDock {
   /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  /** How these requests came to stand here; read once, when the dock comes up. */
+  arrival: DockEntry = 'asked';
   private lastRequestId: string = '';
   private lastSessionId: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
@@ -169,11 +174,16 @@ export struct RequestDock {
   aboutToAppear(): void {
     this.lastSessionId = this.sessionId;
     this.syncActiveRequestState();
+    this.pause.comeUp(this.arrival, this.keyboardUp);
     this.pauseIfMoved();
   }
 
   aboutToDisappear(): void {
     this.pause.dispose();
+  }
+
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) this.pause.keyboardGone();
   }
 
   private pauseIfMoved(): void {
@@ -280,7 +290,8 @@ export struct RequestDock {
   }
 
   private stepPage(delta: number): void {
-    if (this.requests.length <= 1) return;
+    // While requests come up by themselves, a tap on the arrows was meant for the message too.
+    if (this.requests.length <= 1 || this.pause.comesUp) return;
     const len = this.requests.length;
     this.activeIndex = (this.activeIndex + delta + len) % len;
     this.syncActiveRequestState();
@@ -1834,7 +1845,8 @@ export struct RequestDock {
       }
       .width('100%')
       .enabled(!this.answersWait)
-      .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1);
+      .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+      .onAreaChange((): void => this.pause.buttonsMoved());
   }
 
   build() {

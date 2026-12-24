@@ -15,6 +15,7 @@ import {
   botChatCeiling,
   botTotalWaitingCount,
   defaultBotChat,
+  DockPlace,
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
@@ -76,7 +77,7 @@ const LONG_PASTE_THRESHOLD: number = 10000;
 @Component
 export struct BotChatPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('syncDockPlace') store: AppStore;
   @Prop hostId: string;
   @Prop @Watch('onTargetChanged') botId: string;
   @Prop @Watch('onTargetChanged') chatId: string = 'main';
@@ -96,6 +97,9 @@ export struct BotChatPage {
   @State firstUnsure: boolean = false;
   @State activeSessionId: string = '';
   @State messageInstead: boolean = false;
+  /** Tells an approval that came up by itself while the composer stood there from one the user opened. */
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
   @State quickDispatchOpen: boolean = false;
   @State pausedCallsOpen: boolean = false;
   @State switcherOpen: boolean = false;
@@ -139,6 +143,7 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
     void this.store.refreshAgentOptions(this.hostId);
     const items = this.waitingWorkItems();
     if (items.length > 0) this.store.refreshPendingBotAsks(items);
@@ -165,6 +170,22 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
+  }
+
+  private openDockPlace(): void {
+    this.dockPlace.open();
+    this.syncDockPlace();
+  }
+
+  /** Before the change is drawn, so that the dock learns how it came up. */
+  syncDockPlace(): void {
+    this.dockPlace.update(this.shouldShowApprovalDock(), this.hostConnected(), this.writing);
+  }
+
+  private messageBotInstead(): void {
+    this.messageInstead = true;
+    this.syncDockPlace();
   }
 
   private firstDraftChatId(): string {
@@ -1018,8 +1039,9 @@ export struct BotChatPage {
             palette: this.palette,
             lang: this.lang(),
             isDark: this.isDark,
+            arrival: this.dockPlace.entry,
             onOpenSession: (fid: string): void => this.onOpenSession(fid),
-            onReplyInstead: (): void => { this.messageInstead = true; },
+            onReplyInstead: (): void => this.messageBotInstead(),
           });
         }
         .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
@@ -1121,6 +1143,9 @@ export struct BotChatPage {
             .backgroundColor(Color.Transparent)
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .constraintSize({ minHeight: 44, maxHeight: 120 })
+            .onFocus((): void => { this.writing = true; })
+            .onBlur((): void => { this.writing = false; })
+            .onDisAppear((): void => { this.writing = false; })
             .onChange((v: string): void => this.handleFirstDraftChange(v));
 
           Row({ space: 6 }) {
@@ -1373,6 +1398,7 @@ export struct BotChatPage {
                   showBackButton: false,
                   hideHeader: true,
                   hideComposer: this.shouldShowApprovalDock(),
+                  onWriting: (writing: boolean): void => { this.writing = writing; },
                   isDark: this.isDark,
                   topInset: this.topInset,
                   botChatCeiling: this.chatCeiling(),
@@ -1407,8 +1433,9 @@ export struct BotChatPage {
                     palette: this.palette,
                     lang: this.lang(),
                     isDark: this.isDark,
+                    arrival: this.dockPlace.entry,
                     onOpenSession: (fid: string): void => this.onOpenSession(fid),
-                    onReplyInstead: (): void => { this.messageInstead = true; },
+                    onReplyInstead: (): void => this.messageBotInstead(),
                   });
                 }
                 .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });

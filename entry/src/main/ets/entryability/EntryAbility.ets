@@ -43,6 +43,8 @@ export const TOP_INSET_KEY = 'kettu_top_inset';
 export const BOTTOM_INSET_KEY = 'kettu_bottom_inset';
 export const NAV_INDICATOR_INSET_KEY = 'kettu_nav_indicator_inset';
 export const SYSTEM_BOTTOM_INSET_KEY = 'kettu_system_bottom_inset';
+/** The keyboard stands at the bottom of the window, or is on its way there or away. */
+export const KEYBOARD_UP_KEY = 'kettu_keyboard_up';
 export const WINDOW_WIDTH_KEY = 'kettu_window_width';
 export const WINDOW_HEIGHT_KEY = 'kettu_window_height';
 export const WINDOW_BREAKPOINT_KEY = 'kettu_window_breakpoint';
@@ -253,6 +255,7 @@ export default class EntryAbility extends UIAbility {
         this.publishWindowSizePx(win, size.width, size.height);
         this.syncInsets(win);
       });
+      this.watchKeyboard(win);
     }).catch(() => {});
 
     windowStage.loadContent('pages/Index', (err) => {
@@ -281,6 +284,16 @@ export default class EntryAbility extends UIAbility {
         AppStorage.setOrCreate<boolean>(SYSTEM_DARK_MODE_KEY, isDark);
       },
     };
+  }
+
+  private watchKeyboard(win: window.Window): void {
+    AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, false);
+    try {
+      win.on('keyboardWillShow', (): void => { AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, true); });
+      win.on('keyboardDidHide', (): void => { AppStorage.setOrCreate<boolean>(KEYBOARD_UP_KEY, false); });
+    } catch {
+      // A device that cannot tell: the pause of a request that comes up is counted without it.
+    }
   }
 
   private pxToVp(win: window.Window, px: number): number {
