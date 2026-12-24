@@ -566,7 +566,7 @@ test('BotHelpers and RequestStore surface v2 pending asks and delivery-awaiting 
   assert.equal(waiting.length, 1);
   assert.equal(waiting[0].fullSessionId, 'h1/s-del');
 
-  const needs = buildGlobalNeedItems({
+  const needsOf = (request, botSessions = [], pendingAsks = {}) => buildGlobalNeedItems({
     hosts,
     hostOnline: () => true,
     sessions: [],
@@ -574,13 +574,31 @@ test('BotHelpers and RequestStore surface v2 pending asks and delivery-awaiting 
     tasks: [],
     taskSessions: [],
     bots: [bot],
-    botRequests: [deliveryReq],
-    botSessions: [],
-    pendingAsks: {},
+    botRequests: [request],
+    botSessions,
+    pendingAsks,
   });
-  assert.equal(needs.length, 1);
-  assert.equal(needs[0].kind, 'bot_work');
-  assert.equal(needs[0].sessionId, 'h1/s-del');
+  const work = {
+    id: 'h1/s-del', hostId: 'h1', hostName: 'Mac', title: 'Ship patch', agentId: 'claude-code', agentName: 'Claude Code',
+    projectPath: '/repo', projectName: 'repo', status: 'idle', phase: 'idle', pendingRequestCount: 0, updatedAt: 200,
+    origin: 'bot_work', bot: { botId: 'bot-dev', requestId: 'req-del' },
+  };
+
+  // The delivery is an item of its own in Overview, so it is no request beside that.
+  assert.equal(kit.isPendingBotWorktreeDelivery(deliveryReq), true);
+  assert.deepEqual(needsOf(deliveryReq), []);
+  assert.deepEqual(needsOf(deliveryReq, [work]), []);
+  assert.deepEqual(needsOf({ ...deliveryReq, supersededBy: 'req-next' }), []);
+
+  // Work that asks something is still listed, delivered or not.
+  const asks = needsOf(deliveryReq, [{ ...work, phase: 'needs_you', pendingRequestCount: 1 }]);
+  assert.deepEqual(asks.map((item) => [item.kind, item.sessionId]), [['bot_work', 'h1/s-del']]);
+  const read = needsOf(deliveryReq, [], {
+    'h1/s-del': { requests: [{ id: 'r1', entryId: 'e1', kind: 'permission' }], answeredHere: false, loading: false, readKey: '' },
+  });
+  assert.deepEqual(read.map((item) => item.id), ['h1/s-del::r1']);
+  const waits = needsOf({ ...deliveryReq, status: 'waiting_user', delivery: undefined });
+  assert.deepEqual(waits.map((item) => [item.kind, item.sessionId]), [['bot_work', 'h1/s-del']]);
 });
 
 test('AppStore coordinates BotScreens visibility, optimistic unread clearing, and stale unread suppression', async () => {

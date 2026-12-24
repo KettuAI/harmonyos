@@ -7,6 +7,7 @@ import {
   isKettuInlineEvent,
   kettuEventOf,
   mediaCarriedSourceKey,
+  openRequestFromEntry,
   stepCheckDataOf,
   stepTime,
   swarmReceiptOf,
@@ -47,6 +48,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import type { NewBotPrefill } from '../theme/BotV2Strings';
+import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import {
   ControlAskCard,
   ControlNoteDivider,
@@ -453,6 +455,8 @@ export struct StoreThreadEntryView {
   @Prop folder: string = '';
   @Prop running: boolean = false;
   @Prop answersInDock: boolean = false;
+  /** The card moved a moment ago, as one near it was handled elsewhere; see `AnswerPause`. */
+  @Prop answersWait: boolean = false;
   @Prop row: ConversationRow;
   @Prop anchorId: string = '';
   @Prop palette: ThemePalette;
@@ -473,6 +477,11 @@ export struct StoreThreadEntryView {
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
   onOpenDecisionCompare?: (entry: DecisionEntry, selectedOptionId: string) => void;
+
+  private waitsAfterMove(): boolean {
+    const entry = this.row.entries[0];
+    return this.answersWait && (openRequestFromEntry(entry) !== undefined || entry.workflowSuggestionId !== undefined);
+  }
 
   private workflowSuggestionFor(cardId: string): WorkflowSuggestionItem | undefined {
     const list = this.store.workflowSuggestionsFor(this.sessionId);
@@ -1046,6 +1055,8 @@ export struct StoreThreadEntryView {
           textSizeIndex: this.textSizeIndex,
         });
       }
-    }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start);
+    }.id(this.anchorId).width('100%').alignItems(HorizontalAlign.Start)
+      .enabled(!this.waitsAfterMove())
+      .opacity(this.waitsAfterMove() ? ANSWER_WAIT_OPACITY : 1);
   }
 }
