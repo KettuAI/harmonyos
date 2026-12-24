@@ -91,11 +91,16 @@ function phone() {
       globalNeedItems: () => items,
       isHostConnected: () => store.online,
       resolvePermission: async (...args) => { done.push(['permission', ...args]); },
-      submitQuestion: async (id, requestId, given) => { done.push(['question', id, requestId, given[0].text]); },
+      submitQuestion: async (id, requestId, given) => {
+        done.push(['question', id, requestId, given[0].text ?? given[0].choices]);
+      },
+      showToast: (text) => done.push(['says', text]),
       setSessionMuted: async (id, muted) => { if (store.online) done.push(['mute', id, muted]); return store.online; },
       draftText: (id) => drafts.get(id) ?? '', setDraft: (id, text) => drafts.set(id, text),
     };
-    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', { ...kit, ...answers });
+    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', {
+      ...kit, ...answers, systemTabletStrings: () => ({ notifChoiceGone: 'gone' }),
+    });
     const page = Object.assign(new Page(), {
       store, security: { locked: false }, pendingDeepLink: '', pendingNotificationAction: '',
       strings: () => ({ language: 'en' }), nextRouteId: () => 1, pushRoute: (route) => done.push(['page', route.kind]),
@@ -403,4 +408,61 @@ test('a request without an id is no request of a notification', () => {
   const nameless = permission('');
   assert.equal(answers.noticedRequest([nameless], 'mac/s1', ''), undefined);
   assert.equal(answers.noticedRequest([permission()], 'mac/s1', 'req-1')?.sessionId, 'mac/s1');
+});
+
+const asking = (labels, more = {}, requestId = 'ask-1', item = {}) => need('s1', 'questions', {
+  requestId, prompt: 'Which branch?', choices: labels.map((label) => ({ label })), multiSelect: false, ...more,
+}, item);
+
+test('a choice on the notification of a question gives that answer', async () => {
+  for (const [title, index] of [['dev', 0], ['main', 1]]) {
+    const on = phone();
+    const app = on.start([asking([' dev ', 'main', 'next'])]);
+    await app.post(app.items);
+    await app.press(on.button(title));
+    assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', [index]]]);
+    assert.equal(waitingIn(on), 0, 'and it leaves the shade');
+    app.items.length = 0;
+    app.done.length = 0;
+    await app.press(on.button(title) ?? { parameters: {} });
+    assert.ok(app.done.every((it) => it[0] !== 'question'), 'once');
+  }
+});
+
+test('a choice answers nothing and says so once its question changed or is gone', async () => {
+  const now = [
+    [], [asking(['dev', 'main'], {}, 'ask-2')], [asking(['main', 'dev'])], [asking(['main'])],
+    [asking(['dev', 'main'], { multiSelect: true })], [asking(['dev', 'main'], { prompts: [{}, {}] })], [permission('ask-1')],
+  ];
+  for (const items of now) {
+    const on = phone();
+    const app = on.start([asking(['dev', 'main'])]);
+    await app.post(app.items);
+    const dev = on.button('dev');
+    app.items.splice(0, 1, ...items);
+    await app.press(dev);
+    assert.deepEqual(app.done, [['says', 'gone'], ['open', 'mac/s1', 'entry-ask-1']]);
+  }
+});
+
+test('a choice drawn before the choices changed does not give the one that took its place', async () => {
+  const on = phone();
+  await on.start().post([asking(['dev', 'main'])]);
+  const drawn = on.button('dev');
+  const app = on.start([asking(['main', 'dev'])]);
+  await app.post(app.items);
+  await app.press(drawn);
+  assert.ok(app.done.every((it) => it[0] !== 'question'));
+  app.done.length = 0;
+  await app.press(on.button('dev'));
+  assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', [1]]]);
+});
+
+test('a choice opens the session while its computer is away, without saying the question is gone', async () => {
+  const on = phone();
+  const app = on.start([asking(['dev', 'main'], {}, 'ask-1', { hostOnline: false })]);
+  await app.post(app.items);
+  app.store.online = false;
+  await app.press(on.button('dev'));
+  assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
 });

@@ -149,6 +149,7 @@ export interface SystemTabletStrings {
   notifActionAllowOnce: string;
   notifActionOpen: string;
   notifActionReply: string;
+  notifChoiceGone: string;
   notifActionMute: string;
   notifActionOpenUsage: string;
   notifActionViewAll: string;
@@ -374,6 +375,7 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionAllowOnce: 'Allow once',
   notifActionOpen: 'Open',
   notifActionReply: 'Reply…',
+  notifChoiceGone: 'That question changed or is gone, so nothing was answered.',
   notifActionMute: 'Mute session',
   notifActionOpenUsage: 'Open Usage',
   notifActionViewAll: 'View all requests',
@@ -595,6 +597,7 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionAllowOnce: '允许一次',
   notifActionOpen: '打开',
   notifActionReply: '回复…',
+  notifChoiceGone: '这个问题已经变化或不在了，没有作答。',
   notifActionMute: '静音此会话',
   notifActionOpenUsage: '查看用量',
   notifActionViewAll: '查看全部请求',

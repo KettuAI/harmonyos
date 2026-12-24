@@ -74,7 +74,7 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { noticedRequest } from '../state/NotificationAnswers';
+import { noticedChoice, noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
@@ -1757,6 +1757,18 @@ struct Index {
       const answers: QuestionAnswer[] = [{ question: 0, choices: [], text: press.replyText }];
       await this.store.submitQuestion(sessionId, entry.question.requestId, answers);
       return;
+    }
+    if (press.action === 'reply' && press.optionIndex !== undefined) {
+      const choice = noticedChoice(entry?.question, press);
+      if (choice !== undefined && entry?.question !== undefined) {
+        const answers: QuestionAnswer[] = [{ question: 0, choices: [choice] }];
+        await this.store.submitQuestion(sessionId, entry.question.requestId, answers);
+        return;
+      }
+      // While its computer is away nobody knows whether the question still waits.
+      if (this.store.isHostConnected(sessionId.split('/')[0])) {
+        this.store.showToast(systemTabletStrings(this.strings().language).notifChoiceGone, '', undefined, 'alert');
+      }
     }
     this.openSessionWithExternalPlan(sessionId, press.entryId);
     if (press.replyText.length > 0) {
