@@ -6,9 +6,11 @@
 import {
   AnswerPause,
   askedRequestOf,
+  boxAllowStep,
   botGrantLevelsUpTo,
   botTargetAccessRequestedLevel,
   decisionEntryOf,
+  dockAllowStep,
   describeFileAccessPath,
   extractPlanSteps,
   inferFileAccessHomeDir,
@@ -22,14 +24,22 @@ import {
   pagerIndex,
   parseMarkdown,
   permissionAllows,
+  entryCommandText,
+  permissionFitsLine,
+  permissionOpenKey,
   permissionRiskOf,
-  permissionSubject,
+  targetInSight,
+  targetSightKey,
+  textAllowStep,
+  permissionHeadline,
   planBuildOptions,
   planFeedbackOption,
   preferredPlanOptionId,
   projectMcpIsWhole,
 } from '@kettu/kit';
 import type {
+  AllowStep,
+  AnswerCheck,
   BotChangeEntry,
   BotGrantLevel,
   BotHostProjectMode,
@@ -79,12 +89,13 @@ import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
+import { ExpandableCode, PermissionTargetBox } from './PermissionTargetBox';
 import { MarkdownText } from './MarkdownText';
 import { McpChangeDock, ProjectSettingsDock } from './McpChangeCards';
 import { RoutineChangeDock } from './RoutineChangeCards';
 import { SshAccessDock, SshExecDock, SshRolloutDock } from './SshSessionCards';
 import { TurnDots } from './TurnDots';
-import { RequestCountdown, RequestReasonBar } from './RequestCardParts';
+import { RequestCountdown } from './RequestCardParts';
 
 interface DockActionSpec {
   id: string;
@@ -95,6 +106,9 @@ interface DockActionSpec {
   destructiveOutline?: boolean;
   tint?: string;
 }
+
+/** The action that opens a request to be read whole, never sent to the computer. */
+const OPEN_TARGET: string = '__open_target__';
 
 @Component
 export struct RequestDock {
@@ -117,6 +131,8 @@ export struct RequestDock {
   @State planOptionId: string = '';
   @State planKeepMode: boolean = false;
   @State planFeedback: string = '';
+  /** What was opened to be read whole: a permission request, or the commands of another one. */
+  @State openedKey: string = '';
   // PublishDock state
   @State pubVisibility: MarketPublishVisibility = 'public';
   @State pubHandle: string = '';
@@ -139,6 +155,10 @@ export struct RequestDock {
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
   onReplyInstead: () => void = () => {};
+  /** Shows a request where it can be answered: its card in the thread, or its session from a panel. */
+  onOpenRequest: (entryId: string) => void = () => {};
+  /** Asked right before an answer is sent; throws to stop it. */
+  check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
   onOpenDecisionCompare: (entry: DecisionEntry, selectedOptionId: string) => void = () => {};
 
@@ -186,6 +206,7 @@ export struct RequestDock {
     this.lastRequestId = req.id;
     this.dockError = '';
     this.planKeepMode = false;
+    this.openedKey = '';
     this.planFeedback = '';
     if (req.kind === 'plan' && req.entry?.permission !== undefined) {
       this.planOptionId = preferredPlanOptionId(req.entry.permission.options);
@@ -199,6 +220,58 @@ export struct RequestDock {
     if (req.kind === 'bot_target_access' && req.entry?.botTargetAccess !== undefined) {
       this.botGrantLevel = botTargetAccessRequestedLevel(req.entry.botTargetAccess);
     }
+  }
+
+  private targetKey(): string {
+    const req = this.current();
+    if (req === undefined) return '';
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    return `${req.id}\n${perm !== undefined ? permissionOpenKey(perm) : entryCommandText(req.entry)}`;
+  }
+
+  private targetOpen(): boolean {
+    return this.openedKey.length > 0 && this.openedKey === this.targetKey();
+  }
+
+  private setTargetOpen(open: boolean): void {
+    this.openedKey = open ? this.targetKey() : '';
+  }
+
+  /** What an answer that allows does now. A panel has no card beside it that could be in sight. */
+  private allowStep(req: OpenRequest): AllowStep {
+    const perm = req.kind === 'permission' ? req.entry?.permission : undefined;
+    const open = this.targetOpen();
+    const inSight = !this.inSheet && targetInSight(targetSightKey(req.entry));
+    if (perm === undefined) return textAllowStep(entryCommandText(req.entry), open, inSight);
+    return this.inSheet
+      ? boxAllowStep(perm, open, false, this.folder)
+      : dockAllowStep(perm, 'line', open, inSight, this.folder);
+  }
+
+  private isRefusal(req: OpenRequest, actionId: string): boolean {
+    if (req.kind === 'permission') {
+      const opt = req.entry?.permission?.options.find((o: PermissionOption): boolean => o.optionId === actionId);
+      return opt !== undefined && !permissionAllows(opt.kind);
+    }
+    return actionId === 'skip' || actionId === 'decline' || actionId === 'deny';
+  }
+
+  /**
+   * The actions of a request. At the bottom of a session the ones that allow always stand there, and a tap opens
+   * what cannot be read. They give way to one that opens the request in a panel, and where it cannot be allowed.
+   */
+  private standardActions(req: OpenRequest): DockActionSpec[] {
+    const actions = this.allActions(req);
+    const step = this.allowStep(req);
+    if (step === 'now' || (step === 'open' && !this.inSheet)) return actions;
+    const left = actions.filter((a: DockActionSpec): boolean => this.isRefusal(req, a.id));
+    const s = requestStrings(this.lang);
+    if (step === 'elsewhere') {
+      left.unshift({ id: OPEN_TARGET, label: s.open, icon: 'eye', role: 'main' });
+    } else if (!this.targetOpen() && (step === 'open' || !this.inSheet)) {
+      left.unshift({ id: OPEN_TARGET, label: s.targetOpen, icon: 'eye', role: 'main' });
+    }
+    return left;
   }
 
   private stepPage(delta: number): void {
@@ -273,14 +346,7 @@ export struct RequestDock {
       case 'permission': {
         const perm: PermissionRequest | undefined = req.entry?.permission;
         if (perm === undefined) return '';
-        const subj = permissionSubject(perm, this.folder);
-        if (perm.toolKind === 'execute') return this.lang === 'zh-CN' ? `运行 ${subj}` : `Run ${subj}`;
-        if (perm.toolKind === 'edit') return this.lang === 'zh-CN' ? `编辑 ${subj}` : `Edit ${subj}`;
-        if (perm.toolKind === 'delete') return this.lang === 'zh-CN' ? `删除 ${subj}` : `Delete ${subj}`;
-        if (perm.toolKind === 'move') return this.lang === 'zh-CN' ? `移动 ${subj}` : `Move ${subj}`;
-        if (perm.toolKind === 'read') return this.lang === 'zh-CN' ? `读取 ${subj}` : `Read ${subj}`;
-        if (perm.toolKind === 'fetch') return this.lang === 'zh-CN' ? `访问 ${subj}` : `Fetch ${subj}`;
-        return subj.length > 0 ? subj : perm.title;
+        return permissionHeadline(perm, this.folder, this.lang === 'zh-CN');
       }
       case 'plan': {
         const md = req.entry?.permission?.plan?.markdown ?? '';
@@ -472,7 +538,7 @@ export struct RequestDock {
     return opt.label;
   }
 
-  private standardActions(req: OpenRequest): DockActionSpec[] {
+  private allActions(req: OpenRequest): DockActionSpec[] {
     const s = requestStrings(this.lang);
     const bs = botStrings(this.lang);
     const bv2 = botV2Strings(this.lang);
@@ -662,11 +728,23 @@ export struct RequestDock {
     }
   }
 
+  /** Every answer below is sent in the same step as this check. */
+  private confirmShown(req: OpenRequest): void {
+    if (this.check !== undefined) this.check(req.id);
+  }
+
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
-    if (!this.online || this.busy || this.answersWait) return;
+    if (this.answersWait) return;
+    if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && this.allowStep(req) !== 'now')) {
+      if (this.allowStep(req) === 'elsewhere') this.onOpenRequest(req.entry?.id ?? req.id);
+      else this.setTargetOpen(true);
+      return;
+    }
+    if (!this.online || this.busy) return;
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       switch (req.kind) {
         case 'permission': {
           const perm = req.entry?.permission;
@@ -799,8 +877,11 @@ export struct RequestDock {
     if (optionId.length === 0) return;
     this.busy = true;
     try {
+      this.confirmShown(req);
       await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
       this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
     } finally { this.busy = false; }
   }
 
@@ -811,10 +892,13 @@ export struct RequestDock {
     if (!this.online || this.busy || this.answersWait || perm === undefined || fb === undefined || trimmed.length === 0) return;
     this.busy = true;
     try {
+      this.confirmShown(req);
       await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
       this.planKeepMode = false;
       this.planFeedback = '';
       this.onAnswered();
+    } catch (err) {
+      this.dockError = (err as Error).message;
     } finally {
       this.busy = false;
     }
@@ -831,6 +915,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       const vis = isNewMarketListing(pub) ? this.pubVisibility : undefined;
       const notes = isNewMarketVersion(pub) ? this.pubNotes : undefined;
       const handle = needsHandle ? this.pubHandle.trim().replace(/^@/, '') : undefined;
@@ -849,6 +934,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       if (send) {
         await this.store.submitProblemReport(this.sessionId, rep.id, rep.details || rep.title, rep.error);
       } else {
@@ -871,6 +957,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshAccess(this.sessionId, req.entryId, decision, durationMinutes);
       this.onAnswered();
     } catch (err) {
@@ -890,6 +977,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshExec(this.sessionId, req.entryId, decision, canary, canaryAlias);
       this.onAnswered();
     } catch (err) {
@@ -904,6 +992,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await this.store.answerSshRollout(this.sessionId, req.entryId, decision);
       this.onAnswered();
     } catch (err) {
@@ -923,6 +1012,7 @@ export struct RequestDock {
     this.busy = true;
     this.dockError = '';
     try {
+      this.confirmShown(req);
       await submitDecisionAnswer(this.store, this.hostId, this.sessionId, req.entryId, kind, optionId, note);
       this.onAnswered();
     } catch (err) {
@@ -962,12 +1052,15 @@ export struct RequestDock {
     return '';
   }
 
-  private permissionDetailReason(perm: PermissionRequest): string {
-    const subj = permissionSubject(perm, this.folder);
-    if (perm.reason !== undefined && perm.reason.length > 0 && perm.reason !== subj) return perm.reason;
-    if (perm.description !== undefined && perm.description.length > 0 && perm.description !== subj) return perm.description;
-    if (perm.summary.length > 0 && perm.summary !== subj) return perm.summary;
-    return '';
+  private showsPermissionLine(): boolean {
+    const req = this.current();
+    return !this.inSheet && req !== undefined && req.kind === 'permission' && req.entry?.permission !== undefined;
+  }
+
+  /** A permission request short enough to stand whole in the line above the buttons, which then wraps. */
+  private lineFits(): boolean {
+    const perm = this.current()?.entry?.permission;
+    return this.showsPermissionLine() && perm !== undefined && permissionFitsLine(perm, this.folder);
   }
 
   private mainAction(req: OpenRequest): DockActionSpec | undefined {
@@ -975,53 +1068,36 @@ export struct RequestDock {
   }
 
   @Builder
-  private SheetPermissionPreview(perm: PermissionRequest) {
+  private SheetPermissionPreview() {
+    // Read here and not handed over: a builder keeps the values it was first called with.
     Column({ space: 8 }) {
-      if (perm.diff !== undefined) {
+      PermissionTargetBox({
+        request: this.current()!.entry!.permission!,
+        folder: this.folder,
+        open: this.targetOpen(),
+        palette: this.palette,
+        lang: this.lang,
+        textSizeIndex: this.textSizeIndex,
+        onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+      });
+      if (this.current()!.entry!.permission!.diff !== undefined) {
         Row({ space: 6 }) {
-          Text(permissionSubject(perm, this.folder))
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontFamily(MONO_FONT_FAMILY)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
-          Text(`+${perm.diff.added}`)
+          Text(`+${this.current()!.entry!.permission!.diff!.added}`)
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.added);
-          Text(`-${perm.diff.removed}`)
+          Text(`-${this.current()!.entry!.permission!.diff!.removed}`)
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.removed);
         }
-        .width('100%')
-        .alignItems(VerticalAlign.Center);
+        .width('100%');
 
-        Column() {
-          DiffBlock({ diff: perm.diff, palette: this.palette, textSizeIndex: this.textSizeIndex });
+        Scroll() {
+          DiffBlock({ diff: this.current()!.entry!.permission!.diff!, palette: this.palette, textSizeIndex: this.textSizeIndex });
         }
         .width('100%')
         .constraintSize({ maxHeight: 150 })
-        .clip(true);
-      } else if (permissionSubject(perm, this.folder).length > 0) {
-        Text(permissionSubject(perm, this.folder))
-          .fontSize(scaledFont(12.5, this.textSizeIndex))
-          .fontFamily(MONO_FONT_FAMILY)
-          .fontColor(this.palette.ink)
-          .maxLines(5)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-          .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-          .backgroundColor(this.palette.codeBlock)
-          .borderRadius(10)
-          .border({ width: 0.5, color: this.palette.lineSubtle });
-      }
-
-      if (this.permissionDetailReason(perm).length > 0) {
-        RequestReasonBar({
-          reason: this.permissionDetailReason(perm),
-          palette: this.palette,
-          textSizeIndex: this.textSizeIndex,
-        });
+        .align(Alignment.Top)
+        .scrollBar(BarState.On);
       }
     }
     .width('100%')
@@ -1038,10 +1114,20 @@ export struct RequestDock {
           .fontSize(scaledFont(14, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
-          .maxLines(1)
+          .maxLines(this.lineFits() ? 20 : 1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
-          .opacity(this.titleOpacity);
+          .opacity(this.titleOpacity)
+          .onClick((): void => { if (this.showsPermissionLine()) this.setTargetOpen(!this.targetOpen()); });
+
+        if (this.showsPermissionLine()) {
+          Stack({ alignContent: Alignment.Center }) {
+            KettuIcon({ icon: this.targetOpen() ? 'chevron-down' : 'chevron-up', iconSize: 13, tint: this.palette.ink2 });
+          }
+          .width(26)
+          .height(26)
+          .onClick((): void => { this.setTargetOpen(!this.targetOpen()); });
+        }
 
         if (this.permissionRiskTag(this.current()!).length > 0) {
           Text(this.permissionRiskTag(this.current()!))
@@ -1104,8 +1190,26 @@ export struct RequestDock {
       .width('100%')
       .alignItems(VerticalAlign.Center);
 
+      if (this.showsPermissionLine() && this.targetOpen()) {
+        Scroll() {
+          PermissionTargetBox({
+            request: this.current()!.entry!.permission!,
+            folder: this.folder,
+            open: true,
+            onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+            palette: this.palette,
+            lang: this.lang,
+            textSizeIndex: this.textSizeIndex,
+          });
+        }
+        .width('100%')
+        .constraintSize({ maxHeight: 240 })
+        .align(Alignment.Top)
+        .scrollBar(BarState.Auto);
+      }
+
       if (this.inSheet && this.current()!.kind === 'permission' && this.current()!.entry?.permission !== undefined) {
-        this.SheetPermissionPreview(this.current()!.entry!.permission!);
+        this.SheetPermissionPreview();
       }
 
       if (this.inSheet && this.current()!.kind === 'plan' &&
@@ -1403,6 +1507,7 @@ export struct RequestDock {
         } else if (this.current()!.kind === 'ssh_exec' && this.current()!.entry?.sshExec !== undefined) {
           SshExecDock({
             entry: this.current()!.entry!.sshExec!,
+            inSheet: this.inSheet,
             online: this.online,
             busy: this.busy,
             palette: this.palette,
@@ -1433,6 +1538,7 @@ export struct RequestDock {
         } else if (this.current()!.kind === 'ssh_rollout' && this.current()!.entry?.sshExec !== undefined) {
           SshRolloutDock({
             entry: this.current()!.entry!.sshExec!,
+            inSheet: this.inSheet,
             online: this.online,
             busy: this.busy,
             palette: this.palette,
@@ -1514,9 +1620,29 @@ export struct RequestDock {
             .padding(8)
             .borderRadius(10)
             .backgroundColor(this.palette.subtle);
+          } else if (this.current()!.kind === 'project_hooks' && this.current()!.entry?.projectHooks !== undefined) {
+            Scroll() {
+              ExpandableCode({
+                content: entryCommandText(this.current()!.entry),
+                open: this.targetOpen(),
+                palette: this.palette,
+                lang: this.lang,
+                textSizeIndex: this.textSizeIndex,
+                onOpenChange: (open: boolean): void => this.setTargetOpen(open),
+              });
+            }
+            .width('100%')
+            .constraintSize({ maxHeight: 200 })
+            .align(Alignment.Top)
+            .scrollBar(BarState.Auto)
+            .padding(10)
+            .backgroundColor(this.palette.codeBlock)
+            .borderRadius(11);
           } else if (this.current()!.kind === 'mcp_change' && this.current()!.entry?.mcpChange !== undefined) {
             McpChangeDock({
               entry: this.current()!.entry!.mcpChange!,
+              open: this.targetOpen(),
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
@@ -1524,6 +1650,8 @@ export struct RequestDock {
           } else if (this.current()!.kind === 'project_mcp' && this.current()!.entry?.projectMcp !== undefined) {
             ProjectSettingsDock({
               entry: this.current()!.entry!.projectMcp!,
+              open: this.targetOpen(),
+              onOpenChange: (open: boolean): void => this.setTargetOpen(open),
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,

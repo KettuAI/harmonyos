@@ -868,7 +868,7 @@ export struct SessionDetailPage {
     const rev = this.store.swarmRevision;
     if (rev < 0) return [];
     const fallback = workbenchSwarmCopy(this.strings.language).swarmApprovalFallbackTitle;
-    return this.store.swarmApprovalsFor(this.sessionId, fallback);
+    return this.store.swarmApprovalsFor(this.sessionId, fallback, this.strings.language === 'zh-CN');
   }
 
   private swarmActivityCounts(): SwarmActivityCounts {
@@ -2050,6 +2050,7 @@ export struct SessionDetailPage {
               isDark: this.isDark,
               hideReplyInstead: this.isBotWorkSession(),
               onReplyInstead: (): void => { this.suppressedDockSignature = this.dockSignature(); },
+              onOpenRequest: (entryId: string): void => this.jumpToOutlineEntry(entryId),
               onOpenDecisionCompare: (decEntry: DecisionEntry, selectedOptionId: string): void => {
                 this.compareDecision = decEntry;
                 this.compareInitialOptionId = selectedOptionId;

@@ -11,7 +11,9 @@ import { KeyboardAvoidMode, window } from '@kit.ArkUI';
 import {
   AccountViewState,
   initialAccountState,
+  isDestructivePermission,
   isQuietTurnNotice,
+  permissionNotice,
   planExternalSession,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
@@ -1730,7 +1732,11 @@ struct Index {
         it.sessionId === fullSessionId &&
         (link.requestId === undefined || it.request?.id === link.requestId || it.request?.entry?.permission?.requestId === link.requestId));
       const perm = targetItem?.request?.entry?.permission;
-      if (perm !== undefined) {
+      // The request may have changed since the notification was posted, so the same rule decides again.
+      const mayAnswer = perm !== undefined && (action === 'deny' ||
+        (link.requestId !== undefined && !isDestructivePermission(perm) &&
+          permissionNotice(perm, targetItem?.folder ?? '', this.strings().language === 'zh-CN').allowOnce));
+      if (perm !== undefined && mayAnswer) {
         const chosen = this.pickNotificationPermissionOption(perm.options, action === 'allow');
         if (chosen !== undefined) {
           await this.store.resolvePermission(fullSessionId, perm.requestId, chosen.optionId);

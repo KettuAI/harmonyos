@@ -1,8 +1,16 @@
 // Bot approval views & live work strip — 1:1 port of Kettu for iOS
 // BotNeedsApprovalCard (BotsListView.swift), BotWorkApprovalDock & BotLiveWorkStrip (BotChatView.swift).
 
-import { AnswerPause, isExternalBotSource, pagerIndex } from '@kettu/kit';
-import type { AskedRequest, BotRequest } from '@kettu/kit';
+import {
+  AnswerPause,
+  dockAllowStep,
+  isExternalBotSource,
+  mayAllowPermission,
+  pagerIndex,
+  permissionOpenKey,
+  targetInSight,
+} from '@kettu/kit';
+import type { AllowStep, AskedRequest, BotRequest, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
@@ -14,6 +22,7 @@ import { scaledFont } from '../theme/Typography';
 import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotSourceBadge } from './BotBadges';
 import { KettuIcon } from './KettuIcon';
+import { PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 
 /** What the card of `item` asks; `ask` is read from the computer after the item is listed. */
@@ -47,6 +56,7 @@ export struct BotNeedsApprovalCard {
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
   });
+  @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
 
   aboutToAppear(): void {
@@ -89,7 +99,19 @@ export struct BotNeedsApprovalCard {
     this.onItemsChanged();
   }
 
+  private isOpen(permission: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(permission);
+  }
+
+  private setOpen(open: boolean): void {
+    const permission = this.currentAsk()?.permission;
+    this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+  }
+
+  /** Until the whole request can be read here, the button opens the session instead. */
   private canDirectApprove(ask: PendingBotAsk): boolean {
+    if (ask.permission !== undefined &&
+      !mayAllowPermission(ask.permission, this.isOpen(ask.permission) ? 'open' : 'box')) return false;
     return ask.kind === 'bot_change' || ask.kind === 'bot_target_access' || ask.approveOptionId !== undefined;
   }
 
@@ -105,7 +127,7 @@ export struct BotNeedsApprovalCard {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy || this.answersWait) return;
+    if (this.busy || this.answersWait || (approve && !this.canDirectApprove(ask))) return;
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
@@ -174,13 +196,31 @@ export struct BotNeedsApprovalCard {
 
         Column({ space: 3 }) {
           if (this.currentAsk() !== undefined) {
-            Text(this.currentAsk()!.headline)
+            if (this.currentAsk()!.permission !== undefined) {
+              Scroll() {
+                PermissionTargetBox({
+                  request: this.currentAsk()!.permission!,
+                  open: this.isOpen(this.currentAsk()!.permission!),
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onOpenChange: (open: boolean): void => this.setOpen(open),
+                });
+              }
               .opacity(this.titleOpacity)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+              .width('100%')
+              .constraintSize({ maxHeight: 260 })
+              .align(Alignment.Top)
+              .scrollBar(BarState.Auto);
+            } else {
+              Text(this.currentAsk()!.headline)
+                .opacity(this.titleOpacity)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
             if (this.current()!.title.length > 0) {
               Text(this.current()!.title)
                 .fontSize(scaledFont(11.5, this.store.textSizeIndex))
@@ -326,6 +366,7 @@ export struct BotWorkApprovalDock {
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
   });
+  @State openedKey: string = '';
   onOpenSession: (fullSessionId: string) => void = () => {};
   onReplyInstead: () => void = () => {};
 
@@ -372,7 +413,24 @@ export struct BotWorkApprovalDock {
     this.onItemsChanged();
   }
 
+  private isOpen(permission: PermissionRequest): boolean {
+    return this.openedKey === permissionOpenKey(permission);
+  }
+
+  private setOpen(open: boolean): void {
+    const permission = this.currentAsk()?.permission;
+    this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+  }
+
+  private allowStep(ask: PendingBotAsk): AllowStep {
+    if (ask.permission === undefined) return 'now';
+    return dockAllowStep(ask.permission, 'box', this.isOpen(ask.permission), targetInSight(permissionOpenKey(ask.permission)));
+  }
+
+  /** Without the whole request there is nothing to allow here, and the button opens the session instead. */
   private canDirectApprove(ask: PendingBotAsk): boolean {
+    const step = this.allowStep(ask);
+    if (step === 'elsewhere' || step === 'never') return false;
     return ask.kind === 'bot_change' || ask.kind === 'bot_target_access' || ask.approveOptionId !== undefined;
   }
 
@@ -388,7 +446,11 @@ export struct BotWorkApprovalDock {
   }
 
   private async answer(ask: PendingBotAsk, approve: boolean, overrideOptionId?: string): Promise<void> {
-    if (this.busy || this.answersWait) return;
+    if (this.busy || this.answersWait || (approve && !this.canDirectApprove(ask))) return;
+    if (approve && this.allowStep(ask) === 'open') {
+      this.setOpen(true);
+      return;
+    }
     this.busy = true;
     try {
       await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
@@ -457,13 +519,31 @@ export struct BotWorkApprovalDock {
 
         Column({ space: 4 }) {
           if (this.currentAsk() !== undefined) {
-            Text(this.currentAsk()!.headline)
+            if (this.currentAsk()!.permission !== undefined) {
+              Scroll() {
+                PermissionTargetBox({
+                  request: this.currentAsk()!.permission!,
+                  open: this.isOpen(this.currentAsk()!.permission!),
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                  onOpenChange: (open: boolean): void => this.setOpen(open),
+                });
+              }
               .opacity(this.titleOpacity)
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink)
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+              .width('100%')
+              .constraintSize({ maxHeight: 260 })
+              .align(Alignment.Top)
+              .scrollBar(BarState.Auto);
+            } else {
+              Text(this.currentAsk()!.headline)
+                .opacity(this.titleOpacity)
+                .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.ink)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
             if (this.current()!.title.length > 0) {
               Text(this.current()!.title)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))

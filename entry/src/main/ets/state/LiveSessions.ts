@@ -16,7 +16,7 @@ import type {
   HostLoad, HostNotificationsPatch, HostNotificationsState, HostPairingLinkState, HostRemoteOverview,
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
-  MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
+  McpToolRef, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
   MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
   PendingPairingRequest, PendingSessionProvider, PermissionOption,
@@ -39,9 +39,10 @@ import type {
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
-  buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams,
+  buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
+  permissionCommandOf,
   parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
   registerKettuEvent, registerSessionContinuesAt,
@@ -1375,6 +1376,13 @@ function imageBlobRefs(value: unknown): ImageBlobRef[] {
   return refs;
 }
 
+function parseMcpToolRef(value: unknown): McpToolRef | undefined {
+  const raw = optionalObject(value);
+  const server = text(raw?.server);
+  const tool = text(raw?.tool);
+  return server.length > 0 && tool.length > 0 ? { server, tool } : undefined;
+}
+
 function parseToolInputDigest(value: unknown): ToolInputDigest | undefined {
   const raw = optionalObject(value);
   if (raw === undefined) return undefined;
@@ -1744,16 +1752,25 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     }
     const output = contentText(raw.content);
     const locations = Array.isArray(raw.locations) ? raw.locations : [];
-    const command = text(params?.command) || text(params?.cmd) || text(raw.command);
+    // What the computer sent as the command, and nothing else, is the command: neither a path nor the
+    // agent's description of the call stands in for it.
+    const command = category === 'execute' ? commandOfInput(input) || text(raw.command)
+      : text(params?.command) || text(params?.cmd) || text(raw.command);
     const sshBuiltIn = parseSshBuiltInTool(text(raw.title), input);
     const target = (sshBuiltIn !== null && sshBuiltIn.summary.length > 0 ? sshBuiltIn.summary : '') ||
       command || text(optionalObject(locations[0])?.path) || text(params?.file_path) ||
-      text(params?.path) || text(params?.query) || text(params?.pattern) || text(params?.url) || text(raw.description) ||
-      (category === 'execute' && params === undefined ? input : '');
+      text(params?.path) || text(params?.query) || text(params?.pattern) || text(params?.url) ||
+      (category === 'execute' ? '' : text(raw.description));
     const detail = diffs(raw.content);
     const toolStatus: ToolStatus = raw.status === 'completed' ? 'done' :
       raw.status === 'failed' ? 'error' : raw.status === 'cancelled' ? 'cancelled' :
         raw.status === 'pending' ? 'pending' : 'running';
+    const locationPaths: string[] = [];
+    for (const locVal of locations) {
+      const locPath = text(optionalObject(locVal)?.path);
+      if (locPath.length > 0) locationPaths.push(locPath);
+    }
+    const rawInputDigest = parseToolInputDigest(raw.rawInputDigest);
     const permission = optionalObject(raw.permission);
     const answered = optionalObject(raw.permissionResult);
     const askedElicitation = parseAskedElicitation(raw.elicitation);
@@ -1845,6 +1862,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
         ? { markdown: text(pendingPlanObj.markdown), previous: typeof pendingPlanObj.previous === 'string' ? pendingPlanObj.previous : undefined }
         : undefined;
       const planVersion = optionalNumber(raw.planVersion);
+      const mcpTool = parseMcpToolRef(permission?.mcpTool);
       const elicitation = parsePendingElicitation(permission?.elicitation);
       const isElicitation = elicitation !== undefined && elicitation.kind !== 'other' || askedElicitation !== undefined;
       return {
@@ -1860,9 +1878,12 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
           risk: parsePermissionRisk(permission?.risk),
           risky: typeof permission?.risky === 'boolean' ? permission.risky : undefined,
           reason: text(permission?.reason) || undefined,
-          command: category === 'execute' ? target || undefined : undefined,
-          filePath: text(optionalObject(locations[0])?.path) || undefined,
+          command: permissionCommandOf(category, text(raw.title), input || text(raw.command), mcpTool),
+          filePath: locationPaths[0],
+          locationPaths: locationPaths.length > 0 ? locationPaths : undefined,
+          mcpTool,
           rawInput: input || undefined,
+          rawInputDigest: input.length === 0 ? rawInputDigest : undefined,
           description: text(raw.description) || undefined,
           questionText: text(raw.question) || undefined,
           diff: detail[0],
@@ -1897,12 +1918,6 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       };
     }
     const workflowSuggestionId = extractWorkflowSuggestionId(raw, output);
-    const locationPaths: string[] = [];
-    for (const locVal of locations) {
-      const locPath = text(optionalObject(locVal)?.path);
-      if (locPath.length > 0) locationPaths.push(locPath);
-    }
-    const rawInputDigest = parseToolInputDigest(raw.rawInputDigest);
     const contentDigests = parseToolContentDigests(raw.content);
     const digestedDiffPaths: string[] = [];
     if (Array.isArray(raw.digestedDiffPaths)) {
