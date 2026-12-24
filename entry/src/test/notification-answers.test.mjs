@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
+import * as lockRules from '../main/ets/state/SecurityLockModel.ts';
 
 const at = (path) => new URL(`../main/ets/${path}`, import.meta.url);
 const read = (path) => readFileSync(at(path), 'utf8');
@@ -403,4 +404,177 @@ test('a request without an id is no request of a notification', () => {
   const nameless = permission('');
   assert.equal(answers.noticedRequest([nameless], 'mac/s1', ''), undefined);
   assert.equal(answers.noticedRequest([permission()], 'mac/s1', 'req-1')?.sessionId, 'mac/s1');
+});
+
+const MINUTE = 60_000;
+const ANSWER = [['permission', 'mac/s1', 'req-1', 'no']];
+
+/**
+ * The app with its lock on, moved by the calls the system makes: whatever is stored for the page reaches
+ * it at once, and the prompt that asks who is there ends as the test says.
+ */
+async function lockable(timeoutMs, { waiting = permission(), enabled = true } = {}) {
+  const on = phone();
+  const app = on.start([waiting]);
+  await app.post(app.items);
+  const clock = { now: 1_000 };
+  const prefs = { lockEnabled: enabled, lockTimeoutMs: timeoutMs };
+  const prompt = { result: lockRules.USER_AUTH_SUCCESS, shown: 0 };
+  const { ability, page } = app;
+  const watched = {
+    kettu_security_lock_state: (value) => { page.security = value; page.onSecurityChange(); },
+    pairing: (value) => { page.pendingPairingLink = value; page.consumePairingLink(); },
+    page: (value) => { page.pendingDeepLink = value; page.consumeDeepLink(); },
+    press: (value) => { page.pendingNotificationAction = value; page.consumeNotificationAction(); },
+  };
+  const AppStorage = { setOrCreate: (key, value) => watched[key]?.(value) };
+  const names = {
+    ...kit, ...lockRules, AppStorage, hilog: { info() {}, warn() {} },
+    preferences: { getPreferencesSync: () => ({ getSync: (key, fallback) => prefs[key] ?? fallback }) },
+    systemDateTime: { getUptime: () => clock.now, TimeType: {} },
+    cryptoFramework: { createRandom: () => ({ generateRandomSync: () => ({ data: new Uint8Array(16) }) }) },
+    userAuth: {
+      AuthTrustLevel: { ATL1: 10_000, ATL2: 20_000 }, UserAuthType: { PIN: 1, FACE: 2, FINGERPRINT: 4 },
+      getAvailableStatus: () => {},
+      getUserAuthInstance: () => {
+        let told;
+        return {
+          on: (_type, callback) => { told = callback; }, off: () => {},
+          start: () => { prompt.shown += 1; told.onResult({ result: prompt.result }); },
+        };
+      },
+    },
+  };
+  const lock = run(strip(read('state/SecurityLockStore.ets').replace(/^export \{.*\};$/gm, '')), names, 'securityLock');
+  const Page = part('pages/Index.ets', '  onSecurityChange', '  private lastDemoSeq', {});
+  const Pairing = part('pages/Index.ets', '  consumePairingLink', '  private qualifyDeepLinkSessionId', {});
+  Object.assign(page, {
+    pendingPairingLink: '', syncActiveMainTab() {},
+    onSecurityChange: Page.prototype.onSecurityChange, consumePairingLink: Pairing.prototype.consumePairingLink,
+  });
+  app.store.openPairingSheet = () => {};
+  app.store.submitPairingLink = async (link) => { app.done.push(['pair', link]); };
+
+  const Life = part('entryability/EntryAbility.ets', '  onNewWant(', '  onDestroy(', {
+    ...names, securityLock: lock, accountSession: { completeSignIn: async () => false },
+    notificationController: app.controller, refreshAccount: async () => {}, relayRegions: { setForeground() {} },
+    inlineMathStore: { retryRetainedFailures() {} }, HOST_FOREGROUND_KEY: 'front', APP_INACTIVE_PRIVACY_KEY: 'veil',
+  });
+  const Incoming = part('entryability/EntryAbility.ets', '  private captureIncomingWant', '\n}\n', {
+    ...kit, AppStorage, notificationController: app.controller,
+    PENDING_PAIRING_LINK_KEY: 'pairing', PENDING_DEEP_LINK_KEY: 'page', PENDING_NOTIFICATION_ACTION_KEY: 'press',
+  });
+  for (const name of ['onNewWant', 'completeSignInFrom', 'onForeground', 'onBackground']) ability[name] = Life.prototype[name];
+  ability.captureIncomingWant = Incoming.prototype.captureIncomingWant;
+  Object.assign(ability, { captureDemoLaunch() {}, syncNetwork() {} });
+
+  const settle = () => new Promise((rest) => setTimeout(rest, 0));
+  return {
+    ...app, on, lock, clock, prompt, settle,
+    launch: async (want) => { lock.initialize({}); ability.captureIncomingWant(want ?? {}); ability.onForeground(); await settle(); },
+    /** Leaves for `away`, and is brought back by `want`; `seen` is what was done before the app is in front. */
+    back: async (away, want) => {
+      ability.onBackground();
+      clock.now += away;
+      ability.onNewWant(want, {});
+      await settle();
+      const seen = [...app.done];
+      ability.onForeground();
+      await settle();
+      return seen;
+    },
+    unlock: async (result = lockRules.USER_AUTH_SUCCESS) => { prompt.result = result; const outcome = await lock.unlock('Kettu'); await settle(); return outcome; },
+  };
+}
+
+/** The app in use, after its owner has unlocked it. */
+async function inUse(timeoutMs, more) {
+  const app = await lockable(timeoutMs, more);
+  await app.launch();
+  await app.unlock();
+  assert.equal(app.page.security.locked, false);
+  return app;
+}
+
+const typed = (want, text) => ({ ...want, parameters: { ...want.parameters, key: 'kettuReplyText', data: text } });
+const PAIRING = 'https://kettu.sh/pair#v=3&k=abc';
+const INCOMING = [
+  ['Allow', permission, (app) => app.on.button('notifActionAllowOnce'), [['permission', 'mac/s1', 'req-1', 'yes']]],
+  ['Deny', permission, (app) => app.on.button('notifActionDeny'), ANSWER],
+  ['a reply', question, (app) => typed(app.on.button('notifActionReply'), 'On dev'), [['question', 'mac/s1', 'ask-1', 'On dev']]],
+  ['a link to a session', permission, () => ({ uri: kit.buildNotificationDeepLinkUri({ kind: 'session', hostId: 'mac', sessionId: 's1' }) }), [['open', 'mac/s1', '']]],
+  ['a pairing link', permission, () => ({ uri: PAIRING }), [['pair', PAIRING]]],
+];
+
+for (const [name, waiting, wantOf, done] of INCOMING) {
+  test(`${name}: the app asks for its lock first, and goes on once it is unlocked`, async () => {
+    for (const [timeoutMs, away] of [[0, 0], [0, 5_000], [MINUTE, MINUTE], [MINUTE, 5 * MINUTE]]) {
+      const app = await inUse(timeoutMs, { waiting: waiting() });
+      assert.deepEqual(await app.back(away, wantOf(app)), [], `away for ${away}, locks after ${timeoutMs}`);
+      assert.equal(app.page.security.locked, true);
+      assert.deepEqual(app.done, []);
+      assert.equal(await app.unlock(), 'success');
+      assert.deepEqual(app.done, done);
+    }
+  });
+
+  test(`${name}: nothing is done while the app stays locked`, async () => {
+    for (const result of [lockRules.USER_AUTH_CANCELED, lockRules.USER_AUTH_FAIL, lockRules.USER_AUTH_LOCKED]) {
+      const app = await inUse(0, { waiting: waiting() });
+      await app.back(5_000, wantOf(app));
+      assert.notEqual(await app.unlock(result), 'success');
+      assert.equal(app.page.security.locked, true);
+      assert.deepEqual(app.done, []);
+      assert.equal(app.items.length, 1, 'the request still waits');
+      await app.unlock();
+      assert.deepEqual(app.done, done);
+    }
+  });
+
+  test(`${name}: back before the time is up, it is done at once`, async () => {
+    const app = await inUse(MINUTE, { waiting: waiting() });
+    const shown = app.prompt.shown;
+    assert.deepEqual(await app.back(MINUTE - 1, wantOf(app)), done);
+    assert.equal(app.page.security.locked, false);
+    assert.equal(app.prompt.shown, shown);
+
+    const off = await lockable(0, { waiting: waiting(), enabled: false });
+    await off.launch();
+    assert.deepEqual(await off.back(5 * MINUTE, wantOf(off)), done, 'without a lock');
+  });
+
+  test(`${name}: an app that starts, or is locked already, waits for its unlock`, async () => {
+    const cold = await lockable(MINUTE, { waiting: waiting() });
+    await cold.launch(wantOf(cold));
+    assert.deepEqual(cold.done, []);
+    await cold.unlock();
+    assert.deepEqual(cold.done, done);
+
+    const locked = await lockable(MINUTE, { waiting: waiting() });
+    await locked.launch();
+    assert.deepEqual(await locked.back(1, wantOf(locked)), []);
+    assert.deepEqual(locked.done, []);
+    await locked.unlock();
+    assert.deepEqual(locked.done, done);
+  });
+}
+
+test('the app in front is not locked by what comes in', async () => {
+  const app = await inUse(0);
+  app.clock.now += 5 * MINUTE;
+  app.ability.onNewWant(app.on.button('notifActionDeny'), {});
+  await app.settle();
+  assert.equal(app.page.security.locked, false);
+  assert.deepEqual(app.done, ANSWER);
+});
+
+test('the time away counts on until the app is in front', async () => {
+  const app = await inUse(MINUTE);
+  app.ability.onBackground();
+  app.clock.now += MINUTE - 1;
+  app.ability.onNewWant({}, {});
+  assert.equal(app.page.security.locked, false);
+  app.clock.now += 1;
+  app.ability.onForeground();
+  assert.equal(app.page.security.locked, true);
 });
