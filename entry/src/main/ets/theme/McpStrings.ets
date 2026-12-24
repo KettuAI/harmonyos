@@ -176,6 +176,17 @@ export interface McpStrings {
   terminalDriftKeepFile: string;
   terminalDriftUseKettu: string;
   terminalDriftApply: string;
+  terminalDriftIntro: string;
+  terminalDriftChanged: string;
+  terminalDriftRemoved: string;
+  terminalDriftLeaveOut: string;
+  terminalDriftHasKey: string;
+  terminalDriftFileRuns: string;
+  terminalDriftAppGone: string;
+  terminalDriftTerminalGone: string;
+  terminalDriftUnreadable: string;
+  terminalDriftThroughKettu: string;
+  terminalDriftBackup: string;
   terminalRestoreTitle: string;
   terminalRestoreAction: string;
   terminalNoBackups: string;
@@ -359,9 +370,20 @@ const EN: McpStrings = {
   terminalOffTitle: 'Turn off sync for {name}',
   terminalOffAction: 'Turn off & restore',
   terminalDriftTitle: 'Resolve config drift · {name}',
-  terminalDriftKeepFile: 'Keep file',
-  terminalDriftUseKettu: 'Use Kettu',
-  terminalDriftApply: 'Resolve drift',
+  terminalDriftKeepFile: 'Keep the file’s version',
+  terminalDriftUseKettu: 'Put Kettu’s back',
+  terminalDriftApply: 'Apply choices',
+  terminalDriftIntro: 'In {file}, entries Kettu wrote were changed outside Kettu. Kettu won’t change them back on its own.',
+  terminalDriftChanged: 'Changed',
+  terminalDriftRemoved: 'Removed',
+  terminalDriftLeaveOut: 'Leave it out',
+  terminalDriftHasKey: 'has a key',
+  terminalDriftFileRuns: '{name} runs it itself, and Kettu lists it under Found elsewhere',
+  terminalDriftAppGone: '{name} goes without this server',
+  terminalDriftTerminalGone: '{name} goes without this server in a terminal',
+  terminalDriftUnreadable: 'What the file has now can’t be read. Look at it on the computer before you choose.',
+  terminalDriftThroughKettu: '{name} gets it through Kettu again',
+  terminalDriftBackup: 'Kettu backs up the file again before it writes.',
   terminalRestoreTitle: 'Backups · {name}',
   terminalRestoreAction: 'Restore',
   terminalNoBackups: 'No backups recorded yet.',
@@ -544,9 +566,20 @@ const ZH: McpStrings = {
   terminalOffTitle: '关闭 {name} 同步',
   terminalOffAction: '关闭并还原',
   terminalDriftTitle: '解决配置漂移 · {name}',
-  terminalDriftKeepFile: '保留文件',
-  terminalDriftUseKettu: '使用 Kettu',
-  terminalDriftApply: '解决漂移',
+  terminalDriftKeepFile: '保留文件里的版本',
+  terminalDriftUseKettu: '改回 Kettu 的',
+  terminalDriftApply: '应用选择',
+  terminalDriftIntro: '{file} 里有 Kettu 写的条目在 Kettu 之外被改过。Kettu 不会自己改回去。',
+  terminalDriftChanged: '已改动',
+  terminalDriftRemoved: '已移除',
+  terminalDriftLeaveOut: '不要了',
+  terminalDriftHasKey: '带密钥',
+  terminalDriftFileRuns: '{name} 自己运行它，Kettu 把它列在“在其他工具中发现”里',
+  terminalDriftAppGone: '{name} 不再有这个服务器',
+  terminalDriftTerminalGone: '终端里的 {name} 不再有这个服务器',
+  terminalDriftUnreadable: '读不出文件里现在的内容。先在电脑上看一下再选。',
+  terminalDriftThroughKettu: '{name} 重新经过 Kettu 用它',
+  terminalDriftBackup: 'Kettu 写入之前会再备份一次。',
   terminalRestoreTitle: '配置备份 · {name}',
   terminalRestoreAction: '恢复',
   terminalNoBackups: '暂无备份记录。',
