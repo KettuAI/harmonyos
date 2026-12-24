@@ -113,25 +113,31 @@ export struct SwarmMemberDMPage {
     this.sending = true;
     this.draft = '';
     try {
-      await this.store.requestHost(
-        this.hostId,
-        'sessions.prompt',
-        buildSwarmDirectMessageParams(rawMemberSid, text),
-      );
-      const now = new Date();
-      const h = now.getHours();
-      const m = now.getMinutes();
-      this.sentMessages = this.sentMessages.concat([{
-        id: `${Date.now()}:${this.sentMessages.length}`,
-        text,
-        time: `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}`,
-      }]);
+      await this.store.sendOnce(this.hostId, 'direct', rawMemberSid, [text], async (requestId: string): Promise<void> => {
+        await this.store.requestHost(
+          this.hostId, 'sessions.prompt', buildSwarmDirectMessageParams(rawMemberSid, text, requestId));
+      }, (): void => {
+        this.showSent(text);
+        if (this.draft === text) this.draft = '';
+      });
+      this.showSent(text);
     } catch (err) {
       this.draft = text;
-      this.store.showToast(err instanceof Error ? err.message : String(err));
+      this.store.showToast(this.store.sendFailureWords(this.hostId, err as Error, this.language));
     } finally {
       this.sending = false;
     }
+  }
+
+  private showSent(text: string): void {
+    const now = new Date();
+    const h = now.getHours();
+    const m = now.getMinutes();
+    this.sentMessages = this.sentMessages.concat([{
+      id: `${Date.now()}:${this.sentMessages.length}`,
+      text,
+      time: `${h < 10 ? '0' : ''}${h}:${m < 10 ? '0' : ''}${m}`,
+    }]);
   }
 
   private memberMenu(): MenuElement[] {

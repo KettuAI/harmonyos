@@ -333,6 +333,9 @@ export struct OverviewPage {
           3,
         );
       }
+      const goneText = this.store.requestsGoneText();
+      const gone = Object.values(outcome.failures).filter((text: string): boolean => text === goneText).length;
+      if (gone > 0) this.store.showToast(this.store.requestsGoneText(gone));
       this.exitSelection();
       this.store.refreshPendingAsks();
     } finally {
@@ -397,7 +400,7 @@ export struct OverviewPage {
     items.push({
       value: s.menuRefresh,
       action: (): void => {
-        this.store.refreshPendingAsks();
+        this.store.requestsCameUp();
         void this.store.refreshAgentInbox(scope);
         this.store.ensureOverviewUsageLimits();
         this.store.showToast(s.toastRefreshed);
