@@ -6,6 +6,16 @@ export type SnapshotPixelFormat = 'bgra' | 'rgba';
 export type SnapshotVerifyResult = 'ok' | 'stale' | 'blank';
 
 export const MAX_INLINE_MATH_TRANSIENT_RETRIES = 3;
+export const DEFAULT_USER_MATH_WIDTH_VP = 300;
+export const DEFAULT_BLOCK_MATH_WIDTH_VP = 320;
+export const MAX_MATH_SNAPSHOT_PIXELS = 8_000_000;
+export const MAX_MATH_SNAPSHOT_WIDTH_PX = 8192;
+export const MAX_MATH_SNAPSHOT_HEIGHT_PX = 4096;
+
+export interface MathSnapshotSize {
+  pxW: number;
+  pxTotalH: number;
+}
 
 export interface SentinelRgb {
   r: number;
@@ -30,6 +40,7 @@ export interface InlineMathCacheEntry<TImage> {
   heightVp: number;
   errorStart: number;
   isParseError: boolean;
+  sourceFallback?: boolean;
   errorMessage?: string;
 }
 
@@ -167,6 +178,77 @@ export function verifyMathSnapshotBuffer(
   return 'blank';
 }
 
+/**
+ * Resolves the available horizontal layout width for math sizing:
+ * - An explicit outer `availableWidthVp` always wins when valid.
+ * - User bubbles (`user === true`) size to `auto`, so their own measured width reflects current
+ *   content rather than available space and falls back to `DEFAULT_USER_MATH_WIDTH_VP` when no
+ *   outer width is passed.
+ * - Full-width blocks (`user === false`) use their own measured container width.
+ */
+export function resolveMathContainerWidthVp(
+  user: boolean,
+  measuredWidthVp: number,
+  availableWidthVp: number = 0,
+): number {
+  if (Number.isFinite(availableWidthVp) && availableWidthVp >= 120) {
+    return availableWidthVp;
+  }
+  if (user) {
+    return DEFAULT_USER_MATH_WIDTH_VP;
+  }
+  return Number.isFinite(measuredWidthVp) && measuredWidthVp >= 120
+    ? measuredWidthVp
+    : DEFAULT_BLOCK_MATH_WIDTH_VP;
+}
+
+/** Computes the maximum inline math width inside a container with the given horizontal indent. */
+export function maxInlineMathWidthVp(containerWidthVp: number, indentVp: number): number {
+  return Math.max(100, Math.floor(containerWidthVp - indentVp));
+}
+
+/** Quantizes container width into 8vp buckets so minor sub-pixel jitter does not rebuild math blocks. */
+export function mathWidthBucket(widthVp: number): number {
+  const safe = Number.isFinite(widthVp) && widthVp > 0 ? widthVp : 0;
+  return Math.round(safe / 8);
+}
+
+/**
+ * Appends the container width bucket ONLY when `spansToken` is non-empty (meaning the paragraph
+ * contains inline math), so plain text paragraphs do not rebuild on layout width changes.
+ */
+export function appendInlineMathWidthBucket(spansToken: string, containerWidthVp: number): string {
+  if (spansToken.length === 0) return '';
+  return `${spansToken}|W:${mathWidthBucket(containerWidthVp)}`;
+}
+
+/**
+ * Computes physical snapshot pixel dimensions for an off-screen math formula.
+ * Returns `undefined` when the snapshot would exceed the pixel or edge budget so the host
+ * falls back cleanly to readable source text instead of allocating oversized bitmaps.
+ */
+export function computeMathSnapshotSize(
+  widthVp: number,
+  totalHeightVp: number,
+  density: number,
+  maxPixels: number = MAX_MATH_SNAPSHOT_PIXELS,
+): MathSnapshotSize | undefined {
+  if (!Number.isFinite(widthVp) || !Number.isFinite(totalHeightVp) || widthVp <= 0 || totalHeightVp <= 0) {
+    return undefined;
+  }
+  const safeDensity = Number.isFinite(density) && density > 0 ? Math.max(1, Math.min(4, density)) : 2;
+  const pxW = Math.max(1, Math.ceil(widthVp * safeDensity));
+  const pxTotalH = Math.max(1, Math.ceil(totalHeightVp * safeDensity));
+  if (
+    pxW > MAX_MATH_SNAPSHOT_WIDTH_PX ||
+    pxTotalH > MAX_MATH_SNAPSHOT_HEIGHT_PX ||
+    pxW * pxTotalH > maxPixels
+  ) {
+    return undefined;
+  }
+  return { pxW, pxTotalH };
+}
+
 /** Scales an inline math image proportionally to fit within `maxWidthVp`. */
 export function fitInlineMathSize(
   widthVp: number,
@@ -236,9 +318,10 @@ export class InlineMathCache<TImage> {
     const key = buildInlineMathKey(cleanTex, colorHex, fontSizeVp, dark, display);
     const existing = this.entries.get(key);
     if (existing !== undefined) {
-      // Genuine KaTeX syntax errors (`isParseError: true`), in-flight pending items, and ready
-      // bitmaps hit the cache; transient snapshot timeouts (`isParseError: false`) are re-queued.
-      if (existing.status !== 'failed' || existing.isParseError) {
+      // Genuine KaTeX syntax errors (`isParseError: true`), deliberate source fallbacks (e.g.
+      // oversized pixel budget), in-flight pending items, and ready bitmaps hit the cache;
+      // transient snapshot timeouts (`isParseError: false` without `sourceFallback`) are re-queued.
+      if (existing.status !== 'failed' || existing.isParseError || existing.sourceFallback === true) {
         this.entries.delete(key);
         this.entries.set(key, existing);
         return false;
@@ -308,7 +391,7 @@ export class InlineMathCache<TImage> {
       return false;
     }
     const cur = this.entries.get(req.key);
-    if (cur === undefined || cur.status !== 'failed' || cur.isParseError) {
+    if (cur === undefined || cur.status !== 'failed' || cur.isParseError || cur.sourceFallback === true) {
       return false;
     }
     this.entries.set(req.key, {
@@ -341,7 +424,7 @@ export class InlineMathCache<TImage> {
       const key = retainedKeys[i];
       if ((this.refCounts.get(key) ?? 0) <= 0) continue;
       const cur = this.entries.get(key);
-      if (cur === undefined || cur.status !== 'failed' || cur.isParseError) continue;
+      if (cur === undefined || cur.status !== 'failed' || cur.isParseError || cur.sourceFallback === true) continue;
       const spec = this.requestSpecs.get(key);
       if (spec === undefined) continue;
       this.entries.set(key, {
@@ -412,6 +495,27 @@ export class InlineMathCache<TImage> {
       failedEntry.errorMessage = errorMessage;
     }
     this.entries.set(key, failedEntry);
+    this.evictIfNeeded();
+    this.revision += 1;
+    return this.revision;
+  }
+
+  /** Settles a formula into a non-retrying readable source fallback (e.g. when exceeding the snapshot pixel budget). */
+  resolveSourceFallback(key: string): number {
+    const prev = this.entries.get(key);
+    if (prev !== undefined && prev.image !== undefined && this.onDisposeImage !== undefined) {
+      this.onDisposeImage(prev.image);
+    }
+    this.entries.delete(key);
+    const entry: InlineMathCacheEntry<TImage> = {
+      status: 'failed',
+      widthVp: 0,
+      heightVp: 0,
+      errorStart: -1,
+      isParseError: false,
+      sourceFallback: true,
+    };
+    this.entries.set(key, entry);
     this.evictIfNeeded();
     this.revision += 1;
     return this.revision;

@@ -8,10 +8,16 @@ import {
   splitReply,
 } from '../main/ets/index.ts';
 import {
+  appendInlineMathWidthBucket,
   buildInlineMathKey,
   computeEffectiveFontVp,
+  computeMathSnapshotSize,
+  fitInlineMathSize,
   formulaExpectsVisibleInk,
   InlineMathCache,
+  MAX_MATH_SNAPSHOT_PIXELS,
+  maxInlineMathWidthVp,
+  resolveMathContainerWidthVp,
   sentinelRgbForToken,
   verifyMathSnapshotBuffer,
 } from '../../../entry/src/main/ets/state/InlineMathCache.ts';
@@ -643,4 +649,63 @@ test('InlineMathCache isolates display vs inline keys, scales effective vp font 
   rgbaBuf[io + 2] = 230;
   rgbaBuf[io + 3] = 255;
   assert.equal(verifyMathSnapshotBuffer(rgbaBuf, w, h, cropH, 'rgba', 2, 13, s2, true), 'ok');
+});
+
+test('user-bubble math width does not shrink, inline width bucket invalidates only math paragraphs, and snapshot pixel budget falls back cleanly', () => {
+  // 1. User bubble (`user: true`) uses outer available width or fixed 300vp fallback, never its own auto-measured content width.
+  // Case A: short text + ~250vp inline formula where pre-render auto width measured 140vp.
+  const userWithOuter = resolveMathContainerWidthVp(true, 140, 275);
+  assert.equal(userWithOuter, 275);
+  assert.deepEqual(fitInlineMathSize(250, 26, maxInlineMathWidthVp(userWithOuter, 4)), { width: 250, height: 26 });
+
+  // Case B: user bubble without explicit outer available width falls back to fixed 300vp (ignores 140vp measured width).
+  const userFallback = resolveMathContainerWidthVp(true, 140, 0);
+  assert.equal(userFallback, 300);
+  assert.deepEqual(fitInlineMathSize(250, 26, maxInlineMathWidthVp(userFallback, 4)), { width: 250, height: 26 });
+
+  // Case C: user bubble containing only a 250vp formula stays 250vp across repeated rebuilds (no -4vp shrinking loop).
+  let renderedW = 250;
+  for (let i = 0; i < 10; i++) {
+    const cap = maxInlineMathWidthVp(resolveMathContainerWidthVp(true, renderedW, 275), 4);
+    renderedW = fitInlineMathSize(250, 26, cap).width;
+  }
+  assert.equal(renderedW, 250);
+
+  // Assistant / full-width blocks (`user: false`) follow measured width when no explicit availableWidthVp is supplied.
+  assert.equal(resolveMathContainerWidthVp(false, 680, 0), 680);
+  assert.equal(resolveMathContainerWidthVp(false, 80, 0), 320);
+
+  // 2. Inline math width bucket only attaches to paragraphs that actually contain inline math.
+  assert.equal(appendInlineMathWidthBucket('', 320), '');
+  assert.equal(appendInlineMathWidthBucket('', 680), '');
+  const narrowTok = appendInlineMathWidthBucket('|0:k:ready:260x24:n', 320);
+  const wideTok = appendInlineMathWidthBucket('|0:k:ready:260x24:n', 680);
+  assert.notEqual(narrowTok, wideTok);
+  // Same 8vp bucket stays stable.
+  assert.equal(
+    appendInlineMathWidthBucket('|0:k:ready:260x24:n', 320),
+    appendInlineMathWidthBucket('|0:k:ready:260x24:n', 322),
+  );
+
+  // 5. Snapshot pixel budget caps total pixels (<= MAX_MATH_SNAPSHOT_PIXELS) and edge limits,
+  // and oversized formulas settle into non-retrying source fallback.
+  assert.deepEqual(computeMathSnapshotSize(1400, 100, 3.25), { pxW: 4550, pxTotalH: 325 });
+  assert.equal(computeMathSnapshotSize(2500, 1100, 3.25), undefined);
+  assert.equal(computeMathSnapshotSize(3000, 120, 3.25), undefined);
+  assert.ok(4550 * 325 <= MAX_MATH_SNAPSHOT_PIXELS);
+
+  const cache = new InlineMathCache(32);
+  assert.equal(cache.request('\\text{huge}', '#1F1F1F', 16, false, true), true);
+  const req = cache.nextPending();
+  assert.ok(req);
+  cache.retain([req.key]);
+  cache.resolveSourceFallback(req.key);
+  const fallbackEntry = cache.peek(req.key);
+  assert.equal(fallbackEntry?.status, 'failed');
+  assert.equal(fallbackEntry?.isParseError, false);
+  assert.equal(fallbackEntry?.sourceFallback, true);
+  // Source fallback is sticky: re-requesting or foreground retry must not re-queue it.
+  assert.equal(cache.request('\\text{huge}', '#1F1F1F', 16, false, true), false);
+  assert.equal(cache.retryRetainedTransientFailures(), false);
+  cache.release([req.key]);
 });

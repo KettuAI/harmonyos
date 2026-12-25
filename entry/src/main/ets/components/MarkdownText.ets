@@ -19,12 +19,16 @@ import type {
 } from '@kettu/kit';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import {
+  appendInlineMathWidthBucket,
   argbHexToCssColor,
   buildInlineMathKey,
   computeEffectiveFontVp,
   fitInlineMathSize,
   INLINE_MATH_REVISION_KEY,
   inlineMathStore,
+  mathWidthBucket,
+  maxInlineMathWidthVp,
+  resolveMathContainerWidthVp,
 } from '../state/InlineMathStore';
 import type { InlineMathCacheEntry } from '../state/InlineMathStore';
 import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
@@ -229,6 +233,7 @@ export struct MarkdownText {
   @Prop language: AppLanguage = 'en';
   @Prop @Watch('syncInlineMath') textSizeIndex: number = 2;
   @Prop user: boolean = false;
+  @Prop availableWidthVp: number = 0;
   @Prop @Watch('syncInlineMath') isDark: boolean = false;
   @Prop streaming: boolean = false;
   @StorageProp(INLINE_MATH_REVISION_KEY) @Watch('onInlineMathRevision') private inlineMathRev: number = 0;
@@ -396,8 +401,12 @@ export struct MarkdownText {
     return Math.max(10, Math.round(this.effectiveFontVp(15) * 1.1 * 10) / 10);
   }
 
+  private effectiveContainerWidthVp(): number {
+    return resolveMathContainerWidthVp(this.user, this.containerWidthVp, this.availableWidthVp);
+  }
+
   private maxInlineMathWidth(indentVp: number): number {
-    return Math.max(100, Math.floor(this.containerWidthVp - indentVp));
+    return maxInlineMathWidthVp(this.effectiveContainerWidthVp(), indentVp);
   }
 
   private isDisplayMathBlock(block: MarkdownBlock): boolean {
@@ -413,8 +422,12 @@ export struct MarkdownText {
     return argbHexToCssColor(raw);
   }
 
+  private displayMathInkColor(): string {
+    return this.user ? this.palette.messageUserFg : this.palette.ink;
+  }
+
   private displayMathCssColor(): string {
-    return argbHexToCssColor(this.user ? this.palette.messageUserFg : this.palette.ink);
+    return argbHexToCssColor(this.displayMathInkColor());
   }
 
   private displayMathKey(block: MarkdownBlock): string {
@@ -534,7 +547,7 @@ export struct MarkdownText {
 
   private displayMathIsWide(block: MarkdownBlock): boolean {
     const eqReserve = (block.equationNumber ?? 0) > 0 ? 44 : 16;
-    const available = Math.max(120, this.containerWidthVp - this.listBlockIndent(block) - eqReserve);
+    const available = Math.max(120, this.effectiveContainerWidthVp() - this.listBlockIndent(block) - eqReserve);
     return this.displayMathWidth(block) > available;
   }
 
@@ -720,6 +733,7 @@ export struct MarkdownText {
   }
 
   private blockMathStatusToken(block: MarkdownBlock): string {
+    const containerW = this.effectiveContainerWidthVp();
     if (this.isDisplayMathBlock(block)) {
       const key = this.displayMathKey(block);
       const streamTag = this.streaming && block.unclosed === true ? 's1' : 's0';
@@ -728,7 +742,7 @@ export struct MarkdownText {
         ? `${entry.status}:${entry.widthVp}x${entry.heightVp}:${entry.isParseError ? 'e' : 'n'}`
         : 'none';
       const copiedTag = this.copiedDisplayMathKey === key ? 'c1' : 'c0';
-      const widthBucket = Math.round(this.containerWidthVp / 8);
+      const widthBucket = mathWidthBucket(containerW);
       return `|D:${streamTag}:${copiedTag}:${widthBucket}:${key}:${part}`;
     }
     if (block.kind === 'code' || block.kind === 'rule') return '';
@@ -746,13 +760,36 @@ export struct MarkdownText {
       return token;
     }
     if (block.kind === 'list') {
-      return this.spansMathStatusToken(block.spans, 16, false, block.task === true);
+      return appendInlineMathWidthBucket(
+        this.spansMathStatusToken(block.spans, 16, false, block.task === true),
+        containerW,
+      );
     }
     if (block.kind === 'quote') {
-      return this.spansMathStatusToken(block.spans, 16, false, block.alertKind === undefined);
+      return appendInlineMathWidthBucket(
+        this.spansMathStatusToken(block.spans, 16, false, block.alertKind === undefined),
+        containerW,
+      );
     }
     const font = block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16;
-    return this.spansMathStatusToken(block.spans, font, block.kind === 'heading', false);
+    return appendInlineMathWidthBucket(
+      this.spansMathStatusToken(block.spans, font, block.kind === 'heading', false),
+      containerW,
+    );
+  }
+
+  private blocksForRender(): MarkdownBlock[] {
+    // Touch reactive layout width, math revision, copy state, and thread-ref ticks so ArkUI V1
+    // re-evaluates ForEach keys when width buckets or cached formula states change.
+    if (
+      this.mathRenderTick < 0 ||
+      this.threadRefTick < 0 ||
+      this.effectiveContainerWidthVp() < 0 ||
+      this.copiedDisplayMathKey.length < 0
+    ) {
+      return this.blocks;
+    }
+    return this.blocks;
   }
 
   private blockRenderKey(block: MarkdownBlock, index: number): string {
@@ -768,6 +805,7 @@ export struct MarkdownText {
     font: number,
     bold: boolean,
     muted: boolean,
+    maxMathWidthVp: number,
   ): string {
     const flags = `${span.bold ? 'b' : ''}${span.italic ? 'i' : ''}${span.strike ? 's' : ''}${span.code ? 'c' : ''}${span.inlineMath ? 'm' : ''}`;
     if (span.threadRef !== undefined) return `${index}:${flags}${this.refPartKey(span.threadRef, span.text)}`;
@@ -775,7 +813,7 @@ export struct MarkdownText {
       const key = buildInlineMathKey(span.text.trim(), this.inlineMathCssColor(span, bold, muted), this.effectiveFontVp(font), this.isDark, false);
       const entry = this.lookupInlineMath(span, font, bold, muted);
       const status = entry !== undefined ? `${entry.status}:${entry.widthVp}x${entry.heightVp}:${entry.isParseError ? 'e' : 'n'}` : 'none';
-      return `${index}:math:${key}:${status}:${font}:${bold ? '1' : '0'}:${muted ? '1' : '0'}`;
+      return `${index}:math:${key}:${status}:${font}:${bold ? '1' : '0'}:${muted ? '1' : '0'}:w${mathWidthBucket(maxMathWidthVp)}`;
     }
     return `${index}:${span.style}:${span.linkKind ?? ''}:${flags}:${span.url ?? ''}:${span.text}`;
   }
@@ -954,7 +992,7 @@ export struct MarkdownText {
               (this.user ? this.palette.messageUserFg :
                 (bold || span.style === 'strong' || span.bold === true ? this.palette.ink : this.palette.prose)));
         }
-      }, (span: MarkdownSpan, spanIndex: number): string => this.spanRenderKey(span, spanIndex, font, bold, muted));
+      }, (span: MarkdownSpan, spanIndex: number): string => this.spanRenderKey(span, spanIndex, font, bold, muted, maxMathWidthVp));
     }
     .fontFamily(this.proseFontFamily())
     .fontSize(scaledFont(font, this.textSizeIndex))
@@ -1024,7 +1062,7 @@ export struct MarkdownText {
       Text(block.code ?? '')
         .fontSize(scaledFont(13.5, this.textSizeIndex))
         .fontFamily(themeCodeFontFamily())
-        .fontColor(this.palette.ink)
+        .fontColor(this.displayMathInkColor())
         .copyOption(CopyOptions.LocalDevice)
         .width('100%')
         .padding({ left: 12, right: 12, top: 8, bottom: 8 })
@@ -1037,7 +1075,8 @@ export struct MarkdownText {
           Image(this.displayMathPixelMap(block)!)
             .width(this.displayMathWidth(block))
             .height(this.displayMathHeight(block))
-            .objectFit(ImageFit.Contain);
+            .objectFit(ImageFit.Contain)
+            .accessibilityText((block.code ?? '').trim());
         }
         .scrollable(ScrollDirection.Horizontal)
         .scrollBar(BarState.Off)
@@ -1078,6 +1117,9 @@ export struct MarkdownText {
             .fontColor(this.palette.ink3)
             .maxLines(1)
             .flexShrink(0)
+            .accessibilityText(this.copiedDisplayMathKey === this.displayMathKey(block)
+              ? (this.language === 'zh-CN' ? '已复制' : 'Copied')
+              : (this.language === 'zh-CN' ? '复制公式' : 'Copy formula'))
             .onClick((): void => this.copyDisplayMath(block));
         }
         .width('100%')
@@ -1108,7 +1150,7 @@ export struct MarkdownText {
             .fontSize(scaledFont(14.5, this.textSizeIndex))
             .fontFamily(SERIF_FONT_FAMILY)
             .fontStyle(FontStyle.Italic)
-            .fontColor(this.palette.ink)
+            .fontColor(this.displayMathInkColor())
             .copyOption(CopyOptions.LocalDevice)
             .padding({ left: 8, right: 8, top: 6, bottom: 6 });
         }
@@ -1292,7 +1334,7 @@ export struct MarkdownText {
 
   build() {
     Column({ space: 0 }) {
-      ForEach(this.mathRenderTick >= 0 && this.threadRefTick >= 0 ? this.blocks : this.blocks, (block: MarkdownBlock, index: number) => {
+      ForEach(this.blocksForRender(), (block: MarkdownBlock, index: number) => {
         Column() {
           this.Block(block, index);
         }
@@ -1304,6 +1346,8 @@ export struct MarkdownText {
     .alignItems(HorizontalAlign.Start)
     .width(this.user ? 'auto' : '100%')
     .onAreaChange((_oldValue: Area, newValue: Area): void => {
+      // User bubbles size to `auto`, so measuring them reflects content width rather than available space.
+      if (this.user || this.availableWidthVp >= 120) return;
       const w = Number(newValue.width);
       if (Number.isFinite(w) && w >= 120 && Math.abs(w - this.containerWidthVp) >= 2) {
         this.containerWidthVp = w;
