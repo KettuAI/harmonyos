@@ -979,6 +979,8 @@ export class AppStore {
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
   swarmRevision: number = 0;
+  /** The coordinator each open swarm panel follows, by the panel's token; empty until it is known. */
+  private swarmFollowers: Map<string, string> = new Map();
   pendingSwarmApprovalOpen: SwarmApprovalOpenTarget | null = null;
   swarmFocusById: Record<string, string> = {};
   private swarmFetchInFlight: Set<string> = new Set();
@@ -6362,6 +6364,39 @@ export class AppStore {
     return deriveSwarmSidebarMembers(true, snapshot, subagents);
   }
 
+  /**
+   * Keeps the swarm of `fullSessionId` up to date until `token` lets go. The computer sends changes only
+   * for watched sessions, and a swarm belongs to its coordinator, which need not be the open session.
+   */
+  async followSwarm(token: string, fullSessionId: string): Promise<void> {
+    this.unfollowSwarm(token);
+    this.swarmFollowers.set(token, '');
+    if (this.swarmCoordinatorIdFor(fullSessionId) === null) await this.ensureSwarmSnapshot(fullSessionId, true);
+    const coordinator = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordinator === null || !this.swarmFollowers.has(token)) return;
+    this.swarmFollowers.set(token, coordinator);
+    await this.watchSwarm(coordinator);
+  }
+
+  unfollowSwarm(token: string): void {
+    const coordinator = this.swarmFollowers.get(token) ?? '';
+    this.swarmFollowers.delete(token);
+    if (coordinator.length === 0 || coordinator === this.activeSessionId ||
+      Array.from(this.swarmFollowers.values()).includes(coordinator)) return;
+    const client = this.clients.get(coordinator.split('/')[0]);
+    if (client === undefined) return;
+    void client.call(client.wire.unwatchSession(rawSessionIdOf(coordinator))).catch((): void => {});
+  }
+
+  /** Watches first and reads after, so that no change falls in between. The open session is watched already. */
+  private async watchSwarm(coordinator: string): Promise<void> {
+    const client = this.clients.get(coordinator.split('/')[0]);
+    if (client !== undefined && coordinator !== this.activeSessionId) {
+      await client.call(client.wire.watchSwarm(rawSessionIdOf(coordinator))).catch((): void => {});
+    }
+    await this.ensureSwarmSnapshot(coordinator, true);
+  }
+
   async ensureSwarmSnapshot(fullSessionId: string, force: boolean = false): Promise<SwarmSnapshot | null> {
     if (fullSessionId.length === 0) return null;
     const slash = fullSessionId.indexOf('/');
@@ -7988,8 +8023,9 @@ export class AppStore {
           });
         }
       }
-      if (ev.type === 'session.patch' || ev.type === 'swarm.changed' || ev.type === 'swarm.snapshot') {
-        const rawObj = ev.raw as Record<string, Object | null | undefined> | null | undefined;
+      if (ev.type === 'session.patches') {
+        const rawEvent = ev.raw as Record<string, Object | null | undefined>;
+        const rawObj = rawEvent['batch'] as Record<string, Object | null | undefined> | null | undefined;
         const rawSid = rawObj !== null && rawObj !== undefined && typeof rawObj['sessionId'] === 'string'
           ? (rawObj['sessionId'] as string)
           : '';
@@ -9865,6 +9901,9 @@ export class AppStore {
       if (resumed) deviceListWatcher.resumed();
       else deviceListWatcher.reconnected();
     }
+    new Set(this.swarmFollowers.values()).forEach((coordinator: string): void => {
+      if (coordinator.startsWith(host.id + '/')) void this.watchSwarm(coordinator);
+    });
     void this.refreshPendingDiscovery(host.id);
     void this.refreshHostSettings(host.id);
     void this.refreshStarState(host.id);
