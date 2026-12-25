@@ -11,6 +11,7 @@
 // 9. BotWorkReadOnlyBar (SessionDetailPage bottom bar when session.origin === 'bot_work')
 
 import {
+  AnswerPause,
   botChatForSessionId,
   botDeliveryAwaitsChoice,
   botDeliveryIsUnfinished,
@@ -56,6 +57,7 @@ import type {
   SessionThread,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -70,6 +72,7 @@ import {
 import { permissionOptionLabel, requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
+import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import { BotAvatarView } from './BotAvatarView';
 import { BotMiniTag, BotSourceBadge } from './BotBadges';
 import {
@@ -81,7 +84,7 @@ import { KettuIcon } from './KettuIcon';
 import { confirmAllowUnseen, PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
 import { askWorktreeRemoval } from './WorktreeRemovalSheet';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 
 // MARK: 1. BotReceiptCard (bot_receipt)
 
@@ -1197,10 +1200,27 @@ export struct BotWorkRequestCard {
   @State busy: boolean = false;
   @State actionError: string = '';
   @State openedKey: string = '';
+  @State answersWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+  });
   onOpenSession: (fullSessionId: string) => void = () => {};
   /** Asked right before an answer is sent; throws to stop it. */
   check: AnswerCheck | undefined = undefined;
   onAnswered: () => void = () => {};
+
+  aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
 
   private isDestructiveWorkPermission(): boolean {
     return this.entry.permission !== undefined && isDestructivePermission(this.entry.permission);
@@ -1211,7 +1231,9 @@ export struct BotWorkRequestCard {
   }
 
   private setTargetOpen(open: boolean): void {
+    const wasOpen = this.targetOpen();
     this.openedKey = open && this.entry.permission !== undefined ? permissionOpenKey(this.entry.permission) : '';
+    if (open && !wasOpen && botWorkRequestWaits(this.entry)) this.pause.reveal();
   }
 
   private allowStep(): AllowStep {
@@ -1225,6 +1247,7 @@ export struct BotWorkRequestCard {
   }
 
   private async choose(permission: PermissionRequest, option: PermissionOption): Promise<void> {
+    if (this.answersWait) return;
     if (permissionAllows(option.kind)) {
       const step = this.allowStep();
       if (step === 'warn') {
@@ -1304,7 +1327,7 @@ export struct BotWorkRequestCard {
   }
 
   private async respond(requestId: string, optionId: string): Promise<void> {
-    if (this.busy || !this.store.isHostConnected(this.workHostId())) return;
+    if (this.busy || this.answersWait || !this.store.isHostConnected(this.workHostId())) return;
     this.busy = true;
     this.actionError = '';
     try {
@@ -1416,7 +1439,7 @@ export struct BotWorkRequestCard {
                     },
                   })
                   .borderRadius(10)
-                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .enabled(!this.busy && !this.answersWait && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {
                     if (this.entry.permission !== undefined) {
                       void this.choose(this.entry.permission, opt);
@@ -1432,7 +1455,7 @@ export struct BotWorkRequestCard {
                   .backgroundColor(this.palette.card)
                   .border({ width: 1, color: this.palette.dangerBorder })
                   .borderRadius(10)
-                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .enabled(!this.busy && !this.answersWait && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {
                     if (this.entry.permission !== undefined) {
                       void this.choose(this.entry.permission, opt);
@@ -1447,7 +1470,7 @@ export struct BotWorkRequestCard {
                   .fontColor(opt.tone === 'primary' ? this.palette.primaryInk : (opt.tone === 'danger' ? this.palette.danger : this.palette.ink))
                   .backgroundColor(opt.tone === 'primary' ? this.palette.primaryBg : (opt.tone === 'danger' ? this.palette.dangerTint : this.palette.subtle))
                   .borderRadius(10)
-                  .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+                  .enabled(!this.busy && !this.answersWait && this.store.isHostConnected(this.workHostId()))
                   .onClick((): void => {
                     if (this.entry.permission !== undefined) {
                       void this.choose(this.entry.permission, opt);
@@ -1465,7 +1488,9 @@ export struct BotWorkRequestCard {
                 .fontColor(this.palette.primaryInk)
                 .backgroundColor(this.palette.primaryBg)
                 .borderRadius(10)
+                .enabled(!this.answersWait)
                 .onClick((): void => {
+                  if (this.answersWait) return;
                   if (this.allowStep() === 'open') this.setTargetOpen(true);
                   else this.onOpenSession(this.fullWorkSessionId());
                 });
@@ -1488,7 +1513,7 @@ export struct BotWorkRequestCard {
             .backgroundColor(this.palette.controlTint)
             .border({ width: 0.5, color: this.palette.control })
             .borderRadius(10)
-            .enabled(!this.busy && this.store.isHostConnected(this.workHostId()))
+            .enabled(!this.busy && !this.answersWait && this.store.isHostConnected(this.workHostId()))
             .onClick((): void => {
               const mcpOpt = this.botMcpWorkOption();
               if (this.entry.permission !== undefined && mcpOpt !== undefined) {
@@ -1497,7 +1522,9 @@ export struct BotWorkRequestCard {
             });
           }
         }
-        .width('100%');
+        .width('100%')
+        .enabled(!this.answersWait)
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1);
       } else if (this.entry.permissionResult !== undefined) {
         Text(this.resultLabel())
           .fontSize(scaledFont(12, this.store.textSizeIndex))

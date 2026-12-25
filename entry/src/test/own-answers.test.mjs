@@ -125,6 +125,56 @@ test('every place that answers requests drops taps during the pause and recovers
   assert.match(read('components/ThreadEntryView.ets'), /\.enabled\(!this\.waitsAfterMove\(\)\)/);
 });
 
+const readEts = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+const structBody = (source, name) => {
+  const start = source.indexOf(`export struct ${name}`);
+  assert.notEqual(start, -1, `missing struct ${name}`);
+  const next = source.indexOf('\n@Component', start + 1);
+  return next === -1 ? source.slice(start) : source.slice(start, next);
+};
+
+test('revealing a hidden command never triggers switched-title blink or re-announcement', () => {
+  for (const path of ['components/RequestDock.ets', 'components/BotApprovalViews.ets', 'pages/OverviewDetailPage.ets']) {
+    const source = readEts(path);
+    assert.doesNotMatch(source, /if \(waits && !this\.pause\.isOpening(?! && !this\.pause\.isRevealing)/,
+      `${path} must suppress switched-title on reveal`);
+    assert.match(source, /!this\.pause\.isOpening && !this\.pause\.isRevealing/, path);
+  }
+  const botApproval = readEts('components/BotApprovalViews.ets');
+  assert.equal([...botApproval.matchAll(/!this\.pause\.isOpening && !this\.pause\.isRevealing/g)].length, 2,
+    'both BotNeedsApprovalCard and BotWorkApprovalDock suppress switched-title on reveal');
+});
+
+for (const [path, name] of [
+  ['components/ApprovalCard.ets', 'ApprovalCard'],
+  ['components/BotThreadCardsV2.ets', 'BotWorkRequestCard'],
+  ['components/SshSessionCards.ets', 'SshExecCard'],
+  ['components/SwarmLanesView.ets', 'SwarmLanesView'],
+]) {
+  test(`${name} pauses answers on revealing a hidden command and recovers on foreground`, () => {
+    const body = structBody(readEts(path), name);
+    assert.match(body, /new AnswerPause\(ownAnswers/, `${path} (${name})`);
+    assert.match(body, /this\.pause\.reveal\(\)/, `${path} (${name})`);
+    assert.match(body, /HOST_FOREGROUND_KEY/, `${path} (${name})`);
+    assert.match(body, /this\.pause\.setActive\(this\.hostForeground\)/, `${path} (${name})`);
+    assert.match(body, /this\.pause\.dispose\(\)/, `${path} (${name})`);
+    assert.match(body, /!this\.answersWait/, `${path} (${name})`);
+    assert.match(body, /ANSWER_WAIT_OPACITY/, `${path} (${name})`);
+  });
+}
+
+test('SshExecDock and SshRolloutDock forward reveal to RequestDock AnswerPause', () => {
+  const sshCards = readEts('components/SshSessionCards.ets');
+  for (const name of ['SshExecDock', 'SshRolloutDock']) {
+    const body = structBody(sshCards, name);
+    assert.match(body, /onReveal:\s*\(\)\s*=>\s*void/, `SshSessionCards.ets (${name})`);
+    assert.match(body, /if \(open && !wasOpen\) this\.onReveal\(\)/, `SshSessionCards.ets (${name})`);
+  }
+  const requestDock = readEts('components/RequestDock.ets');
+  assert.match(requestDock, /SshExecDock\(\{[\s\S]*?onReveal:\s*\(\):\s*void\s*=>\s*this\.pause\.reveal\(\)/);
+  assert.match(requestDock, /SshRolloutDock\(\{[\s\S]*?onReveal:\s*\(\):\s*void\s*=>\s*this\.pause\.reveal\(\)/);
+});
+
 test('a request that takes the place of the composer waits before it can be answered', () => {
   const read = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
   const count = (source, pattern) => [...source.matchAll(pattern)].length;

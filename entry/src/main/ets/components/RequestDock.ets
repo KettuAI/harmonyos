@@ -155,7 +155,7 @@ export struct RequestDock {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const req = this.current();
-    if (waits && !this.pause.isOpening && req !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && req !== undefined) {
       showSwitchedTitle(this.getUIContext(), this.headlineFor(req), this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -1542,6 +1542,7 @@ export struct RequestDock {
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
+            onReveal: (): void => this.pause.reveal(),
             onSubmit: (decision: SshExecDecision, canary?: boolean, canaryAlias?: string): void => {
               void this.submitSshExec(this.current()!, decision, canary, canaryAlias);
             },
@@ -1573,6 +1574,7 @@ export struct RequestDock {
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
+            onReveal: (): void => this.pause.reveal(),
             onSubmit: (decision: SshRolloutDecision): void => {
               void this.submitSshRollout(this.current()!, decision);
             },

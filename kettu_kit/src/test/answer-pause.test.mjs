@@ -172,12 +172,57 @@ test('a Bot approval or decision after an own answer waits', (t) => {
   assert.equal(pause.waits, false);
 });
 
-test('revealing the full command pauses answers while the user reads it', (t) => {
-  const { pause, tick, settle } = place(t);
-  settle(ask('long-cmd'));
+test('revealing the full command pauses answers without signaling a switched title', (t) => {
+  const { own, tick } = place(t);
+  const announcements = [];
+  const pause = new AnswerPause(own, (waits) => {
+    if (waits && !pause.isOpening && !pause.isRevealing) announcements.push('switch');
+  });
+  pause.show(ask('long-cmd'));
+  tick(OPEN_PAUSE_MS);
+  assert.deepEqual(announcements, [], 'opening does not announce a switch');
+  assert.equal(pause.isRevealing, false);
+
   pause.reveal();
   assert.equal(pause.waits, true);
+  assert.equal(pause.isOpening, false);
+  assert.equal(pause.isRevealing, true);
+  assert.deepEqual(announcements, [], 'revealing the same request does not blink or re-announce the title');
   tick(OPEN_PAUSE_MS - 1);
+  assert.equal(pause.waits, true);
+  tick(1);
+  assert.equal(pause.waits, false);
+  assert.equal(pause.isRevealing, false);
+
+  // Backgrounding mid-reveal recovers cleanly on return to foreground.
+  pause.reveal();
+  tick(200);
+  pause.setActive(false);
+  tick(10_000);
+  assert.equal(pause.waits, true);
+  pause.setActive(true);
+  tick(OPEN_PAUSE_MS);
+  assert.equal(pause.waits, false);
+  assert.equal(pause.isRevealing, false);
+
+  // A subsequent automatic switch still announces as a switched title.
+  pause.show(ask('other-cmd'));
+  assert.equal(pause.waits, true);
+  assert.equal(pause.isRevealing, false);
+  assert.deepEqual(announcements, ['switch']);
+  tick(ANSWER_PAUSE_MS);
+  assert.equal(pause.waits, false);
+});
+
+test('choosing when the same request stays shown does not let a later automatic switch skip the pause', (t) => {
+  const { pause, tick, settle } = place(t);
+  settle(ask('a'));
+  pause.choose();
+  pause.show(ask('a'));
+  assert.equal(pause.waits, false);
+  pause.show(ask('b'));
+  assert.equal(pause.waits, true, 'stale choose() must not skip the pause for a later unsolicited switch');
+  tick(ANSWER_PAUSE_MS - 1);
   assert.equal(pause.waits, true);
   tick(1);
   assert.equal(pause.waits, false);

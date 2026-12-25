@@ -53,7 +53,7 @@ export struct BotNeedsApprovalCard {
   private shownId: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
-    if (waits && !this.pause.isOpening) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing) {
       showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -375,7 +375,7 @@ export struct BotWorkApprovalDock {
   private shownBot: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
-    if (waits && !this.pause.isOpening) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing) {
       showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }

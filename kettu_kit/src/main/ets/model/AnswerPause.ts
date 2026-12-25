@@ -221,6 +221,8 @@ export class AnswerPause {
   private lasts: number = ANSWER_PAUSE_MS;
   /** The keyboard a message was written with is still going away. */
   private keyboardUp: boolean = false;
+  /** True while holding answers after expanding the same request's hidden target text. */
+  private revealing: boolean = false;
   /** False while the app is in the background; timers resume on foreground so answers never stick. */
   private active: boolean = true;
   /** When the current wait began, bounding `buttonsMoved` extensions against continuous layout loops. */
@@ -236,6 +238,11 @@ export class AnswerPause {
   /** Nothing had settled on this page yet, so what comes up is what the user opened it for. */
   get isOpening(): boolean {
     return this.stage === 'opening' && !this.cardsSettled && !this.comesUp;
+  }
+
+  /** The current pause holds newly revealed answers for the same request, not a switched request. */
+  get isRevealing(): boolean {
+    return this.revealing;
   }
 
   /**
@@ -269,6 +276,7 @@ export class AnswerPause {
   reveal(): void {
     this.comesUp = false;
     this.keyboardUp = false;
+    this.revealing = true;
     this.lasts = OPEN_PAUSE_MS;
     this.start(OPEN_PAUSE_MS);
   }
@@ -278,6 +286,7 @@ export class AnswerPause {
     if (entry === 'asked') return;
     const writing = entry === 'cameUpWriting';
     this.comesUp = true;
+    this.revealing = false;
     this.lasts = writing ? WRITING_PAUSE_MS : OPEN_PAUSE_MS;
     this.keyboardUp = writing && keyboardUp;
     this.start(this.keyboardUp ? KEYBOARD_LIMIT_MS + this.lasts : this.lasts);
@@ -338,6 +347,7 @@ export class AnswerPause {
     // Same concrete request redrawn: never start or extend a pause, but recover if a timer was dropped.
     if (this.shown !== undefined && this.shown.loading !== true && this.shown.key === next.key) {
       this.shown = next;
+      this.chose = false;
       if (this.waits) {
         if (this.active && this.timer === undefined) this.schedule(this.remainingMs());
       } else if (this.stage === 'request') {
@@ -370,6 +380,7 @@ export class AnswerPause {
     }
 
     this.chose = false;
+    this.revealing = false;
     if (this.stage === 'request') {
       this.passed = true;
       if (this.comesUp) {
@@ -417,6 +428,7 @@ export class AnswerPause {
     }
 
     this.cards = next;
+    this.revealing = false;
     if (!this.cardsSettled) {
       this.lasts = OPEN_PAUSE_MS;
       this.start(OPEN_PAUSE_MS);
@@ -472,6 +484,7 @@ export class AnswerPause {
     this.clearTimer();
     this.comesUp = false;
     this.keyboardUp = false;
+    this.revealing = false;
     this.passed = false;
     this.chose = false;
     this.startedAt = 0;
@@ -494,6 +507,7 @@ export class AnswerPause {
     this.clearTimer();
     this.comesUp = false;
     this.keyboardUp = false;
+    this.revealing = false;
     this.startedAt = 0;
     this.deadline = 0;
     this.lasts = ANSWER_PAUSE_MS;
@@ -507,6 +521,7 @@ export class AnswerPause {
     this.comesUp = false;
     this.lasts = ANSWER_PAUSE_MS;
     this.keyboardUp = false;
+    this.revealing = false;
     this.startedAt = 0;
     this.deadline = 0;
     if (!this.waits) return;

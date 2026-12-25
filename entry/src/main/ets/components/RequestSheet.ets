@@ -84,7 +84,7 @@ export struct RequestSheet {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.current();
-    if (waits && !this.pause.isOpening && item !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && item !== undefined) {
       const summary = needItemSummary(item, this.askStateFor(item), this.taskViewFor(item), this.lang);
       showSwitchedTitle(this.getUIContext(), `${item.title}, ${summary}`, this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });

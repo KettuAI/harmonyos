@@ -177,7 +177,7 @@ export struct OverviewDetailPage {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.view.item;
-    if (waits && !this.pause.isOpening && item !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && item !== undefined) {
       showSwitchedTitle(this.getUIContext(), reviewItemTitle(item, this.lang), this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
