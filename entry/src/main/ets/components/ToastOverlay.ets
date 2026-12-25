@@ -3,7 +3,7 @@
 
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
-import { friendlyErrorWords } from '../state/ErrorWords';
+import { friendlyToastErrorWords } from '../state/ErrorWords';
 import { KettuIcon } from './KettuIcon';
 
 export const APP_TOAST_KEY: string = 'kettu.appToast';
@@ -48,7 +48,7 @@ export function showAppToast(
   clearTimeout(activeToastTimer);
   const id = ++toastSeq;
   activeToastAction = onAction;
-  const formatted = message.trim().length > 0 ? friendlyErrorWords(message, activeToastLanguage) : '';
+  const formatted = message.trim().length > 0 ? friendlyToastErrorWords(message, activeToastLanguage) : '';
   const payload: AppToastPayload = {
     id,
     message: formatted,

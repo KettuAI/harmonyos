@@ -28,7 +28,7 @@ import {
   sshVaultServerName,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { friendlyErrorWords } from '../state/ErrorWords';
+import { friendlyErrorWords, friendlyServiceErrorWords } from '../state/ErrorWords';
 import { formatCount } from '../state/CountWords';
 import {
   deleteSshCredential,
@@ -616,7 +616,7 @@ export struct SshServersPage {
               }
 
               if (pr.error !== undefined) {
-                Text(friendlyErrorWords(pr.error, this.lang))
+                Text(friendlyServiceErrorWords(pr.error, this.lang, 'ssh'))
                   .fontSize(scaledFont(12.5, this.textScaleIndex))
                   .fontColor(this.palette.danger)
                   .width('100%')

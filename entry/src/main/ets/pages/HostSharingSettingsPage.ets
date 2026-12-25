@@ -17,7 +17,7 @@ import type {
   SharingStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { friendlyErrorWords } from '../state/ErrorWords';
+import { cloudflareFailureWords, friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -84,7 +84,7 @@ export struct HostSharingSettingsPage {
         this.cfChoices = [];
         showAppToast(hostAdminStrings(this.strings.language).sharingCloudflareConnected, '', undefined, 'check-circle');
       } else {
-        this.errorText = friendlyErrorWords(res.failedMessage ?? res.failedReason ?? '', this.strings.language);
+        this.errorText = cloudflareFailureWords(res.failedMessage, res.failedReason, this.strings.language);
       }
     } catch (err) {
       this.errorText = friendlyErrorWords(err, this.strings.language);
