@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 
 import {
   ACCOUNT_CLIENT_ID,
@@ -682,7 +683,7 @@ function transportPair() {
 
 const HOST_RELAY_ID = 'eh7ddx5bksrgcytl7bkai36se4';
 
-async function discoveryHostFixture({ closeReason = null } = {}) {
+async function discoveryHostFixture({ closeReason = null, compression = undefined } = {}) {
   const crypto = currentCryptoPrimitives();
   const hostKey = await crypto.generateX25519KeyPair();
   const deviceKey = await crypto.generateX25519KeyPair();
@@ -745,7 +746,7 @@ async function discoveryHostFixture({ closeReason = null } = {}) {
           void respond(message.value);
         },
         end() {},
-      });
+      }, compression !== undefined ? { compression } : {});
       await pair.host.send(reply);
       return;
     }
@@ -811,6 +812,68 @@ test('account discovery pairing runs commit, reveal, compare and welcome end to 
   assert.deepEqual(steps.map((step) => step.kind), ['connecting', 'compare', 'compare', 'added']);
   assert.equal(steps[2].matched, true);
   assert.equal(fixture.received.at(-1).type, 'pair-confirm');
+  await running;
+});
+
+test('account discovery pairing inflates a compressed welcome over 1 KiB', async () => {
+  const compression = {
+    async deflate(body) {
+      return new Uint8Array(deflateRawSync(body));
+    },
+    async inflate(body, limit) {
+      const out = new Uint8Array(inflateRawSync(body));
+      return out.length > limit ? null : out;
+    },
+  };
+  const fixture = await discoveryHostFixture({ compression });
+  fixture.welcome = {
+    type: 'welcome',
+    protocol: 4,
+    host: { name: 'WorkStation', platform: 'win32', version: '0.1.107' },
+    device: { id: 'device-1', name: 'Tablet' },
+    role: 'owner',
+    terminal: true,
+    features: [
+      'bytes', 'load', 'tool-output-append', 'structured-diff', 'session-list-delta',
+      'archived-sessions-lazy', 'device-list-watch', 'session-scope', 'response-stream',
+      'data-lane', 'file-transfer', 'host-fs', 'push', 'web-push', 'relay-regions',
+      'standby', 'p2p', 'p2p-data', 'reverse-hosts',
+    ],
+    addresses: Array.from({ length: 16 }, (_, i) => ({ host: `192.168.${i + 1}.42`, port: 47821 })),
+    relay: {
+      id: HOST_RELAY_ID,
+      urls: [MAIN, 'https://cn.relay.kettu.sh', 'https://sg.relay.kettu.sh'],
+      groups: ['official', 'community'],
+      policy: { mode: 'priority', order: ['official', 'community'] },
+    },
+    resume: 'resume-token-0123456789abcdef0123456789abcdef',
+    account: 'acc-1',
+    clientId: 'client-workstation-0123456789abcdef',
+  };
+  assert.ok(Buffer.byteLength(JSON.stringify(fixture.welcome)) > 1024);
+  const steps = [];
+  const pairing = new AccountPairing(
+    fixture.accountHost,
+    fixture.deviceKey,
+    () => ({
+      type: 'hello', protocol: { min: 1, max: 4 },
+      client: { kind: 'harmonyos', version: '0.1.25', platform: 'HarmonyOS' },
+      device: { name: 'Tablet', model: 'test' },
+    }),
+    async () => ({ transport: fixture.deviceTransport, origin: MAIN }),
+    (step) => steps.push(step),
+    compression,
+  );
+  const running = pairing.run();
+  await until(() => steps.some((step) => step.kind === 'compare'));
+  await pairing.confirm(true);
+  await until(() => steps.some((step) => step.kind === 'added' || step.kind === 'failed'));
+  const added = steps.find((step) => step.kind === 'added');
+  assert.ok(added !== undefined, `Expected added step, got: ${JSON.stringify(steps)}`);
+  assert.equal(added.host.name, 'WorkStation');
+  assert.equal(added.host.platform, 'win32');
+  assert.equal(added.host.version, '0.1.107');
+  assert.equal(added.host.addresses.length, 16);
   await running;
 });
 

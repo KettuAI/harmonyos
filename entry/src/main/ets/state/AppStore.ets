@@ -155,6 +155,7 @@ import {
   GenUiStateMap,
   GitHubStarState,
   GitPanelStatus,
+  HarmonyChannelCompression,
   HarmonyTransportDialer,
   healPairedHostRelay,
   HOST_LOAD_RENEW_MS,
@@ -643,8 +644,10 @@ import {
 import type { DeviceNameStorage } from './DeviceNameModel';
 import { AnswerNotShown, clockOffsetOf, RequestRounds, sameOpenRequests, sendAnswer } from '@kettu/kit';
 import type { AnswerCheck } from '@kettu/kit';
-import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
-import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
+import {
+  EmptyReplyRetries, hasOpenTurn, hostSupportsAttentionEvents, isQuietTurnNotice, resolveRunningSendMode, turnNotice,
+} from '@kettu/kit';
+import type { HostAttentionNotice, NotificationSoundScenario, RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import {
   decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords, ranModel,
   shownEffortName, subagentRanModel,
@@ -711,6 +714,7 @@ export interface AppTurnCompletedEvent {
   isBot?: boolean;
   sessionOrigin?: string;
   parentId?: string;
+  soundScenario?: NotificationSoundScenario;
   routineId?: string;
 }
 
@@ -1005,6 +1009,8 @@ export class AppStore {
   publishedArtifacts: Map<string, PublishedArtifactMark[]> = new Map();
   sessionViewers: Record<string, SessionViewer[]> = {};
   mutedSessionsByHost: Record<string, string[]> = {};
+  /** Hosts that have already sent a live `attention` wire event on this connection. */
+  private attentionEventHosts: Set<string> = new Set();
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
   swarmRevision: number = 0;
@@ -8184,6 +8190,7 @@ export class AppStore {
     this.publishedArtifacts = new Map();
     this.sessionViewers = {};
     this.mutedSessionsByHost = {};
+    this.attentionEventHosts.clear();
     this.gitStatusByKey = {};
     this.sessionTerminalsByHost = {};
     this.sessionDevicesByHost = {};
@@ -8480,8 +8487,15 @@ export class AppStore {
       this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, update.agentInboxEvent);
       this.agentInboxRevision++;
     }
+    if (update.hostAttention !== undefined) {
+      this.attentionEventHosts.add(hostId);
+      this.emitHostAttentionTurn(hostId, update.hostAttention);
+    }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
+      if (ev.type === 'attention') {
+        this.attentionEventHosts.add(hostId);
+      }
       if (ev.type === 'devices.restarted') {
         this.deviceListWatchersByHost.get(hostId)?.onDevicesRestarted();
       }
@@ -8587,6 +8601,59 @@ export class AppStore {
     }
   }
 
+  private hostUsesAttentionEvents(hostId: string): boolean {
+    const version = this.hostById(hostId)?.version;
+    return hostSupportsAttentionEvents(version, this.attentionEventHosts.has(hostId));
+  }
+
+  private emitHostAttentionTurn(hostId: string, attention: HostAttentionNotice): void {
+    if (attention.kind !== 'turn-ended' && attention.kind !== 'error' && attention.kind !== 'routine-ended') {
+      return;
+    }
+    const hook = this.onTurnCompleted;
+    if (hook === null) return;
+    const fullSessionId = attention.sessionId.length > 0 ? `${hostId}/${attention.sessionId}` : '';
+    if (fullSessionId.length > 0 && this.isSessionMuted(fullSessionId)) return;
+    const isError = attention.kind === 'error';
+    const isRoutineNotice = attention.kind === 'routine-ended';
+    const choices = this.hostNotificationsByHost[hostId]?.choices;
+    if (choices !== undefined) {
+      if (isError && choices.errors === false) return;
+      if (isRoutineNotice && choices.routines === false) return;
+      if (!isError && !isRoutineNotice && choices.turnEnded === false) return;
+    }
+    const session = fullSessionId.length > 0 ? this.findSession(fullSessionId) : undefined;
+    const hostName = this.hostById(hostId)?.name ?? hostId;
+    const notice: TurnNoticeKind = isError
+      ? 'failed'
+      : (session?.phase === 'background' ? 'replied' : 'finished');
+    const isSubtask = session !== undefined
+      ? (session.origin === 'subagent' || session.origin === 'task' || session.origin === 'routine' ||
+        session.origin === 'bot_work' || (session.parentId !== undefined && session.parentId.length > 0))
+      : isRoutineNotice;
+    const isBot = session !== undefined
+      ? (session.origin === 'bot_main' || session.bot !== undefined)
+      : attention.soundScenario === 'bot';
+    hook({
+      hostId,
+      hostName,
+      sessionId: fullSessionId,
+      sessionTitle: attention.title.length > 0 ? attention.title : (session?.title ?? ''),
+      agentName: session?.agentName,
+      summaryText: attention.body.length > 0 ? attention.body : (session?.description ?? ''),
+      isError,
+      notice,
+      backgroundTasks: session?.backgroundTasks,
+      isRoutine: isRoutineNotice || session?.origin === 'routine' || session?.routine !== undefined,
+      isSubtask,
+      isBot,
+      sessionOrigin: session?.origin ?? (isRoutineNotice ? 'routine' : undefined),
+      parentId: session?.parentId,
+      soundScenario: attention.soundScenario,
+      routineId: session?.routine?.routineId,
+    }, this.foreground, this.activeSessionId);
+  }
+
   private emitTurnCompletions(
     hostId: string,
     prevList: ReadonlyArray<SessionSummary>,
@@ -8594,6 +8661,7 @@ export class AppStore {
   ): void {
     const hook = this.onTurnCompleted;
     if (hook === null) return;
+    const usesAttention = this.hostUsesAttentionEvents(hostId);
     const prevById: Map<string, SessionSummary> = new Map();
     for (let i = 0; i < prevList.length; i++) {
       if (prevList[i].hostId === hostId) prevById.set(prevList[i].id, prevList[i]);
@@ -8605,6 +8673,10 @@ export class AppStore {
       if (prev === undefined) continue;
       const notice = turnNotice(prev, next);
       if (notice === null) continue;
+      // Modern hosts (>= 0.0.10) decide via filtered `attention` events which finished/failed turns alert;
+      // keep quiet background-task updates (`left`/`allDone`/`resumed`) so already-shown notices update in place.
+      if (usesAttention && !isQuietTurnNotice(notice)) continue;
+      if (!isQuietTurnNotice(notice) && this.isSessionMuted(next.id)) continue;
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
@@ -9630,7 +9702,7 @@ export class AppStore {
           return;
         }
         this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform, isOwn, ownRelayLabel);
-      });
+      }, new HarmonyChannelCompression());
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
@@ -10684,6 +10756,7 @@ export class AppStore {
     this.deletedArtifacts = this.deletedArtifacts.filter(a => a.hostId !== hostId);
     this.sessionViewers = recordDropPrefix(this.sessionViewers, hostId + '/');
     this.mutedSessionsByHost = recordDropKey(this.mutedSessionsByHost, hostId);
+    this.attentionEventHosts.delete(hostId);
     this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, hostId + '\n');
     this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, hostId);
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);

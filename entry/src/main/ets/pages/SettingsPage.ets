@@ -473,6 +473,7 @@ export struct SettingsPage {
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
   onBack: () => void = () => {};
+  onSelectSubPage?: () => void;
   onOpenHosts: () => void = () => {};
   onOpenHost: (hostId: string) => void = () => {};
   onAddComputer: () => void = () => {};
@@ -789,6 +790,9 @@ export struct SettingsPage {
   /** Opens another page of You over the one that shows; beside the list, the list's own rows start over. */
   private openSub(next: YouSubPage): void {
     const beside = this.splitRole === 'sidebar';
+    if (beside && this.onSelectSubPage !== undefined) {
+      this.onSelectSubPage();
+    }
     this.trail = settingsForward<YouSubPage>(beside ? [] : this.trail, beside ? 'none' : this.subPage);
     this.scroll.opened(next);
     this.subPage = next;
@@ -876,6 +880,7 @@ export struct SettingsPage {
           isDark: this.isDark,
           textStep: this.store.textSizeIndex,
           showBackButton: this.showDetailBackButton(),
+          registerSystemBack: this.splitRole !== 'sidebar',
           onBack: () => this.goBack(),
         });
         if (this.effectiveSubPage() === 'account') {
