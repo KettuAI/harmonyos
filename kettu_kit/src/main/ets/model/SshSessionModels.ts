@@ -400,9 +400,10 @@ export function sshBuiltInToolTitle(tool: SshBuiltInToolName, isZh: boolean): st
 // Managed SSH Vault administration models (`SshVaultTypes.swift`, `sshVault.*`, `ssh.*`)
 // ============================================================================
 
-export type SshAuthType = 'password' | 'key' | 'agent';
-export type SshAgentProvider = 'system' | '1password' | 'bitwarden' | 'custom';
-export type SshProbeStatus = 'matched' | 'unverified' | 'mismatch' | 'unreachable' | 'error';
+export type SshAuthType = 'managed_key' | 'managed_password' | 'key_file' | 'ssh_agent';
+export type SshAgentProvider = 'system' | '1password' | 'custom';
+export type SshProbeStatus =
+  'matched' | 'unverified' | 'mismatch' | 'auth_failed' | 'git_only' | 'unreachable' | 'error';
 
 export interface SshHostKey {
   algorithm: string;
@@ -412,31 +413,37 @@ export interface SshHostKey {
 
 export interface SshCredentialMeta {
   id: string;
-  label: string;
+  name: string;
   authType: SshAuthType;
+  keyAlgorithm?: string;
+  keyFingerprint?: string;
+  hasPassphrase: boolean;
+  keyFilePath?: string;
   agentProvider?: SshAgentProvider;
-  customAgentSocket?: string;
-  hasSecret: boolean;
-  createdAt: number;
+  agentSocketPath?: string;
+  agentPublicKey?: string;
   updatedAt: number;
   deletedAt?: number;
 }
 
 export interface SshVaultServer {
   id: string;
+  /** What agents call the server. One added by its address gets it from the computer. */
   alias: string;
+  /** What the user calls it, when that is not the alias. */
+  name?: string;
   host: string;
   port: number;
   username: string;
   tier: SshServerTier;
+  /** From the computer's SSH config file, whose sign-in it can use. */
+  fromSshConfig: boolean;
+  signsInBySshConfig: boolean;
   credentialId?: string;
   jumpServerId?: string;
-  group?: string;
-  tags: string[];
-  note?: string;
+  groups: string[];
+  note: string;
   hostKey?: SshHostKey;
-  lastVerifiedAt?: number;
-  createdAt: number;
   updatedAt: number;
   deletedAt?: number;
 }
@@ -445,74 +452,80 @@ export interface SshVaultFullSnapshot {
   enabled: boolean;
   servers: SshVaultServer[];
   credentials: SshCredentialMeta[];
-  activeLeasesCount?: number;
+  /** Servers whose last check got another host key than the trusted one. */
   mismatchServerIds: string[];
 }
 
+/** All that is saved of a server: the computer clears groups and a note that are left out. */
 export interface SshServerUpsertInput {
   id?: string;
-  alias: string;
+  name: string;
   host: string;
   port: number;
   username: string;
   tier: SshServerTier;
-  credentialId?: string;
-  jumpServerId?: string;
-  group?: string;
-  tags?: string[];
-  note?: string;
+  /** Empty for none. */
+  credentialId: string;
+  signsInBySshConfig: boolean;
+  groups: string[];
+  note: string;
 }
 
+/** All that is saved of a credential. An empty secret keeps the one the computer has. */
 export interface SshCredentialUpsertInput {
   id?: string;
-  label: string;
+  name: string;
   authType: SshAuthType;
-  secret?: string;
+  privateKey?: string;
+  password?: string;
   passphrase?: string;
+  keyFilePath?: string;
   agentProvider?: SshAgentProvider;
-  customAgentSocket?: string;
+  agentSocketPath?: string;
+  agentPublicKey?: string;
 }
 
 export interface SshTrustHostKeyEntry {
   serverId: string;
   algorithm: string;
   fingerprint: string;
-  replaceExisting?: boolean;
+  publicKeyBase64?: string;
+  hostPattern?: string;
+  replace: boolean;
 }
+
+export type SshAuditAction =
+  'grant' | 'revoke' | 'read_file' | 'exec' | 'list_ports' | 'port_forward' | 'blocked';
 
 export interface SshAuditRecord {
   id: string;
   timestamp: number;
   action: string;
-  serverId?: string;
-  serverAlias?: string;
+  servers: string[];
   sessionId?: string;
   agentName?: string;
-  deviceName?: string;
   command?: string;
   path?: string;
-  exitCode?: number | null;
-  status?: string;
-  detail?: string;
+  summary: string;
+  ok: boolean;
 }
 
 export interface SshAuditQuery {
-  search?: string;
-  action?: string;
-  serverId?: string;
+  query?: string;
+  action?: SshAuditAction;
   limit?: number;
-  offset?: number;
 }
 
 export interface SshProbeResult {
   serverId: string;
   alias: string;
-  endpoint: string;
   status: SshProbeStatus;
   expectedAlgorithm?: string;
   expectedFingerprint?: string;
   receivedAlgorithm?: string;
   receivedFingerprint?: string;
+  publicKeyBase64?: string;
+  hostPattern?: string;
   latencyMs?: number;
   error?: string;
 }
@@ -525,10 +538,20 @@ export interface SshPortForward {
   localPort: number;
   remoteHost: string;
   remotePort: number;
-  openedAt: number;
-  bytesIn?: number;
-  bytesOut?: number;
   sessionId?: string;
+}
+
+export function sshVaultServerName(server: SshVaultServer): string {
+  return server.name !== undefined ? server.name : server.alias;
+}
+
+/** The port as typed, 22 when left empty, or undefined when it is no port. */
+export function sshPortFrom(typed: string): number | undefined {
+  const digits = typed.trim();
+  if (digits.length === 0) return 22;
+  if (!/^\d{1,5}$/.test(digits)) return undefined;
+  const port = Number(digits);
+  return port >= 1 && port <= 65535 ? port : undefined;
 }
 
 export function sshServerEndpoint(server: SshVaultServer): string {
