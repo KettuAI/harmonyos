@@ -36,6 +36,8 @@ import type {
   PluginSettingOption,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import {
@@ -50,6 +52,7 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { ChoiceMenu } from '../components/ChoiceMenu';
 import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
@@ -152,7 +155,7 @@ export struct BotChannelEntryPage {
       this.connectSheetOpen = false;
       this.store.showToast(botV2Strings(this.lang()).channelConnectedToast, '', undefined, 'check-circle');
     } catch (error) {
-      this.connectError = (error as Error).message;
+      this.connectError = friendlyErrorWords(error, this.lang());
     } finally {
       this.busy = false;
     }
@@ -162,10 +165,17 @@ export struct BotChannelEntryPage {
     if (!this.online() || this.busy) return;
     this.busy = true;
     try {
-      await this.store.disconnectBotChannel(this.hostId, this.botId, this.channelKey);
-      this.store.showToast(botV2Strings(this.lang()).channelDisconnectedToast, '', undefined, 'unlink');
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.runBotAction(
+        this.actionKey('disconnect'),
+        botActionFailedLead('channel_disconnect', this.lang()),
+        this.lang(),
+        async (): Promise<void> => {
+          await this.store.disconnectBotChannel(this.hostId, this.botId, this.channelKey);
+        },
+        (): void => {
+          this.store.showToast(botV2Strings(this.lang()).channelDisconnectedToast, '', undefined, 'unlink');
+        },
+      );
     } finally {
       this.busy = false;
     }
@@ -180,10 +190,10 @@ export struct BotChannelEntryPage {
       this.testResultOk = res.ok;
       this.testResultText = res.ok
         ? (res.label !== undefined && res.label.length > 0 ? res.label : botV2Strings(this.lang()).connectionTestOk)
-        : (res.error ?? botV2Strings(this.lang()).connectionTestFailed);
+        : friendlyErrorWords(res.error ?? '', this.lang(), botV2Strings(this.lang()).connectionTestFailed);
     } catch (error) {
       this.testResultOk = false;
-      this.testResultText = (error as Error).message;
+      this.testResultText = friendlyErrorWords(error, this.lang(), botV2Strings(this.lang()).connectionTestFailed);
     } finally {
       this.testing = false;
     }
@@ -193,25 +203,77 @@ export struct BotChannelEntryPage {
     if (!this.online() || this.busy) return;
     this.busy = true;
     try {
-      this.activePairingCode = await this.store.startBotChannelPairing(
-        this.hostId,
-        this.channelKey,
-        this.isOneToOne() ? this.botId : undefined,
+      await this.store.runBotAction(
+        this.actionKey('pair'),
+        botActionFailedLead('pair_code', this.lang()),
+        this.lang(),
+        async (): Promise<void> => {
+          this.activePairingCode = await this.store.startBotChannelPairing(
+            this.hostId,
+            this.channelKey,
+            this.isOneToOne() ? this.botId : undefined,
+          );
+        },
       );
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
     } finally {
       this.busy = false;
     }
   }
 
-  private async patchBinding(patch: BotChannelBindingPatch): Promise<void> {
+  private actionKey(suffix: string): string {
+    return `bot:channel:${this.hostId}/${this.botId}/${this.channelKey}:${suffix}`;
+  }
+
+  private patchBinding(
+    patch: BotChannelBindingPatch,
+    lead: string = botActionFailedLead('channel_setting', this.lang()),
+    keySuffix: string = 'binding',
+  ): Promise<boolean> {
+    if (!this.online()) return Promise.resolve(false);
+    return this.store.runBotAction(
+      this.actionKey(keySuffix),
+      lead,
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.bindBotChannel(this.hostId, this.botId, this.channelKey, patch);
+      },
+    );
+  }
+
+  private unbindOwner(owner: BotChannelOwner): void {
     if (!this.online()) return;
-    try {
-      await this.store.bindBotChannel(this.hostId, this.botId, this.channelKey, patch);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
-    }
+    void this.store.runBotAction(
+      this.actionKey(`unbind:${owner.id}`),
+      botActionFailedLead('unbind_owner', this.lang()),
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.unbindBotChannelOwner(this.hostId, this.botId, this.channelKey, owner.id);
+      },
+    );
+  }
+
+  private answerGroup(group: BotChannelGroupView, join: boolean): void {
+    if (!this.online()) return;
+    void this.store.runBotAction(
+      this.actionKey(`group:${group.chatId}`),
+      botActionFailedLead(join ? 'group_join' : 'group_decline', this.lang()),
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.answerBotChannelGroup(this.hostId, this.botId, this.channelKey, group.chatId, join);
+      },
+    );
+  }
+
+  private removeGroup(group: BotChannelGroupView): void {
+    if (!this.online()) return;
+    void this.store.runBotAction(
+      this.actionKey(`removeGroup:${group.chatId}`),
+      botActionFailedLead('group_remove', this.lang()),
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.removeBotChannelGroup(this.hostId, this.botId, this.channelKey, group.chatId);
+      },
+    );
   }
 
   private allProjectChoices(): BotChannelProject[] {
@@ -251,8 +313,9 @@ export struct BotChannelEntryPage {
         .borderRadius(12)
         .height('100%')
         .padding({ left: 12, right: 12 })
+        .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey(`removeGroup:${g.chatId}`)))
         .onClick((): void => {
-          void this.store.removeBotChannelGroup(this.hostId, this.botId, this.channelKey, g.chatId).catch(() => {});
+          this.removeGroup(g);
         });
     }
     .padding({ left: 8 })
@@ -305,11 +368,17 @@ export struct BotChannelEntryPage {
 
   private projectPickerMenuItems(): ChoiceMenuItem[] {
     const activeProject = this.binding()?.project;
+    const canEdit = this.online() && !this.store.isBotActionBusy(this.actionKey('project'));
     const items: ChoiceMenuItem[] = [{
       key: 'cp-none',
       label: botV2Strings(this.lang()).noDefaultProject,
       selected: activeProject === undefined,
-      action: (): void => { if (this.online()) void this.patchBinding({ hasProject: true, project: null }); },
+      enabled: canEdit,
+      action: (): void => {
+        if (this.online()) {
+          void this.patchBinding({ hasProject: true, project: null }, botActionFailedLead('webhook_project', this.lang()), 'project');
+        }
+      },
     }];
     const choices = this.allProjectChoices();
     for (let i = 0; i < choices.length; i++) {
@@ -318,7 +387,12 @@ export struct BotChannelEntryPage {
         key: `cp-${proj.hostId ?? 'self'}-${proj.path}`,
         label: proj.name,
         selected: activeProject?.path === proj.path,
-        action: (): void => { if (this.online()) void this.patchBinding({ hasProject: true, project: proj }); },
+        enabled: canEdit,
+        action: (): void => {
+          if (this.online()) {
+            void this.patchBinding({ hasProject: true, project: proj }, botActionFailedLead('webhook_project', this.lang()), 'project');
+          }
+        },
       });
     }
     return items;
@@ -673,6 +747,8 @@ export struct BotChannelEntryPage {
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.control)
+                    .enabled(this.online() && !this.busy)
+                    .opacity(this.online() && !this.busy ? 1 : 0.45)
                     .onClick((): void => { void this.startPairing(); });
                 }
                 .width('100%');
@@ -718,8 +794,10 @@ export struct BotChannelEntryPage {
                       Text(botV2Strings(this.lang()).unbindAction)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.dangerStrong)
+                        .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey(`unbind:${owner.id}`)))
+                        .opacity(this.online() && !this.store.isBotActionBusy(this.actionKey(`unbind:${owner.id}`)) ? 1 : 0.45)
                         .onClick((): void => {
-                          void this.store.unbindBotChannelOwner(this.hostId, this.botId, this.channelKey, owner.id).catch(() => {});
+                          this.unbindOwner(owner);
                         });
                     }
                     .width('100%')
@@ -772,8 +850,9 @@ export struct BotChannelEntryPage {
                       .fontColor(this.palette.dangerStrong)
                       .backgroundColor(this.palette.dangerTint)
                       .borderRadius(10)
+                      .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey(`group:${g.chatId}`)))
                       .onClick((): void => {
-                        void this.store.answerBotChannelGroup(this.hostId, this.botId, this.channelKey, g.chatId, false).catch(() => {});
+                        this.answerGroup(g, false);
                       });
                     Button(botV2Strings(this.lang()).joinGroupAction, { type: ButtonType.Normal })
                       .layoutWeight(1)
@@ -783,8 +862,9 @@ export struct BotChannelEntryPage {
                       .fontColor(this.palette.primaryInk)
                       .backgroundColor(this.palette.primaryBg)
                       .borderRadius(10)
+                      .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey(`group:${g.chatId}`)))
                       .onClick((): void => {
-                        void this.store.answerBotChannelGroup(this.hostId, this.botId, this.channelKey, g.chatId, true).catch(() => {});
+                        this.answerGroup(g, true);
                       });
                   }
                   .width('100%');
@@ -823,7 +903,7 @@ export struct BotChannelEntryPage {
                 .border({ width: 0.5, color: this.palette.line });
               }
               .swipeAction({
-                end: { builder: (): void => { this.GroupSwipeRemove(g); } },
+                end: this.online() ? { builder: (): void => { this.GroupSwipeRemove(g); } } : undefined,
               });
             }, (g: BotChannelGroupView): string => `jg-${g.chatId}`);
           }
@@ -837,13 +917,17 @@ export struct BotChannelEntryPage {
                   .fontColor(this.palette.ink)
                   .layoutWeight(1)
                   .opacity(this.online() ? 1 : 0.45);
-                Toggle({ type: ToggleType.Switch, isOn: this.binding()?.enabled === true })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.online())
-                  .onChange((val: boolean): void => {
-                    if (!this.online() || val === (this.binding()?.enabled === true)) return;
-                    void this.patchBinding({ enabled: val });
-                  });
+                SettingSwitch({
+                  on: this.binding()?.enabled === true,
+                  usable: this.online() && !this.store.isBotActionBusy(this.actionKey('enabled')),
+                  onColor: this.palette.switchOn,
+                  track: this.palette.track,
+                  onSet: (val: boolean): Promise<boolean> => this.patchBinding(
+                    { enabled: val },
+                    botActionFailedLead(val ? 'channel_enable' : 'channel_disable', this.lang()),
+                    'enabled',
+                  ),
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 });
@@ -945,8 +1029,8 @@ export struct BotChannelEntryPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .enabled(this.online())
-              .opacity(this.online() ? 1 : 0.45)
+              .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey('project')))
+              .opacity(this.online() && !this.store.isBotActionBusy(this.actionKey('project')) ? 1 : 0.45)
               .bindMenu(this.ProjectPickerMenu);
             }
             .width('100%')

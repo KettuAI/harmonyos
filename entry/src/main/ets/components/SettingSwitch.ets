@@ -5,7 +5,7 @@ import { SwitchHold } from '../state/SwitchHold';
 import { showAppToast } from './ToastOverlay';
 
 /** What saving a flip gives back: nothing when it is done or asked about elsewhere, `false` when it failed. */
-export type SwitchSaving = void | Promise<Object | undefined | void>;
+export type SwitchSaving = void | Promise<boolean> | Promise<Object | undefined | void>;
 
 /** Long enough for the switch to be drawn as flipped, so that drawing it back moves it. */
 const ASIDE_MS: number = 120;
@@ -22,10 +22,19 @@ export struct SettingSwitch {
   /** Saves a flip. A rejected promise is shown to the person here. */
   onSet: (next: boolean) => SwitchSaving = (): void => {};
   @State private shown: boolean = false;
+  @State private saving: boolean = false;
   private hold: SwitchHold = new SwitchHold();
+  private releaseTimer: number = -1;
 
   aboutToAppear(): void {
     this.shown = this.on;
+  }
+
+  aboutToDisappear(): void {
+    if (this.releaseTimer !== -1) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = -1;
+    }
   }
 
   follow(): void {
@@ -34,26 +43,33 @@ export struct SettingSwitch {
   }
 
   private flip(next: boolean): void {
+    if (this.saving) return;
     const round = this.hold.flip(next, this.on);
     if (round === 0) return;
     this.shown = next;
     const saving = this.onSet(next);
     if (!(saving instanceof Promise)) {
-      this.letGo(round, ASIDE_MS);
+      this.letGo(round, ASIDE_MS, false);
       return;
     }
-    saving.then((saved: Object | undefined | void): void => {
-      this.letGo(round, saved === false ? ASIDE_MS : FOLLOW_MS);
+    this.saving = true;
+    saving.then((saved: boolean | Object | undefined | void): void => {
+      const failed = saved === false;
+      this.letGo(round, failed ? ASIDE_MS : FOLLOW_MS, failed);
     }).catch((error: Error): void => {
       showAppToast(error.message, '', undefined, 'alert');
-      this.letGo(round, ASIDE_MS);
+      this.letGo(round, ASIDE_MS, true);
     });
   }
 
-  private letGo(round: number, delay: number): void {
-    setTimeout((): void => {
+  private letGo(round: number, delay: number, unlockAfterDelay: boolean): void {
+    if (!unlockAfterDelay) this.saving = false;
+    if (this.releaseTimer !== -1) clearTimeout(this.releaseTimer);
+    this.releaseTimer = setTimeout((): void => {
+      this.releaseTimer = -1;
       this.hold.over(round);
       this.shown = this.hold.shows(this.on);
+      if (unlockAfterDelay) this.saving = false;
     }, delay);
   }
 
@@ -61,7 +77,7 @@ export struct SettingSwitch {
     Toggle({ type: ToggleType.Switch, isOn: this.shown })
       .selectedColor(this.onColor)
       .switchPointColor('#FFFFFF')
-      .enabled(this.usable)
+      .enabled(this.usable && !this.saving)
       .onChange((next: boolean): void => this.flip(next));
   }
 }

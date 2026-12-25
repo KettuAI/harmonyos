@@ -441,6 +441,16 @@ import { common } from '@kit.AbilityKit';
 import { AttachmentDraft, restoredTile } from './AttachmentDraft';
 import type { DraftTile, UploadData } from './AttachmentDraft';
 import { svgToPngDataUrl } from './BotAvatarPixels';
+import {
+  ActionInFlightGate,
+  botActionFailedLead,
+  botPauseActionKey,
+  botRestoreChatActionKey,
+  botUnarchiveTasksActionKey,
+  formatBotActionFailure,
+  formatBotBatchFailure,
+} from './BotActionFeedback';
+import type { BotActionError, BotBatchOutcome } from './BotActionFeedback';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
@@ -976,6 +986,8 @@ export class AppStore {
   private sessionOutputsStamp: Map<string, number> = new Map();
   private sessionOutputsInFlight: Set<string> = new Set();
   private botAvatarReads: BotAvatarReads = new BotAvatarReads();
+  private botActionGate: ActionInFlightGate | null = null;
+  botActionBusyTick: number = 0;
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
@@ -1557,6 +1569,118 @@ export class AppStore {
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
   showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 4): void {
     showAppToast(message, actionLabel, onAction, icon, seconds);
+  }
+
+  private ensureBotActionGate(): ActionInFlightGate {
+    if (this.botActionGate === null) {
+      this.botActionGate = new ActionInFlightGate();
+    }
+    return this.botActionGate;
+  }
+
+  /** Whether a keyed Bot action is currently in flight (reads `botActionBusyTick` for ArkUI observation). */
+  isBotActionBusy(key: string): boolean {
+    return this.botActionBusyTick >= 0 && this.botActionGate !== null && this.botActionGate.isBusy(key);
+  }
+
+  /**
+   * Runs one user-triggered Bot action with in-flight deduplication and localized failure reporting.
+   * Returns `true` when the action succeeded, `false` when it failed or was skipped as a duplicate tap.
+   */
+  async runBotAction(
+    key: string,
+    failureLead: string,
+    language: string,
+    work: () => Promise<void>,
+    onSuccess?: () => void,
+  ): Promise<boolean> {
+    const result = await this.ensureBotActionGate().run(
+      key,
+      work,
+      (error: BotActionError): void => {
+        const message = formatBotActionFailure(failureLead, error, language);
+        this.showToast(message, '', undefined, 'alert', 4.5);
+      },
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (result.status === 'ok') {
+      onSuccess?.();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Runs a batch of Bot actions under one deduplication key and reports a single counted toast
+   * if one or more items fail.
+   */
+  async runBotBatchAction<T>(
+    key: string,
+    items: T[],
+    oneFailureLead: string,
+    manyFailureLead: string,
+    language: string,
+    work: (item: T) => Promise<void>,
+    weightOf?: (item: T) => number,
+  ): Promise<BotBatchOutcome> {
+    const outcome = await this.ensureBotActionGate().runBatch(
+      key,
+      items,
+      work,
+      weightOf,
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (!outcome.skipped && outcome.failed > 0) {
+      const message = formatBotBatchFailure(
+        outcome.failed,
+        oneFailureLead,
+        manyFailureLead,
+        outcome.firstError,
+        language,
+      );
+      this.showToast(message, '', undefined, 'alert', 4.5);
+    }
+    return outcome;
+  }
+
+  /** Pauses or resumes a Bot with deduplication and clear failure wording stating the real state. */
+  toggleBotPausedAction(hostId: string, botId: string, paused: boolean, language: string): Promise<boolean> {
+    return this.runBotAction(
+      botPauseActionKey(hostId, botId),
+      botActionFailedLead(paused ? 'bot_pause' : 'bot_resume', language),
+      language,
+      async (): Promise<void> => {
+        await this.setBotPaused(hostId, botId, paused);
+      },
+    );
+  }
+
+  /** Restores an archived Bot chat with deduplication and failure reporting (safe after the sheet/page closes). */
+  restoreBotChatAction(hostId: string, botId: string, chatId: string, language: string): Promise<boolean> {
+    return this.runBotAction(
+      botRestoreChatActionKey(hostId, botId, chatId),
+      botActionFailedLead('bot_restore_chat', language),
+      language,
+      async (): Promise<void> => {
+        await this.restoreBotChat(hostId, botId, chatId);
+      },
+    );
+  }
+
+  /** Unarchives dismissed Bot tasks with deduplication and failure reporting (safe after the sheet closes). */
+  unarchiveBotRequestsAction(hostId: string, requestIds: string[], language: string): Promise<boolean> {
+    return this.runBotAction(
+      botUnarchiveTasksActionKey(hostId, requestIds),
+      botActionFailedLead('bot_unarchive_tasks', language, '', requestIds.length),
+      language,
+      async (): Promise<void> => {
+        await this.unarchiveBotRequests(hostId, requestIds);
+      },
+    );
   }
 
   /** Prompts the user with the global external-link confirmation sheet before opening an http(s) URL. */
@@ -5971,15 +6095,9 @@ export class AppStore {
     }
   }
 
-  async toggleBotRoutine(hostId: string, routineId: string, enabled: boolean): Promise<boolean> {
-    const client = this.clients.get(hostId);
-    if (!client || !this.hostOnline(hostId)) return false;
-    try {
-      await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
-      return true;
-    } catch {
-      return false;
-    }
+  async toggleBotRoutine(hostId: string, routineId: string, enabled: boolean): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
   }
 
   refreshPendingBotAsks(items: WaitingBotWorkItem[]): void {
@@ -6042,7 +6160,20 @@ export class AppStore {
         const wHost = rawHost !== null && rawHost !== undefined && rawHost.length > 0 ? rawHost : ask.hostId;
         targetFullSessionId = `${wHost}/${wr.workSessionId}`;
       }
-      await this.resolvePermission(targetFullSessionId, ask.requestId, optionId);
+      const outcome = await this.callSessionApprovalWithBotWorkFallback(
+        targetFullSessionId,
+        'permission',
+        (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, ask.requestId, optionId),
+        ask.requestId,
+      );
+      if (outcome.gone === true) {
+        this.showToast(this.requestsGoneText());
+        this.clearPendingBotAsk(ask.fullSessionId);
+        return;
+      }
+      if (outcome.failure !== undefined) {
+        throw new Error(outcome.failure);
+      }
       this.clearPendingBotAsk(ask.fullSessionId);
     } else if (ask.kind === 'bot_change') {
       await this.answerBotChange(

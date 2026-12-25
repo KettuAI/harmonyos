@@ -32,6 +32,7 @@ import type {
   NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -252,7 +253,7 @@ export struct NewBotPage {
       }
       this.onCreated(this.hostId, created.id);
     } catch (error) {
-      this.createError = (error as Error).message;
+      this.createError = friendlyErrorWords(error, this.lang());
     } finally {
       this.creating = false;
     }

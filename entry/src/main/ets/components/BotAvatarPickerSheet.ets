@@ -17,6 +17,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { pickAttachments, prepareAttachment } from '../state/AttachmentPicker';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botPresetShortLabel } from '../theme/BotStrings';
@@ -130,7 +131,7 @@ export struct BotAvatarPickerSheet {
       this.cropX = 0;
       this.cropY = 0;
     } catch (error) {
-      this.errorMsg = (error as Error).message;
+      this.errorMsg = friendlyErrorWords(error, this.lang);
     }
   }
 
@@ -159,7 +160,7 @@ export struct BotAvatarPickerSheet {
         this.onPhotoUploaded(updated.avatar);
         this.onDismiss();
       } catch (error) {
-        this.errorMsg = (error as Error).message;
+        this.errorMsg = friendlyErrorWords(error, this.lang);
       } finally {
         this.uploading = false;
       }
@@ -401,7 +402,7 @@ export struct BotAvatarPickerSheet {
             .height(44)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(13)
-            .enabled(!this.uploading)
+            .enabled(!this.uploading && (this.botId.length === 0 || this.store.isHostConnected(this.hostId)))
             .onClick((): void => { void this.applyChoice(); });
           }
           .width('100%')

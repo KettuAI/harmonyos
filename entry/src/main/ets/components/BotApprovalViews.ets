@@ -12,6 +12,7 @@ import {
 } from '@kettu/kit';
 import type { AllowStep, AskedRequest, BotRequest, DockEntry, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
 import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
@@ -139,9 +140,17 @@ export struct BotNeedsApprovalCard {
     if (this.busy || this.answersWait || (approve && !this.canDirectApprove(ask))) return;
     this.busy = true;
     try {
-      await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
-    } catch { /* ignore */ }
-    this.busy = false;
+      await this.store.runBotAction(
+        `bot:approvalCard:${ask.fullSessionId}/${ask.requestId}`,
+        botActionFailedLead('bot_answer_request', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
+        },
+      );
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Differs whenever the buttons answer something else. */
@@ -485,9 +494,17 @@ export struct BotWorkApprovalDock {
     }
     this.busy = true;
     try {
-      await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
-    } catch { /* ignore */ }
-    this.busy = false;
+      await this.store.runBotAction(
+        `bot:approvalDock:${ask.fullSessionId}/${ask.requestId}`,
+        botActionFailedLead('bot_answer_request', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.answerPendingBotAsk(ask, approve, overrideOptionId);
+        },
+      );
+    } finally {
+      this.busy = false;
+    }
   }
 
   /** Differs whenever the buttons answer something else. */

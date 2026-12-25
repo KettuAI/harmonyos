@@ -185,6 +185,37 @@ function sentenceForHostToken(token: string, zh: boolean): string | null {
         ? '网络连接出现问题，请检查网络后重试。'
         : 'A network problem interrupted the request. Check your connection and try again.';
 
+    case 'not_found':
+      return zh
+        ? '这台电脑上已找不到对应内容，刷新后再试。'
+        : 'This computer could not find that item. Refresh and try again.';
+
+    case 'internal_error':
+    case 'server_error':
+    case 'request_failed':
+    case 'failed':
+      return zh
+        ? '这台电脑处理请求时出错，请重试。'
+        : 'This computer hit an error handling the request. Try again.';
+
+    case 'invalid_params':
+    case 'bad_request':
+      return zh
+        ? '这台电脑拒绝了这次请求的参数，刷新后再试。'
+        : 'This computer rejected the request details. Refresh and try again.';
+
+    case 'conflict':
+    case 'busy':
+      return zh
+        ? '这台电脑正忙或状态已变化，请稍后再试。'
+        : 'This computer is busy or the state changed. Try again in a moment.';
+
+    case 'rate_limited':
+    case 'too_many_requests':
+      return zh
+        ? '请求过于频繁，请稍后再试。'
+        : 'Too many requests at once. Try again in a moment.';
+
     default:
       return null;
   }

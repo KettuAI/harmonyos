@@ -105,8 +105,13 @@ export struct ToastOverlay {
         Text(this.toast.message)
           .fontSize(scaledFont(14.5, this.textSizeIndex))
           .fontColor(this.palette.toastInk)
-          .maxLines(3)
+          .maxLines(6)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({
+            maxWidth: this.toast.actionLabel.length > 0
+              ? '62%'
+              : (this.toast.icon.length > 0 ? '76%' : '84%'),
+          })
           .flexShrink(1);
         if (this.toast.actionLabel.length > 0) {
           Button(this.toast.actionLabel, { type: ButtonType.Normal })
@@ -120,10 +125,10 @@ export struct ToastOverlay {
         }
       }
       .alignItems(VerticalAlign.Center)
-      .constraintSize({ minHeight: 44, maxWidth: '88%' })
-      .padding({ left: 16, right: this.toast.actionLabel.length > 0 ? 12 : 16, top: 6, bottom: 6 })
+      .constraintSize({ minHeight: 44, maxWidth: '92%' })
+      .padding({ left: 16, right: this.toast.actionLabel.length > 0 ? 12 : 18, top: 10, bottom: 10 })
       .backgroundColor(this.palette.toast)
-      .borderRadius(999)
+      .borderRadius(22)
       .shadow({ radius: 18, color: '#660A1018', offsetY: 10 })
       .margin({ bottom: this.bottomOffset })
       .onClick((): void => {

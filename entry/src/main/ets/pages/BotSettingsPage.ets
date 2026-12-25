@@ -69,7 +69,9 @@ import type {
   Routine,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead, botPauseActionKey } from '../state/BotActionFeedback';
 import { formatBotCount } from '../state/BotCountText';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -92,6 +94,7 @@ import { BotAvatarView } from '../components/BotAvatarView';
 import { BotPluginIconTile, botHasDeliveryRules } from '../components/BotBadges';
 import { BotDeleteSheet } from '../components/BotDeleteSheet';
 import { BotGrantLevelPicker } from '../components/BotGrantLevelPicker';
+import { SettingSwitch } from '../components/SettingSwitch';
 import {
   BotGrantLevelPill,
   BotSshLevelPill,
@@ -294,13 +297,20 @@ export struct BotSettingsPage {
     this.roleDraft = b.roleMarkdown;
   }
 
-  private async patchBot(changes: BotChanges): Promise<void> {
-    if (!this.online()) return;
-    try {
-      await this.store.updateBot(this.hostId, this.botId, changes);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
-    }
+  private settingActionKey(suffix: string): string {
+    return `bot:settings:${this.hostId}/${this.botId}:${suffix}`;
+  }
+
+  private patchBot(changes: BotChanges, keySuffix: string = 'patch'): Promise<boolean> {
+    if (!this.online()) return Promise.resolve(false);
+    return this.store.runBotAction(
+      this.settingActionKey(keySuffix),
+      botActionFailedLead('bot_setting', this.lang()),
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.updateBot(this.hostId, this.botId, changes);
+      },
+    );
   }
 
   private async saveIdentity(): Promise<void> {
@@ -318,7 +328,7 @@ export struct BotSettingsPage {
       this.identitySheetOpen = false;
       this.store.showToast(botV2Strings(this.lang()).savedToast, '', undefined, 'check-circle');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.savingIdentity = false;
     }
@@ -336,7 +346,7 @@ export struct BotSettingsPage {
       this.roleEditMode = false;
       this.store.showToast(botV2Strings(this.lang()).savedToast, '', undefined, 'check-circle');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.savingRole = false;
     }
@@ -361,7 +371,7 @@ export struct BotSettingsPage {
       this.memDraftBody = '';
       this.store.showToast(botV2Strings(this.lang()).savedToast, '', undefined, 'check-circle');
     } catch (error) {
-      this.memError = (error as Error).message;
+      this.memError = friendlyErrorWords(error, this.lang());
     } finally {
       this.savingMemory = false;
     }
@@ -647,16 +657,16 @@ export struct BotSettingsPage {
     return bot.notify ?? standardBotNotify();
   }
 
-  private updateCollab(patchAccept?: boolean, patchPrivate?: boolean, patchExceptions?: string[]): void {
+  private updateCollab(patchAccept?: boolean, patchPrivate?: boolean, patchExceptions?: string[], keySuffix: string = 'collab'): Promise<boolean> {
     const bot = this.bot();
-    if (bot === undefined) return;
+    if (bot === undefined) return Promise.resolve(false);
     const cur = this.collab(bot);
     const next: BotCollab = {
       acceptHandoffs: patchAccept !== undefined ? patchAccept : cur.acceptHandoffs,
       isPrivate: patchPrivate !== undefined ? patchPrivate : cur.isPrivate,
       exceptions: patchExceptions !== undefined ? patchExceptions : cur.exceptions.slice(),
     };
-    void this.patchBot({ collab: next });
+    return this.patchBot({ collab: next }, keySuffix);
   }
 
   private toggleCollabException(otherBotId: string): void {
@@ -664,25 +674,25 @@ export struct BotSettingsPage {
     const next = cur.includes(otherBotId)
       ? cur.filter((id: string): boolean => id !== otherBotId)
       : cur.concat([otherBotId]);
-    this.updateCollab(undefined, undefined, next);
+    void this.updateCollab(undefined, undefined, next, `collab-ex:${otherBotId}`);
   }
 
-  private updateNotify(waiting?: boolean, done?: boolean, failed?: boolean): void {
+  private updateNotify(waiting?: boolean, done?: boolean, failed?: boolean, keySuffix: string = 'notify'): Promise<boolean> {
     const bot = this.bot();
-    if (bot === undefined) return;
+    if (bot === undefined) return Promise.resolve(false);
     const cur = this.notify(bot);
     const next: BotNotify = {
       waiting: waiting !== undefined ? waiting : cur.waiting,
       done: done !== undefined ? done : cur.done,
       failed: failed !== undefined ? failed : cur.failed,
     };
-    void this.patchBot({ notify: next });
+    return this.patchBot({ notify: next }, keySuffix);
   }
 
   private toggleBotPaused(): void {
     const bot = this.bot();
     if (bot === undefined || !this.online()) return;
-    void this.store.setBotPaused(this.hostId, this.botId, !bot.paused).catch(() => {});
+    void this.store.toggleBotPausedAction(this.hostId, this.botId, !bot.paused, this.lang());
   }
 
   private directChats(bot: BotView): BotChat[] {
@@ -779,7 +789,7 @@ export struct BotSettingsPage {
         this.store.showToast(botV2Strings(this.lang()).exportedZipToast.replace('{file}', res.fileName), '', undefined, 'download');
       }
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.exporting = false;
     }
@@ -809,7 +819,7 @@ export struct BotSettingsPage {
       this.store.showToast(botV2Strings(this.lang()).movedHomeToast, '', undefined, 'check-circle');
       this.onDeleted();
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.movingHome = false;
     }
@@ -817,7 +827,7 @@ export struct BotSettingsPage {
 
   private confirmResetDefaultChat(): void {
     const b = this.bot();
-    if (b === undefined) return;
+    if (b === undefined || !this.online() || this.store.isBotActionBusy(this.settingActionKey('resetMain'))) return;
     const s = botV2Strings(this.lang());
     this.getUIContext().showAlertDialog({
       title: s.resetDefaultChatTitle,
@@ -827,9 +837,17 @@ export struct BotSettingsPage {
         value: s.resetAction,
         fontColor: this.palette.dangerStrong,
         action: (): void => {
-          void this.store.resetBotMain(this.hostId, this.botId).then((): void => {
-            this.store.showToast(s.resetDefaultChatToast, '', undefined, 'refresh');
-          }).catch(() => {});
+          void this.store.runBotAction(
+            this.settingActionKey('resetMain'),
+            botActionFailedLead('bot_reset_chat', this.lang()),
+            this.lang(),
+            async (): Promise<void> => {
+              await this.store.resetBotMain(this.hostId, this.botId);
+            },
+            (): void => {
+              this.store.showToast(s.resetDefaultChatToast, '', undefined, 'refresh');
+            },
+          );
         },
       },
     });
@@ -2234,13 +2252,13 @@ export struct BotSettingsPage {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
           .opacity(this.online() ? 1 : 0.45);
-          Toggle({ type: ToggleType.Switch, isOn: this.currentCollab().acceptHandoffs })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.online())
-            .onChange((v: boolean): void => {
-              if (!this.online() || v === this.currentCollab().acceptHandoffs) return;
-              this.updateCollab(v, undefined, undefined);
-            });
+          SettingSwitch({
+            on: this.currentCollab().acceptHandoffs,
+            usable: this.online() && !this.store.isBotActionBusy(this.settingActionKey('collab-accept')),
+            onColor: this.palette.switchOn,
+            track: this.palette.track,
+            onSet: (v: boolean): Promise<boolean> => this.updateCollab(v, undefined, undefined, 'collab-accept'),
+          });
         }
         .width('100%')
         .padding(14);
@@ -2259,13 +2277,13 @@ export struct BotSettingsPage {
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start)
           .opacity(this.online() ? 1 : 0.45);
-          Toggle({ type: ToggleType.Switch, isOn: this.currentCollab().isPrivate })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.online())
-            .onChange((v: boolean): void => {
-              if (!this.online() || v === this.currentCollab().isPrivate) return;
-              this.updateCollab(undefined, v, undefined);
-            });
+          SettingSwitch({
+            on: this.currentCollab().isPrivate,
+            usable: this.online() && !this.store.isBotActionBusy(this.settingActionKey('collab-private')),
+            onColor: this.palette.switchOn,
+            track: this.palette.track,
+            onSet: (v: boolean): Promise<boolean> => this.updateCollab(undefined, v, undefined, 'collab-private'),
+          });
         }
         .width('100%')
         .padding(14);
@@ -2375,13 +2393,13 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
             .opacity(this.online() ? 1 : 0.45);
-          Toggle({ type: ToggleType.Switch, isOn: this.currentNotify().waiting })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.online())
-            .onChange((v: boolean): void => {
-              if (!this.online() || v === this.currentNotify().waiting) return;
-              this.updateNotify(v, undefined, undefined);
-            });
+          SettingSwitch({
+            on: this.currentNotify().waiting,
+            usable: this.online() && !this.store.isBotActionBusy(this.settingActionKey('notify-waiting')),
+            onColor: this.palette.switchOn,
+            track: this.palette.track,
+            onSet: (v: boolean): Promise<boolean> => this.updateNotify(v, undefined, undefined, 'notify-waiting'),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });
@@ -2394,13 +2412,13 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
             .opacity(this.online() ? 1 : 0.45);
-          Toggle({ type: ToggleType.Switch, isOn: this.currentNotify().done })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.online())
-            .onChange((v: boolean): void => {
-              if (!this.online() || v === this.currentNotify().done) return;
-              this.updateNotify(undefined, v, undefined);
-            });
+          SettingSwitch({
+            on: this.currentNotify().done,
+            usable: this.online() && !this.store.isBotActionBusy(this.settingActionKey('notify-done')),
+            onColor: this.palette.switchOn,
+            track: this.palette.track,
+            onSet: (v: boolean): Promise<boolean> => this.updateNotify(undefined, v, undefined, 'notify-done'),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });
@@ -2413,13 +2431,13 @@ export struct BotSettingsPage {
             .fontColor(this.palette.ink)
             .layoutWeight(1)
             .opacity(this.online() ? 1 : 0.45);
-          Toggle({ type: ToggleType.Switch, isOn: this.currentNotify().failed })
-            .selectedColor(this.palette.switchOn)
-            .enabled(this.online())
-            .onChange((v: boolean): void => {
-              if (!this.online() || v === this.currentNotify().failed) return;
-              this.updateNotify(undefined, undefined, v);
-            });
+          SettingSwitch({
+            on: this.currentNotify().failed,
+            usable: this.online() && !this.store.isBotActionBusy(this.settingActionKey('notify-failed')),
+            onColor: this.palette.switchOn,
+            track: this.palette.track,
+            onSet: (v: boolean): Promise<boolean> => this.updateNotify(undefined, undefined, v, 'notify-failed'),
+          });
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 10, bottom: 10 });
@@ -2537,8 +2555,8 @@ export struct BotSettingsPage {
         }
         .width('100%')
         .padding(14)
-        .enabled(this.online())
-        .opacity(this.online() ? 1 : 0.45)
+        .enabled(this.online() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
+        .opacity(this.online() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)) ? 1 : 0.45)
         .onClick((): void => this.toggleBotPaused());
 
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
@@ -2552,8 +2570,8 @@ export struct BotSettingsPage {
         }
         .width('100%')
         .padding(14)
-        .enabled(this.online())
-        .opacity(this.online() ? 1 : 0.45)
+        .enabled(this.online() && !this.store.isBotActionBusy(this.settingActionKey('resetMain')))
+        .opacity(this.online() && !this.store.isBotActionBusy(this.settingActionKey('resetMain')) ? 1 : 0.45)
         .onClick((): void => { if (this.online()) this.confirmResetDefaultChat(); });
 
         Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });

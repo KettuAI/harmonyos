@@ -22,6 +22,7 @@ import type {
   BotWorkspaceList,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead, botPauseActionKey, formatBotActionFailure } from '../state/BotActionFeedback';
 import { friendlyErrorWords } from '../state/ErrorWords';
 import { formatBytes } from '../state/DeviceCache';
 import type { ThemePalette } from '../theme/Palette';
@@ -38,6 +39,8 @@ import { BotProjectsSheet } from './BotProjectsSheet';
 import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { SettingSwitch } from './SettingSwitch';
+import { ToastOverlay } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { ModelNameLine } from './ComposerParts';
 
@@ -278,7 +281,7 @@ export struct BotWorkbenchSheet {
         this.setRowError(req.id, botStrings(this.strings.language).sessionNoLongerManaged);
       }
     } catch (error) {
-      this.setRowError(req.id, (error as Error).message);
+      this.setRowError(req.id, friendlyErrorWords(error, this.strings.language));
     } finally {
       this.setBusy(req.id, false);
     }
@@ -290,10 +293,10 @@ export struct BotWorkbenchSheet {
     try {
       const updated = await this.store.retryBotRequest(this.hostId, req.id);
       if (updated.status === 'failed' && updated.error !== undefined && updated.error.length > 0) {
-        this.setRowError(req.id, updated.error);
+        this.setRowError(req.id, friendlyErrorWords(updated.error, this.strings.language));
       }
     } catch (error) {
-      this.setRowError(req.id, (error as Error).message);
+      this.setRowError(req.id, friendlyErrorWords(error, this.strings.language));
     } finally {
       this.setBusy(req.id, false);
     }
@@ -305,18 +308,27 @@ export struct BotWorkbenchSheet {
     try {
       await this.store.cancelBotRequest(this.hostId, req.id);
     } catch (error) {
-      this.setRowError(req.id, (error as Error).message);
+      this.setRowError(req.id, friendlyErrorWords(error, this.strings.language));
     } finally {
       this.setBusy(req.id, false);
     }
   }
 
   private async archiveDone(): Promise<void> {
+    if (!this.hostConnected() || this.archivingDone) return;
     this.archivingDone = true;
     try {
-      await this.store.archiveDoneBotRequests(this.hostId, this.liveBot().id);
-    } catch { /* ignore */ }
-    this.archivingDone = false;
+      await this.store.runBotAction(
+        `bot:workbench:archiveDone:${this.hostId}/${this.liveBot().id}`,
+        botActionFailedLead('bot_archive_done', this.strings.language),
+        this.strings.language,
+        async (): Promise<void> => {
+          await this.store.archiveDoneBotRequests(this.hostId, this.liveBot().id);
+        },
+      );
+    } finally {
+      this.archivingDone = false;
+    }
   }
 
   private async loadWorkspace(path: string): Promise<void> {
@@ -326,7 +338,7 @@ export struct BotWorkbenchSheet {
     try {
       this.workspaceList = await this.store.botWorkspaceList(this.hostId, this.liveBot().id, path.length > 0 ? path : undefined);
     } catch (error) {
-      this.workspaceError = (error as Error).message;
+      this.workspaceError = friendlyErrorWords(error, this.strings.language);
     } finally {
       this.workspaceLoading = false;
     }
@@ -339,6 +351,7 @@ export struct BotWorkbenchSheet {
   }
 
   private async revealWorkspace(): Promise<void> {
+    if (!this.hostConnected() || this.revealing) return;
     this.revealing = true;
     this.bannerMessage = '';
     try {
@@ -349,8 +362,12 @@ export struct BotWorkbenchSheet {
       );
       this.bannerMessage = (ok ? botStrings(this.strings.language).openedWorkspaceOn : botStrings(this.strings.language).couldNotRevealOn)
         .replace('{host}', this.hostName());
-    } catch {
-      this.bannerMessage = botStrings(this.strings.language).couldNotRevealOn.replace('{host}', this.hostName());
+    } catch (error) {
+      this.bannerMessage = formatBotActionFailure(
+        botActionFailedLead('bot_reveal_file', this.strings.language, this.hostName()),
+        error,
+        this.strings.language,
+      );
     } finally {
       this.revealing = false;
     }
@@ -387,7 +404,7 @@ export struct BotWorkbenchSheet {
       }
       await this.loadWorkspace(this.workspacePath);
     } catch (error) {
-      this.bannerMessage = (error as Error).message;
+      this.bannerMessage = friendlyErrorWords(error, this.strings.language);
     } finally {
       this.cleaning = false;
     }
@@ -402,18 +419,27 @@ export struct BotWorkbenchSheet {
     this.routinesLoaded = true;
   }
 
-  private async toggleRoutine(routine: BotRoutineSummary, enabled: boolean): Promise<void> {
-    const ok = await this.store.toggleBotRoutine(this.hostId, routine.id, enabled);
-    if (ok) {
-      this.routines = this.routines.map((r: BotRoutineSummary): BotRoutineSummary =>
-        r.id === routine.id ? {
-          id: r.id, hostId: r.hostId, name: r.name, prompt: r.prompt,
-          enabled, botId: r.botId, projectPath: r.projectPath, scheduleSummary: r.scheduleSummary,
-        } : r);
-    }
+  private toggleRoutine(routine: BotRoutineSummary, enabled: boolean): Promise<boolean> {
+    if (!this.hostConnected()) return Promise.resolve(false);
+    return this.store.runBotAction(
+      `bot:workbench:routine:${this.hostId}/${routine.id}`,
+      botActionFailedLead(enabled ? 'bot_routine_enable' : 'bot_routine_disable', this.strings.language),
+      this.strings.language,
+      async (): Promise<void> => {
+        await this.store.toggleBotRoutine(this.hostId, routine.id, enabled);
+      },
+      (): void => {
+        this.routines = this.routines.map((r: BotRoutineSummary): BotRoutineSummary =>
+          r.id === routine.id ? {
+            id: r.id, hostId: r.hostId, name: r.name, prompt: r.prompt,
+            enabled, botId: r.botId, projectPath: r.projectPath, scheduleSummary: r.scheduleSummary,
+          } : r);
+      },
+    );
   }
 
   private confirmResetMain(): void {
+    if (!this.hostConnected() || this.maintenanceBusy) return;
     const s = botStrings(this.strings.language);
     this.getUIContext().showAlertDialog({
       title: s.startFreshConfirmTitle,
@@ -428,16 +454,29 @@ export struct BotWorkbenchSheet {
   }
 
   private async performResetMain(): Promise<void> {
+    if (!this.hostConnected() || this.maintenanceBusy) return;
     this.maintenanceBusy = true;
     try {
-      const updated = await this.store.resetBotMain(this.hostId, this.liveBot().id);
-      this.onResetMain(updated);
-      this.onClose();
-    } catch { /* ignore */ }
-    this.maintenanceBusy = false;
+      let updated: BotView | undefined = undefined;
+      const ok = await this.store.runBotAction(
+        `bot:workbench:resetMain:${this.hostId}/${this.liveBot().id}`,
+        botActionFailedLead('bot_reset_chat', this.strings.language),
+        this.strings.language,
+        async (): Promise<void> => {
+          updated = await this.store.resetBotMain(this.hostId, this.liveBot().id);
+        },
+      );
+      if (ok && updated !== undefined) {
+        this.onResetMain(updated);
+        this.onClose();
+      }
+    } finally {
+      this.maintenanceBusy = false;
+    }
   }
 
   private confirmDelete(): void {
+    if (!this.hostConnected() || this.maintenanceBusy) return;
     const s = botStrings(this.strings.language);
     this.getUIContext().showActionSheet({
       title: `${s.deleteBot}: ${this.liveBot().name}`,
@@ -457,13 +496,24 @@ export struct BotWorkbenchSheet {
   }
 
   private async performDelete(keepSessions: boolean): Promise<void> {
+    if (!this.hostConnected() || this.maintenanceBusy) return;
     this.maintenanceBusy = true;
     try {
-      await this.store.deleteBot(this.hostId, this.liveBot().id, keepSessions);
-      this.onClose();
-      this.onDeleted();
-    } catch { /* ignore */ }
-    this.maintenanceBusy = false;
+      await this.store.runBotAction(
+        `bot:workbench:delete:${this.hostId}/${this.liveBot().id}`,
+        botActionFailedLead('bot_delete', this.strings.language),
+        this.strings.language,
+        async (): Promise<void> => {
+          await this.store.deleteBot(this.hostId, this.liveBot().id, keepSessions);
+        },
+        (): void => {
+          this.onClose();
+          this.onDeleted();
+        },
+      );
+    } finally {
+      this.maintenanceBusy = false;
+    }
   }
 
   @Builder
@@ -811,6 +861,8 @@ export struct BotWorkbenchSheet {
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .backgroundColor(this.palette.primaryBg)
         .borderRadius(9)
+        .enabled(this.hostConnected() && !this.busyRequestIds.includes(req.id))
+        .opacity(this.hostConnected() && !this.busyRequestIds.includes(req.id) ? 1 : 0.45)
         .onClick((): void => {
           if (this.hostConnected() && !this.busyRequestIds.includes(req.id)) void this.retryRequest(req);
         });
@@ -821,6 +873,8 @@ export struct BotWorkbenchSheet {
           .padding({ left: 10, right: 10, top: 6, bottom: 6 })
           .backgroundColor(this.palette.subtle)
           .borderRadius(9)
+          .enabled(this.hostConnected() && !this.busyRequestIds.includes(req.id))
+          .opacity(this.hostConnected() && !this.busyRequestIds.includes(req.id) ? 1 : 0.45)
           .onClick((): void => {
             if (this.hostConnected() && !this.busyRequestIds.includes(req.id)) void this.cancelRequest(req);
           });
@@ -931,6 +985,8 @@ export struct BotWorkbenchSheet {
             .backgroundColor(this.palette.subtle)
             .borderRadius(8)
             .margin({ right: 7, bottom: 4 })
+            .enabled(this.hostConnected() && !this.busyRequestIds.includes(req.id))
+            .opacity(this.hostConnected() && !this.busyRequestIds.includes(req.id) ? 1 : 0.45)
             .onClick((): void => {
               if (this.hostConnected() && !this.busyRequestIds.includes(req.id)) this.confirmDetach(req);
             });
@@ -946,6 +1002,8 @@ export struct BotWorkbenchSheet {
             .backgroundColor(this.palette.subtle)
             .borderRadius(8)
             .margin({ bottom: 4 })
+            .enabled(this.hostConnected() && !this.busyRequestIds.includes(req.id))
+            .opacity(this.hostConnected() && !this.busyRequestIds.includes(req.id) ? 1 : 0.45)
             .onClick((): void => {
               if (this.hostConnected() && !this.busyRequestIds.includes(req.id)) void this.retryRequest(req);
             });
@@ -1362,14 +1420,16 @@ export struct BotWorkbenchSheet {
                     .maxLines(1);
                 }
                 .layoutWeight(1)
-                .alignItems(HorizontalAlign.Start);
+                .alignItems(HorizontalAlign.Start)
+                .opacity(this.hostConnected() ? 1 : 0.45);
 
-                Toggle({ type: ToggleType.Switch, isOn: routine.enabled })
-                  .selectedColor(this.palette.switchOn)
-                  .enabled(this.hostConnected())
-                  .onChange((isOn: boolean): void => {
-                    if (isOn !== routine.enabled) void this.toggleRoutine(routine, isOn);
-                  });
+                SettingSwitch({
+                  on: routine.enabled,
+                  usable: this.hostConnected() && !this.store.isBotActionBusy(`bot:workbench:routine:${this.hostId}/${routine.id}`),
+                  onColor: this.palette.switchOn,
+                  track: this.palette.track,
+                  onSet: (isOn: boolean): Promise<boolean> => this.toggleRoutine(routine, isOn),
+                });
               }
               .width('100%')
               .constraintSize({ minHeight: 56 })
@@ -1409,16 +1469,17 @@ export struct BotWorkbenchSheet {
         Column({ space: 0 }) {
           Row() {
             Text(botStrings(this.strings.language).active)
-              .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
+              .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
+              .opacity(this.hostConnected() ? 1 : 0.45);
             Blank();
-            Toggle({ type: ToggleType.Switch, isOn: !this.liveBot().paused })
-              .selectedColor(this.palette.switchOn)
-              .enabled(this.hostConnected())
-              .onChange((isOn: boolean): void => {
-                if (isOn === this.liveBot().paused) {
-                  void this.store.setBotPaused(this.hostId, this.liveBot().id, !isOn).catch(() => {});
-                }
-              });
+            SettingSwitch({
+              on: !this.liveBot().paused,
+              usable: this.hostConnected() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.liveBot().id)),
+              onColor: this.palette.switchOn,
+              track: this.palette.track,
+              onSet: (isOn: boolean): Promise<boolean> =>
+                this.store.toggleBotPausedAction(this.hostId, this.liveBot().id, !isOn, this.strings.language),
+            });
           }.width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 });
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
           Row() {
@@ -1570,10 +1631,11 @@ export struct BotWorkbenchSheet {
   }
 
   build() {
-    Column({ space: 0 }) {
-      // Header
-      Row({ space: 11 }) {
-        BotAvatarView({
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 0 }) {
+        // Header
+        Row({ space: 11 }) {
+          BotAvatarView({
           avatar: this.liveBot().avatar,
           avatarSize: 40,
           status: this.liveBot().needsYouCount > 0 ? 'needs_you' : this.liveBot().status,
@@ -1706,10 +1768,20 @@ export struct BotWorkbenchSheet {
         .bindSheet($$this.previewOpen, this.FilePreviewSheetBuilder, {
           height: SheetSize.LARGE, dragBar: true, showClose: false, backgroundColor: this.palette.desk,
         });
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.desk);
+
+      ToastOverlay({
+        palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: 24,
+        language: this.strings.language,
+      });
     }
     .width('100%')
-    .height('100%')
-    .backgroundColor(this.palette.desk);
+    .height('100%');
   }
 }
 
@@ -1725,7 +1797,32 @@ struct BotWorkspaceFilePreviewSheet {
   @State loading: boolean = true;
   @State errorMessage: string = '';
   @State copied: boolean = false;
+  @State revealing: boolean = false;
   onClose: () => void = () => {};
+
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? this.hostId;
+  }
+
+  private async revealOnComputer(): Promise<void> {
+    if (!this.store.isHostConnected(this.hostId) || this.revealing) return;
+    this.revealing = true;
+    try {
+      await this.store.runBotAction(
+        `bot:reveal:${this.hostId}/${this.botId}/${this.entry.path}`,
+        botActionFailedLead('bot_reveal_file', this.lang, this.hostName()),
+        this.lang,
+        async (): Promise<void> => {
+          const ok = await this.store.botWorkspaceReveal(this.hostId, this.botId, this.entry.path);
+          if (!ok) {
+            throw new Error('');
+          }
+        },
+      );
+    } finally {
+      this.revealing = false;
+    }
+  }
 
   aboutToAppear(): void {
     void this.load();
@@ -1754,10 +1851,11 @@ struct BotWorkspaceFilePreviewSheet {
   }
 
   build() {
-    Column({ space: 0 }) {
-      Row({ space: 10 }) {
-        Column({ space: 2 }) {
-          Text(this.entry.name)
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 0 }) {
+        Row({ space: 10 }) {
+          Column({ space: 2 }) {
+            Text(this.entry.name)
             .fontSize(scaledFont(17, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -1843,7 +1941,7 @@ struct BotWorkspaceFilePreviewSheet {
 
             Row({ space: 5 }) {
               KettuIcon({ icon: 'external', iconSize: 14, tint: this.palette.ink2 });
-              Text(botStrings(this.lang).reveal)
+              Text(this.revealing ? '...' : botStrings(this.lang).reveal)
                 .fontSize(scaledFont(14, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink2);
@@ -1853,20 +1951,30 @@ struct BotWorkspaceFilePreviewSheet {
             .justifyContent(FlexAlign.Center)
             .backgroundColor(this.palette.subtle)
             .borderRadius(12)
+            .enabled(this.store.isHostConnected(this.hostId) && !this.revealing)
+            .opacity(this.store.isHostConnected(this.hostId) && !this.revealing ? 1 : 0.45)
             .onClick((): void => {
-              if (this.store.isHostConnected(this.hostId)) {
-                void this.store.botWorkspaceReveal(this.hostId, this.botId, this.entry.path).catch(() => {});
-              }
+              void this.revealOnComputer();
             });
           }
           .width('100%')
           .padding({ left: 16, right: 16, top: 12, bottom: 18 });
         }
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.desk);
+
+      ToastOverlay({
+        palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: 84,
+        language: this.lang,
+      });
     }
     .width('100%')
-    .height('100%')
-    .backgroundColor(this.palette.desk);
+    .height('100%');
   }
 }
 
