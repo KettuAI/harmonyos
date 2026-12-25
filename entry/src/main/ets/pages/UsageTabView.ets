@@ -660,8 +660,12 @@ struct UsagePlanHeadline {
     return summary !== null && summary.pools.length > 1 ? summary.pools : [];
   }
 
+  private poolShare(pool: UsageLimitsPool): string {
+    return formattedPlanPercent(pool.window.percent, this.displayMode, pool.window.reached);
+  }
+
   private poolText(pool: UsageLimitsPool): string {
-    return `${pool.name ?? ''} ${formattedPlanPercent(pool.window.percent, this.displayMode, pool.window.reached)}`;
+    return `${pool.name ?? ''} ${this.poolShare(pool)}`;
   }
 
   private spoken(): string {
@@ -681,33 +685,45 @@ struct UsagePlanHeadline {
     return usageLimitsFullestShare(this.fullest, this.language, this.displayMode);
   }
 
-  build() {
-    Row({ space: 5 }) {
-      AgentBubble({ agentId: this.fullest.card.agentId, agentName: this.fullest.title, isDark: this.palette.app === '#141416',
-        bubbleColor: '#00000000', bubbleSize: 20 });
-      Text(this.leadText()).fontSize(scaledFont(15, this.textSizeIndex))
-        .fontColor(this.palette.ink2).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1);
-      if (this.pools().length > 0) {
-        ForEach(this.pools(), (pool: UsageLimitsPool) => {
+  /** Each pool with its share. They wrap, and only a long name is shortened, never the share. */
+  @Builder
+  private PoolShares() {
+    Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+      ForEach(this.pools(), (pool: UsageLimitsPool) => {
+        Row({ space: 5 }) {
           UsageLimitsRings({
             windows: [pool.window],
             palette: this.palette,
             ringSize: 15,
             showRemaining: this.displayMode === 'left',
           });
-          Text(this.poolText(pool)).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink)
-            .fontWeight(500).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1);
-        }, (pool: UsageLimitsPool): string => `${this.poolText(pool)}:${pool.window.level}`);
-      } else {
-        UsageLimitsRings({
-          windows: [this.fullest.window],
-          palette: this.palette,
-          ringSize: 15,
-          showRemaining: this.displayMode === 'left',
-        });
-        Text(this.period()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
-      }
-    }.width('100%').padding({ left: 4, top: 6 }).accessibilityGroup(true)
+          Text(pool.name ?? '').fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500)
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).constraintSize({ maxWidth: 180 });
+          Text(this.poolShare(pool)).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
+        }.margin({ right: 14 });
+      }, (pool: UsageLimitsPool): string => `${this.poolText(pool)}:${pool.window.level}`);
+    }.width('100%').padding({ left: 25 });
+  }
+
+  build() {
+    Column({ space: 2 }) {
+      Row({ space: 5 }) {
+        AgentBubble({ agentId: this.fullest.card.agentId, agentName: this.fullest.title, isDark: this.palette.app === '#141416',
+          bubbleColor: '#00000000', bubbleSize: 20 });
+        Text(this.leadText()).fontSize(scaledFont(15, this.textSizeIndex))
+          .fontColor(this.palette.ink2).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1);
+        if (this.pools().length === 0) {
+          UsageLimitsRings({
+            windows: [this.fullest.window],
+            palette: this.palette,
+            ringSize: 15,
+            showRemaining: this.displayMode === 'left',
+          });
+          Text(this.period()).fontSize(scaledFont(15, this.textSizeIndex)).fontColor(this.palette.ink).fontWeight(500);
+        }
+      }.width('100%');
+      if (this.pools().length > 0) this.PoolShares();
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 4, top: 6 }).accessibilityGroup(true)
       .accessibilityText(this.spoken())
   }
 }
