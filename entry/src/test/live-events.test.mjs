@@ -74,6 +74,7 @@ const EVENTS = {
   'routine.run': { run: run('run1') },
   'task.changed': { task: task('t1') },
   'task.removed': { taskId: 't1' },
+  'attention': { attention: { kind: 'turn-ended', sessionId: 's1', title: 'Done', body: 'Finished' } },
   'session.summary': { summary: summary('s1') },
   'session.removed': { sessionId: 's1' },
 };
@@ -311,4 +312,116 @@ test('the end of a routine run is told once, and an old run sent again changes n
   assert.equal(told.length, 2);
   assert.equal(store.routines[0].lastRun.id, 'c');
   assert.deepEqual(store.routineRunsFor('h1', 'r1').map((r) => r.id), ['c', 'b', 'a']);
+});
+
+test('finished and failed turn notifications follow host attention events, with legacy fallback for old hosts', () => {
+  const { store, hosts } = connect('modern', 'legacy');
+  store.hosts[0].version = '0.1.107';
+  store.hosts[1].version = '0.0.9';
+  const told = [];
+  store.onTurnCompleted = (event) => told.push(event);
+
+  // Modern host: sub-session and Bot work finish/fail without host attention -> no notification.
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('sub1'), origin: 'subagent', parentId: 'p1', status: 'running' },
+  });
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('sub1'), origin: 'subagent', parentId: 'p1', status: 'ready', lastTurn: { reason: 'end_turn', endedAt: AT + 10 } },
+  });
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('bw1'), origin: 'bot_work', status: 'running' },
+  });
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('bw1'), origin: 'bot_work', status: 'failed', attention: 'error' },
+  });
+  assert.deepEqual(told, [], 'modern host without attention event must stay silent');
+
+  // Modern host: when the host sends an attention event, notify with its title/body.
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('u1'), status: 'ready', attention: 'unread', title: 'Main chat' },
+  });
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'turn-ended', sessionId: 'u1', title: 'Main chat', body: 'Edited 1 file' },
+  });
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'error', sessionId: 'bw1', title: 'Bot work', body: 'Command failed' },
+  });
+  // Permission attention does not go through onTurnCompleted (approvals notify via waiting items).
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'permission', sessionId: 'bw1', title: 'Bot work', body: 'Run git status' },
+  });
+  assert.deepEqual(
+    told.map((e) => [e.hostId, e.sessionId, e.isError, e.notice, e.summaryText]),
+    [
+      ['modern', 'modern/u1', false, 'finished', 'Edited 1 file'],
+      ['modern', 'modern/bw1', true, 'failed', 'Command failed'],
+    ],
+  );
+
+  // Muted session or disabled host choices suppresses host attention turn notices.
+  store.mutedSessionsByHost = { modern: ['u1'] };
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'turn-ended', sessionId: 'u1', title: 'Main chat', body: 'Again' },
+  });
+  assert.equal(told.length, 2, 'muted session must not notify');
+
+  store.mutedSessionsByHost = {};
+  store.hostNotificationsByHost = {
+    modern: {
+      choices: { permission: true, turnEnded: false, errors: false, routines: true, onlyAway: false, details: true, muted: [] },
+      hasTarget: true,
+      signedIn: true,
+    },
+  };
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'turn-ended', sessionId: 'u1', title: 'Main chat', body: 'Off' },
+  });
+  hosts.modern.event({
+    type: 'attention',
+    attention: { kind: 'error', sessionId: 'bw1', title: 'Bot work', body: 'Off' },
+  });
+  assert.equal(told.length, 2, 'disabled host choices must suppress turn-ended and error notices');
+
+  // Quiet background-task updates still flow on modern hosts so an already-shown notice updates in place.
+  store.hostNotificationsByHost = {};
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('bg1'), status: 'ready', stillRunning: { commands: 2, subagents: 0, monitors: 0, workflows: 0, scheduled: 0, unnamed: false } },
+  });
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('bg1'), status: 'ready', stillRunning: { commands: 1, subagents: 0, monitors: 0, workflows: 0, scheduled: 0, unnamed: false } },
+  });
+  hosts.modern.event({
+    type: 'session.summary',
+    summary: { ...summary('bg1'), status: 'ready', stillRunning: null },
+  });
+  assert.deepEqual(
+    told.slice(2).map((e) => [e.sessionId, e.notice]),
+    [['modern/bg1', 'left'], ['modern/bg1', 'allDone']],
+  );
+
+  // Legacy host (< 0.0.10): falls back to session-list turn completion diffs.
+  hosts.legacy.event({
+    type: 'session.summary',
+    summary: { ...summary('old1'), status: 'running' },
+  });
+  hosts.legacy.event({
+    type: 'session.summary',
+    summary: { ...summary('old1'), status: 'ready', lastTurn: { reason: 'end_turn', endedAt: AT + 20 } },
+  });
+  assert.deepEqual(
+    told.slice(4).map((e) => [e.hostId, e.sessionId, e.isError, e.notice]),
+    [['legacy', 'legacy/old1', false, 'finished']],
+  );
 });

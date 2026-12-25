@@ -12,7 +12,7 @@ import type {
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
-  GitPanelChanges, GitPanelStatus, HarnessUninstallPlan, HostDetails, HostDiagnosticsStatus, HostEnvironmentInfo,
+  GitPanelChanges, GitPanelStatus, HarnessUninstallPlan, HostAttentionNotice, HostDetails, HostDiagnosticsStatus, HostEnvironmentInfo,
   HostLoad, HostNotificationsPatch, HostNotificationsState,
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
@@ -43,7 +43,7 @@ import {
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parseBotGroupsState, parseContainerPinScope,
-  parsePermissionRisk, parseProjectIcon, parseSessionPinScope,
+  parseHostAttentionEvent, parsePermissionRisk, parseProjectIcon, parseSessionPinScope,
   permissionCommandOf,
   parseQuestionEnd, parseSessionBrowserTabs, parseSessionComputerUseState, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
@@ -608,6 +608,7 @@ export interface LiveSessionUpdate {
   hydratedEntry?: ThreadEntry;
   // HM-7 media & generic live host events
   mediaReadResult?: MediaReadResult;
+  hostAttention?: HostAttentionNotice;
   hostEvent?: HostWireEvent;
   hostDetails?: HostDetails;
   hostSettings?: HostSettings;
@@ -4282,6 +4283,12 @@ export class LiveSessions {
         if (taskId.length === 0) return {};
         const dropped = this.dropTaskStepSessions((id: string): boolean => id === taskId);
         return dropped ? { taskRemovedId: taskId, taskSessions: this.partitionedLists().taskSessions } : { taskRemovedId: taskId };
+      }
+      if (event.type === 'attention') {
+        const hostAttention = parseHostAttentionEvent(event);
+        return hostAttention !== null
+          ? { hostAttention, hostEvent: wireEvent(event) }
+          : { hostEvent: wireEvent(event) };
       }
       if (event.type === 'session.summary' || event.type === 'session.removed') {
         const evRev = optionalNumber(event.rev);

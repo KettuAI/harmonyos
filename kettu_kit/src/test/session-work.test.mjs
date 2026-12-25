@@ -122,3 +122,38 @@ test('the words are those of the desktop and iPhone', () => {
   assert.equal(repliedText(2, 'zh-CN'), '本轮已回复，还有 2 个后台任务');
   assert.equal(repliedText(undefined, 'zh-CN'), '本轮已回复，还在等后台任务');
 });
+
+test('host attention parser reads session notices and gates old hosts cleanly', async () => {
+  const mod = await import('../main/ets/model/SessionWork.ts');
+  assert.equal(typeof mod.parseHostAttentionEvent, 'function');
+  assert.equal(typeof mod.hostSupportsAttentionEvents, 'function');
+
+  assert.deepEqual(mod.parseHostAttentionEvent({
+    type: 'attention',
+    attention: {
+      kind: 'turn-ended',
+      sessionId: 's1',
+      title: 'Fix bug',
+      body: 'Edited 2 files',
+      soundScenario: 'bot',
+    },
+  }), {
+    kind: 'turn-ended',
+    sessionId: 's1',
+    title: 'Fix bug',
+    body: 'Edited 2 files',
+    soundScenario: 'bot',
+  });
+  assert.equal(mod.parseHostAttentionEvent({
+    type: 'attention',
+    attention: { kind: 'plan-limit', agentId: 'claude-code', title: 'Limit', body: '90%' },
+  }), null);
+  assert.equal(mod.parseHostAttentionEvent({ type: 'other', attention: {} }), null);
+
+  assert.equal(mod.hostSupportsAttentionEvents('0.1.107', false), true);
+  assert.equal(mod.hostSupportsAttentionEvents('v0.0.10', false), true);
+  assert.equal(mod.hostSupportsAttentionEvents('0.0.9', false), false);
+  assert.equal(mod.hostSupportsAttentionEvents('', false), false);
+  assert.equal(mod.hostSupportsAttentionEvents(undefined, false), false);
+  assert.equal(mod.hostSupportsAttentionEvents('0.0.9', true), true);
+});
