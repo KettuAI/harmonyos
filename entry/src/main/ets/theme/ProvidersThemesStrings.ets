@@ -216,12 +216,10 @@ export interface ProvidersThemesCopy {
   syncPendingSection: string;
   syncExecutableReviewTitle: string;
   syncExecutableReviewBody: string;
-  syncApproveSelected: string;
-  syncRejectSelected: string;
   syncSasTitle: string;
-  syncSasBody: string;
-  syncSasApprove: string;
-  syncSasReject: string;
+  syncSasIncoming: string;
+  syncSasOutgoing: string;
+  syncStatusNeedsPro: string;
   syncConflictsTitle: string;
   syncConflictsBody: string;
   syncVaultSection: string;
@@ -554,17 +552,15 @@ const EN: ProvidersThemesCopy = {
   syncNowBtn: 'Sync now',
   syncKeyTransferCta: 'Request key transfer from another computer',
   syncKeyTransferHint: 'Transfers your encrypted sync key from another signed-in Kettu computer after verifying a 6-digit code.',
-  syncPendingSection: 'Waiting for local approval',
+  syncPendingSection: 'Waiting on the computer',
   syncExecutableReviewTitle: 'Executable config changes',
-  syncExecutableReviewBody: 'Review command lines synced from other devices before this computer runs them.',
-  syncApproveSelected: 'Approve selected',
-  syncRejectSelected: 'Reject selected',
+  syncExecutableReviewBody: 'Synced from other devices and not run yet. Approve or reject them on this computer in Settings › Cloud sync.',
   syncSasTitle: 'Verify 6-digit sync code',
-  syncSasBody: 'Confirm this code matches the code shown on {device} before approving key transfer.',
-  syncSasApprove: 'Approve transfer',
-  syncSasReject: 'Reject',
+  syncSasIncoming: '{device} asks for the sync key. Compare the code, then answer on this computer.',
+  syncSasOutgoing: 'Compare the code on {device}, then approve it there.',
+  syncStatusNeedsPro: 'Needs Pro',
   syncConflictsTitle: 'Text conflicts',
-  syncConflictsBody: '{n} item(s) changed on two computers at once. Review or resolve on desktop.',
+  syncConflictsBody: '{n} item(s) changed on two computers at once. Resolve them on the computer.',
   syncVaultSection: 'Encrypted Vault',
   syncBackendLabel: 'Storage backend',
   syncFingerprintLabel: 'Key fingerprint',
@@ -891,15 +887,13 @@ const ZH: ProvidersThemesCopy = {
   syncNowBtn: '立即同步',
   syncKeyTransferCta: '从另一台电脑请求密钥交接',
   syncKeyTransferHint: '核对 6 位安全码后，从另一台已登录的 Kettu 电脑加密传输同步密钥。',
-  syncPendingSection: '等待本地审批',
+  syncPendingSection: '等待在电脑上处理',
   syncExecutableReviewTitle: '可执行配置变更',
-  syncExecutableReviewBody: '请先审查来自其他设备的命令行配置，确认安全后再允许此电脑生效。',
-  syncApproveSelected: '批准所选',
-  syncRejectSelected: '拒绝所选',
+  syncExecutableReviewBody: '从其他设备同步而来，尚未运行。请在这台电脑的「设置 › 云同步」中批准或拒绝。',
   syncSasTitle: '核对 6 位同步安全码',
-  syncSasBody: '请确认下方安全码与「{device}」上显示的完全一致后再批准密钥交接。',
-  syncSasApprove: '批准交接',
-  syncSasReject: '拒绝',
+  syncSasIncoming: '「{device}」请求同步密钥。请核对安全码，然后在这台电脑上答复。',
+  syncSasOutgoing: '请在「{device}」上核对安全码，然后在那台电脑上批准。',
+  syncStatusNeedsPro: '需要 Pro',
   syncConflictsTitle: '文本冲突',
   syncConflictsBody: '有 {n} 项配置在多台电脑上同时修改，请在桌面端查看并解决冲突。',
   syncVaultSection: '加密保险库',
@@ -1031,18 +1025,21 @@ export function syncDomainLabel(key: string, lang: AppLanguage): string {
   const zh = lang === 'zh-CN';
   switch (key) {
     case 'settings': return zh ? '通用设置' : 'Settings';
-    case 'agents': return zh ? '智能体配置' : 'Agents';
-    case 'providers': return zh ? '模型供应商' : 'Model Providers';
+    case 'themes': return zh ? '主题' : 'Themes';
+    case 'skills': return zh ? '技能' : 'Skills';
     case 'mcp': return zh ? 'MCP 服务器' : 'MCP Servers';
     case 'workflows': return zh ? '工作流' : 'Workflows';
-    case 'skills': return zh ? '技能' : 'Skills';
-    case 'roles': return zh ? '角色' : 'Roles';
-    case 'themes': return zh ? '主题' : 'Themes';
-    case 'bots': return zh ? 'Bot 与团队' : 'Bots';
+    case 'commands-roles': return zh ? '命令与角色' : 'Commands and roles';
+    case 'plugins': return zh ? '插件' : 'Plugins';
     case 'memory': return zh ? '记忆' : 'Memories';
-    case 'sshVault': return zh ? 'SSH 保险库' : 'SSH Vault';
     case 'secrets': return zh ? '密钥与凭据' : 'Secrets';
-    case 'sessions': return zh ? '会话历史' : 'Sessions';
+    case 'hosts-network': return zh ? '电脑与网络' : 'Computers and network';
+    case 'tasks-board': return zh ? '任务与项目' : 'Tasks and projects';
+    case 'client-prefs': return zh ? '客户端偏好' : 'App preferences';
+    case 'botPersonas': return zh ? 'Bot 人设' : 'Bot personas';
+    case 'routines': return zh ? '例行任务' : 'Routines';
+    case 'sshBookmarks': return zh ? 'SSH 书签' : 'SSH bookmarks';
+    case 'modelProviders': return zh ? '模型供应商' : 'Model providers';
     default: return key;
   }
 }
