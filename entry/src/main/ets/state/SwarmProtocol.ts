@@ -437,38 +437,22 @@ export function parseSwarmFromSessionSnapshot(raw: unknown, rawSessionId: string
   return { snapshot, memberInfo, coordinatorSessionId };
 }
 
-/** Extracts updated `SwarmSnapshot` from live `session.patch` (or `swarm.*`) host events. */
+/** The swarm a `session.patches` event of the computer brings for a session; null when it brings none. */
 export function extractSwarmFromHostEvent(
   eventType: string,
   raw: unknown,
   watchRawSessionId: string,
 ): SwarmSnapshot | null {
-  const o = obj(raw);
-  if (o === undefined) return null;
-  if (eventType === 'session.patch') {
-    if (str(o.sessionId) !== watchRawSessionId) return null;
-    if (!Array.isArray(o.patches)) return null;
-    for (let i = o.patches.length - 1; i >= 0; i--) {
-      const patch = obj(o.patches[i]);
-      if (patch === undefined) continue;
-      if (patch.op === 'session.update') {
-        const changes = obj(patch.changes);
-        if (changes === undefined || changes.swarm === undefined || changes.swarm === null) continue;
-        const decoded = parseSwarmSnapshot(changes.swarm);
-        if (decoded !== null) return decoded;
-      } else if (patch.op === 'session') {
-        const sess = obj(patch.session);
-        if (sess === undefined || sess.swarm === undefined || sess.swarm === null) continue;
-        const decoded = parseSwarmSnapshot(sess.swarm);
-        if (decoded !== null) return decoded;
-      }
-    }
-    return null;
-  }
-  if (eventType === 'swarm.changed' || eventType === 'swarm.snapshot') {
-    const sid = str(o.sessionId);
-    if (sid.length > 0 && sid !== watchRawSessionId) return null;
-    return parseSwarmSnapshot(o.swarm ?? o.snapshot ?? o);
+  if (eventType !== 'session.patches') return null;
+  const batch = obj(obj(raw)?.batch);
+  if (batch === undefined || str(batch.sessionId) !== watchRawSessionId || !Array.isArray(batch.patches)) return null;
+  for (let i = batch.patches.length - 1; i >= 0; i--) {
+    const patch = obj(batch.patches[i]);
+    if (patch?.op !== 'session.update') continue;
+    const swarm = obj(patch.changes)?.swarm;
+    if (swarm === undefined || swarm === null) continue;
+    const decoded = parseSwarmSnapshot(swarm);
+    if (decoded !== null) return decoded;
   }
   return null;
 }

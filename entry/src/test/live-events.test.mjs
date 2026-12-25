@@ -49,7 +49,6 @@ const EVENTS = {
   'memory.changed': {},
   'providers.changed': {},
   'agentProviders.changed': { agentId: 'codex' },
-  'remote.pairing': { request: { id: 'p1', deviceName: 'Phone' } },
   'remote.changed': { status: {} },
   'settings.changed': { settings: {} },
   'star.changed': { state: { gh: { installed: true, account: 'demo' }, starred: false } },

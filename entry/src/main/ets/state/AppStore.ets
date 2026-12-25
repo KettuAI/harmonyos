@@ -27,7 +27,6 @@ import {
   AccountPairing,
   AccountPairingFailure,
   AccountPairingStep,
-  AddOwnRelayInput,
   AgentCapabilities,
   AgentDefaultProviderChoice,
   AgentProvidersConfig,
@@ -171,9 +170,7 @@ import {
   HostLoad,
   HostNotificationsPatch,
   HostNotificationsState,
-  HostPairingLinkState,
   HostRelayCapabilities,
-  HostRemoteOverview,
   HostSettings,
   HostSettingsPatch,
   HostSummary,
@@ -201,7 +198,6 @@ import {
   OpenRequestKind,
   orderedBySequence,
   OutlineEntry,
-  OwnRelayCheck,
   OwnRelayEndpoint,
   ownRelayDisplayName,
   ownRelayEndpoint,
@@ -219,7 +215,6 @@ import {
   parseRemoteStatus,
   partitionHostSessions,
   PendingPairingCard,
-  PendingPairingRequest,
   PinScope,
   ProblemReportOutcome,
   Project,
@@ -229,7 +224,6 @@ import {
   ProjectWorktreeSettings,
   RelayGroup,
   RelayRegionSample,
-  RelayRoutingMode,
   removeFromSequence,
   removePrefixFromSequence,
   ReportExtra,
@@ -249,12 +243,12 @@ import {
   trackerFinishAction,
   trackerReconcileAfterReconnect,
   UpdateConfirmationAction,
-  UpdateOwnRelayInput,
   decodeBase64Url,
   encodeBase64Url,
   rawSessionIdOf,
   RemoteAccessSettingsData,
   RemoteAccessStatusData,
+  RemotePairedDevice,
   ArtifactCommentAnchor,
   ArtifactCommentThread,
   ArtifactCommentThreadFull,
@@ -604,6 +598,7 @@ import {
   waitingBotWorkCountForBot,
 } from './BotHelpers';
 import type { PendingBotAsk, WaitingBotWorkItem } from './BotHelpers';
+import { parseDeviceActivityList } from './HostAdminProtocol';
 import { HostCallError, HostSessions } from './HostSessions';
 import { LiveHost } from './LiveHost';
 import type { NativeHostCallbacks } from './LiveHost';
@@ -984,6 +979,8 @@ export class AppStore {
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
   swarmRevision: number = 0;
+  /** The coordinator each open swarm panel follows, by the panel's token; empty until it is known. */
+  private swarmFollowers: Map<string, string> = new Map();
   pendingSwarmApprovalOpen: SwarmApprovalOpenTarget | null = null;
   swarmFocusById: Record<string, string> = {};
   private swarmFetchInFlight: Set<string> = new Set();
@@ -1148,7 +1145,6 @@ export class AppStore {
   hostLoadByHost: Record<string, LiveLoadState> = {};
   hostSharingByHost: Record<string, SharingStatus> = {};
   hostPluginsByHost: Record<string, InstalledKettuPlugin[]> = {};
-  hostRemoteOverviewByHost: Record<string, HostRemoteOverview> = {};
   hostNotificationsByHost: Record<string, HostNotificationsState> = {};
   hostRichAgentsByHost: Record<string, RichAgentStatus[]> = {};
   hostEnvironmentByHost: Record<string, HostEnvironmentInfo> = {};
@@ -6368,6 +6364,39 @@ export class AppStore {
     return deriveSwarmSidebarMembers(true, snapshot, subagents);
   }
 
+  /**
+   * Keeps the swarm of `fullSessionId` up to date until `token` lets go. The computer sends changes only
+   * for watched sessions, and a swarm belongs to its coordinator, which need not be the open session.
+   */
+  async followSwarm(token: string, fullSessionId: string): Promise<void> {
+    this.unfollowSwarm(token);
+    this.swarmFollowers.set(token, '');
+    if (this.swarmCoordinatorIdFor(fullSessionId) === null) await this.ensureSwarmSnapshot(fullSessionId, true);
+    const coordinator = this.swarmCoordinatorIdFor(fullSessionId);
+    if (coordinator === null || !this.swarmFollowers.has(token)) return;
+    this.swarmFollowers.set(token, coordinator);
+    await this.watchSwarm(coordinator);
+  }
+
+  unfollowSwarm(token: string): void {
+    const coordinator = this.swarmFollowers.get(token) ?? '';
+    this.swarmFollowers.delete(token);
+    if (coordinator.length === 0 || coordinator === this.activeSessionId ||
+      Array.from(this.swarmFollowers.values()).includes(coordinator)) return;
+    const client = this.clients.get(coordinator.split('/')[0]);
+    if (client === undefined) return;
+    void client.call(client.wire.unwatchSession(rawSessionIdOf(coordinator))).catch((): void => {});
+  }
+
+  /** Watches first and reads after, so that no change falls in between. The open session is watched already. */
+  private async watchSwarm(coordinator: string): Promise<void> {
+    const client = this.clients.get(coordinator.split('/')[0]);
+    if (client !== undefined && coordinator !== this.activeSessionId) {
+      await client.call(client.wire.watchSwarm(rawSessionIdOf(coordinator))).catch((): void => {});
+    }
+    await this.ensureSwarmSnapshot(coordinator, true);
+  }
+
   async ensureSwarmSnapshot(fullSessionId: string, force: boolean = false): Promise<SwarmSnapshot | null> {
     if (fullSessionId.length === 0) return null;
     const slash = fullSessionId.indexOf('/');
@@ -7934,10 +7963,6 @@ export class AppStore {
     } else if (update.pluginsChanged === true) {
       void this.refreshHostPlugins(hostId);
     }
-    if (update.remoteOverview !== undefined) {
-      this.hostRemoteOverviewByHost = recordSet(this.hostRemoteOverviewByHost, hostId, update.remoteOverview);
-      this.hostAdminRevision++;
-    }
     if (update.notificationsState !== undefined) {
       this.hostNotificationsByHost = recordSet(this.hostNotificationsByHost, hostId, update.notificationsState);
       this.hostAdminRevision++;
@@ -7998,8 +8023,9 @@ export class AppStore {
           });
         }
       }
-      if (ev.type === 'session.patch' || ev.type === 'swarm.changed' || ev.type === 'swarm.snapshot') {
-        const rawObj = ev.raw as Record<string, Object | null | undefined> | null | undefined;
+      if (ev.type === 'session.patches') {
+        const rawEvent = ev.raw as Record<string, Object | null | undefined>;
+        const rawObj = rawEvent['batch'] as Record<string, Object | null | undefined> | null | undefined;
         const rawSid = rawObj !== null && rawObj !== undefined && typeof rawObj['sessionId'] === 'string'
           ? (rawObj['sessionId'] as string)
           : '';
@@ -8019,35 +8045,6 @@ export class AppStore {
           // Keep dispatching to remaining listeners.
         }
       });
-    }
-    if (update.pairingEvent !== undefined) {
-      const curOverview = this.hostRemoteOverviewByHost[hostId];
-      if (curOverview !== undefined) {
-        const filtered = curOverview.pendingRequests.filter(
-          (r: PendingPairingRequest): boolean => r.id !== update.pairingEvent!.id,
-        );
-        filtered.push(update.pairingEvent);
-        const nextOverview: HostRemoteOverview = {
-          enabled: curOverview.enabled,
-          relay: curOverview.relay,
-          direct: curOverview.direct,
-          lan: curOverview.lan,
-          relayState: curOverview.relayState,
-          relayUrl: curOverview.relayUrl,
-          relayError: curOverview.relayError,
-          ownRelay: curOverview.ownRelay,
-          ownRelayPin: curOverview.ownRelayPin,
-          ownRelayAccessKeySet: curOverview.ownRelayAccessKeySet,
-          ownRelayInsecure: curOverview.ownRelayInsecure,
-          directAddresses: curOverview.directAddresses,
-          directPort: curOverview.directPort,
-          devices: curOverview.devices,
-          pairing: curOverview.pairing,
-          pendingRequests: filtered,
-        };
-        this.hostRemoteOverviewByHost = recordSet(this.hostRemoteOverviewByHost, hostId, nextOverview);
-        this.hostAdminRevision++;
-      }
     }
     if (update.archivedSessions !== undefined) {
       this.archivedSessions = this.archivedSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId)
@@ -9504,7 +9501,7 @@ export class AppStore {
 
   async removeHostPairedDevice(hostId: string, deviceId: string): Promise<boolean> {
     const payload: RemoteDeviceIdParams = { id: deviceId };
-    await this.requestHost(hostId, 'remote.removeDevice', payload);
+    if (await this.requestHost(hostId, 'remote.removeDevice', payload) === 'not_removed') throw new Error('');
     const removedSelf = deviceId.length > 0 && deviceId === this.deviceIdForHost(hostId);
     if (!removedSelf) {
       await this.loadHostRemoteAccess(hostId).catch((): void => {});
@@ -9514,7 +9511,7 @@ export class AppStore {
 
   async renameHostPairedDevice(hostId: string, deviceId: string, name: string): Promise<void> {
     const payload: RemoteRenameDeviceParams = { id: deviceId, name };
-    await this.requestHost(hostId, 'remote.renameDevice', payload);
+    if (await this.requestHost(hostId, 'remote.renameDevice', payload) === 'not_renamed') throw new Error('');
     await this.loadHostRemoteAccess(hostId).catch((): void => {});
   }
 
@@ -9904,6 +9901,9 @@ export class AppStore {
       if (resumed) deviceListWatcher.resumed();
       else deviceListWatcher.reconnected();
     }
+    new Set(this.swarmFollowers.values()).forEach((coordinator: string): void => {
+      if (coordinator.startsWith(host.id + '/')) void this.watchSwarm(coordinator);
+    });
     void this.refreshPendingDiscovery(host.id);
     void this.refreshHostSettings(host.id);
     void this.refreshStarState(host.id);
@@ -10303,7 +10303,6 @@ export class AppStore {
     this.hostLoadByHost = recordDropKey(this.hostLoadByHost, hostId);
     this.hostSharingByHost = recordDropKey(this.hostSharingByHost, hostId);
     this.hostPluginsByHost = recordDropKey(this.hostPluginsByHost, hostId);
-    this.hostRemoteOverviewByHost = recordDropKey(this.hostRemoteOverviewByHost, hostId);
     this.hostNotificationsByHost = recordDropKey(this.hostNotificationsByHost, hostId);
     this.hostRichAgentsByHost = recordDropKey(this.hostRichAgentsByHost, hostId);
     this.hostEnvironmentByHost = recordDropKey(this.hostEnvironmentByHost, hostId);
@@ -10690,51 +10689,6 @@ export class AppStore {
       this.refreshHostAgents(hostId).catch((): void => {}),
       this.refreshHostProjects(hostId).catch((): void => {}),
     ]);
-  }
-
-  async renameHost(hostId: string, name: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteRenameHost(name));
-    const saved = this.savedHosts.get(hostId);
-    if (saved !== undefined) {
-      const updated: PairedHost = {
-        id: saved.id,
-        hostKey: saved.hostKey,
-        name,
-        platform: saved.platform,
-        version: saved.version,
-        route: saved.route,
-        addresses: saved.addresses,
-        relay: saved.relay,
-        account: saved.account,
-        lastRelay: saved.lastRelay,
-        lastRelayOwn: saved.lastRelayOwn,
-        relayPreference: saved.relayPreference,
-      };
-      this.savedHosts.set(hostId, updated);
-      if (!this.demoOnly && !this.demoHosts.has(hostId)) {
-        void LiveHost.updatePairedHost(updated).catch((): void => {});
-      }
-      const summary = this.hostById(hostId);
-      if (summary !== undefined) this.showHost(updated, this.signal(summary), summary.connectionReason);
-    }
-    const details = this.hostDetailsByHost[hostId];
-    if (details !== undefined) {
-      const nextDetails: HostDetails = {
-        name,
-        system: details.system,
-        arch: details.arch,
-        version: details.version,
-        kind: details.kind,
-        deviceId: details.deviceId,
-        cloudEnabled: details.cloudEnabled,
-        computerUse: details.computerUse,
-        account: details.account,
-        sharing: details.sharing,
-      };
-      this.hostDetailsByHost = recordSet(this.hostDetailsByHost, hostId, nextDetails);
-      this.hostAdminRevision++;
-    }
   }
 
   async updateHostSettingsPatch(hostId: string, patch: HostSettingsPatch): Promise<HostSettings | undefined> {
@@ -11218,92 +11172,23 @@ export class AppStore {
     await this.refreshHostPlugins(hostId).catch((): void => {});
   }
 
-  // Remote Activity, Pairing & Own Relay
-  async refreshHostRemoteOverview(hostId: string): Promise<HostRemoteOverview | undefined> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remoteStatus());
-    return res.remoteOverview;
-  }
-
-  async fetchHostDeviceActivity(hostId: string, days: number = 30): Promise<DeviceActivityEntry[]> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remoteActivity(days));
-    return res.deviceActivity ?? [];
-  }
-
-  async startHostPairingLink(hostId: string): Promise<HostPairingLinkState | null> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remotePair());
-    return res.pairingLink ?? null;
-  }
-
-  async closeHostPairingLink(hostId: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteClosePairing());
-    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
-  }
-
-  async answerHostPairing(hostId: string, requestId: string, approve: boolean): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteAnswerPairing(requestId, approve));
-    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
-  }
-
-  async resetHostRemote(hostId: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteReset());
-    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
-  }
-
-  async checkHostOwnRelay(hostId: string, url: string, accessKey?: string, pin?: string, insecure?: boolean): Promise<OwnRelayCheck> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remoteCheckOwnRelay(url, accessKey, pin, insecure));
-    return res.ownRelayCheck ?? { ok: false, error: 'Check failed' };
-  }
-
-  async useHostOwnRelay(hostId: string, url: string | null, accessKey?: string | null, pin?: string | null, insecure?: boolean): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteUseOwnRelay(url, accessKey, pin, insecure));
-    await this.refreshHostRemoteOverview(hostId).catch((): void => {});
-    await client.call(client.wire.getHostSettings()).catch((): void => {});
-  }
-
-  async addHostOwnRelay(hostId: string, input: AddOwnRelayInput): Promise<OwnRelayCheck> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remoteAddOwnRelay(input));
-    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
-    if (check.ok) {
-      await this.loadHostRemoteAccess(hostId).catch((): void => {});
-    }
-    return check;
-  }
-
-  async updateHostOwnRelay(hostId: string, input: UpdateOwnRelayInput): Promise<OwnRelayCheck> {
-    const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.remoteUpdateOwnRelay(input));
-    const check = res.ownRelayCheck ?? { ok: false, problem: 'unreachable', error: 'unreachable' };
-    if (check.ok) {
-      await this.loadHostRemoteAccess(hostId).catch((): void => {});
-    }
-    return check;
-  }
-
-  async removeHostOwnRelay(hostId: string, id: string): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteRemoveOwnRelay(id));
-    await this.loadHostRemoteAccess(hostId).catch((): void => {});
-  }
-
-  async reorderHostRelays(hostId: string, order: string[]): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteReorderRelays(order));
-    await this.loadHostRemoteAccess(hostId).catch((): void => {});
-  }
-
-  async setHostRelayMode(hostId: string, mode: RelayRoutingMode): Promise<void> {
-    const client = this.requireHostClient(hostId);
-    await client.call(client.wire.remoteSetRelayMode(mode));
-    await this.loadHostRemoteAccess(hostId).catch((): void => {});
+  /** What every paired device did on a computer, newest first; fails when none could be read. */
+  async fetchHostDeviceActivity(hostId: string): Promise<DeviceActivityEntry[]> {
+    const devices = this.remoteStatusForHost(hostId)?.devices ?? [];
+    let failed = 0;
+    const lists = await Promise.all(devices.map(async (device: RemotePairedDevice): Promise<DeviceActivityEntry[]> => {
+      const payload: RemoteDeviceIdParams = { id: device.id };
+      try {
+        return parseDeviceActivityList(await this.requestHost(hostId, 'remote.activity', payload), device.id, device.name);
+      } catch {
+        failed++;
+        return [];
+      }
+    }));
+    if (devices.length > 0 && failed === devices.length) throw new Error('activity unavailable');
+    const all: DeviceActivityEntry[] = [];
+    lists.forEach((list: DeviceActivityEntry[]): void => list.forEach((entry: DeviceActivityEntry): void => { all.push(entry); }));
+    return all.sort((a: DeviceActivityEntry, b: DeviceActivityEntry): number => b.at - a.at);
   }
 
   async measureHostRelays(hostId: string): Promise<RelayRegionSample[]> {
