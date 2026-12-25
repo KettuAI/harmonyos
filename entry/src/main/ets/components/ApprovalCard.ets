@@ -53,6 +53,7 @@ export struct ApprovalCard {
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
   @Prop answersInDock: boolean = false;
+  @Prop fieldAnchorPrefix: string = '';
   @State note: string = '';
   @State submitting: boolean = false;
   @State fullDiffOpen: boolean = false;
@@ -64,6 +65,12 @@ export struct ApprovalCard {
     this.answersWait = waits;
   });
   onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+  onFieldFocus: (fieldId: string) => void = () => {};
+  onFieldBlur: (fieldId: string) => void = () => {};
+
+  private noteFieldId(): string {
+    return this.fieldAnchorPrefix.length > 0 ? `${this.fieldAnchorPrefix}:note` : '';
+  }
 
   aboutToAppear(): void {
     this.pause.setActive(this.hostForeground);
@@ -433,12 +440,25 @@ export struct ApprovalCard {
           Column({ space: 8 }) {
             if (this.request.options.some((option: PermissionOption): boolean => option.takesNote === true)) {
               TextArea({ text: this.note, placeholder: sessionStrings(this.strings.language).note })
+                .id(this.noteFieldId())
                 .constraintSize({ minHeight: 40, maxHeight: 95 })
                 .fontColor(this.palette.ink)
                 .placeholderColor(this.palette.faint)
                 .backgroundColor(this.palette.subtle)
                 .borderRadius(10)
                 .enabled(this.online && !this.submitting)
+                .onFocus((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldFocus(id);
+                })
+                .onBlur((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
+                .onDisAppear((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
                 .onChange((text: string): void => { this.note = text; });
             }
             Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {

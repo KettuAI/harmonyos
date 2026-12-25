@@ -15,6 +15,7 @@ import {
   botChatById,
   botChatCeiling,
   botTotalWaitingCount,
+  defaultBotAvatar,
   defaultBotChat,
   DockPlace,
   isBotChatOutsideGroup,
@@ -25,10 +26,13 @@ import {
   utf8Encode,
 } from '@kettu/kit';
 import type {
+  BotAvatar,
   BotChat,
   BotChatStart,
   BotGrantLevel,
+  BotPausedCall,
   BotRequest,
+  BotStatus,
   BotView,
   ConfigChoice,
   HostSummary,
@@ -912,8 +916,60 @@ export struct BotChatPage {
     });
   }
 
+  private currentBotName(): string {
+    return this.liveBot()?.name ?? '';
+  }
+
+  private currentBotAvatar(): BotAvatar {
+    return this.liveBot()?.avatar ?? defaultBotAvatar();
+  }
+
+  private currentBotPaused(): boolean {
+    return this.liveBot()?.paused === true;
+  }
+
+  private currentBotPausedCalls(): BotPausedCall[] {
+    return this.liveBot()?.pausedCalls ?? [];
+  }
+
+  private currentBotActiveCount(): number {
+    return this.liveBot()?.activeCount ?? 0;
+  }
+
+  private currentBotStatus(): BotStatus {
+    const bot = this.liveBot();
+    if (bot === undefined) return 'idle';
+    return this.totalWaitingCount(bot) > 0 ? 'needs_you' : bot.status;
+  }
+
+  private currentTotalWaitingCount(): number {
+    const bot = this.liveBot();
+    return bot !== undefined ? this.totalWaitingCount(bot) : 0;
+  }
+
+  private currentChatDisplayTitle(): string {
+    const bot = this.liveBot();
+    return bot !== undefined ? this.chatDisplayTitle(bot) : '';
+  }
+
+  private currentHeaderButtonIconOnly(): boolean {
+    const bot = this.liveBot();
+    return bot !== undefined ? this.headerButtonIconOnly(bot) : false;
+  }
+
+  private currentFirstModelWords(): ModelWords {
+    const bot = this.liveBot();
+    return bot !== undefined ? this.firstModelWords(bot) : modelNameOnly('');
+  }
+
+  private currentStarterSuggestions(): BotStarterSuggestion[] {
+    const bot = this.liveBot();
+    if (bot === undefined) return [];
+    return botStarterSuggestions(bot, this.hostName(), botActiveChannels(bot, this.store.botChannels), this.lang());
+  }
+
   @Builder
-  private NavBar(bot: BotView) {
+  private NavBar() {
     Row({ space: 8 }) {
       if (this.showBackButton) {
         Stack({ alignContent: Alignment.Center }) {
@@ -940,22 +996,22 @@ export struct BotChatPage {
       Row({ space: 9 }) {
         Column() {
           BotAvatarView({
-            avatar: bot.avatar,
+            avatar: this.currentBotAvatar(),
             avatarSize: 30,
-            status: this.totalWaitingCount(bot) > 0 ? 'needs_you' : bot.status,
-            fallbackName: bot.name,
+            status: this.currentBotStatus(),
+            fallbackName: this.currentBotName(),
             ground: this.palette.app,
-            customImageUrl: this.store.botAvatarUrl(this.hostId, bot.id),
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.botId),
             palette: this.palette,
             isDark: this.isDark,
             reduceMotion: this.store.reduceMotion,
           });
         }
-        .grayscale(bot.paused ? 0.85 : 0);
+        .grayscale(this.currentBotPaused() ? 0.85 : 0);
 
         Column({ space: 1 }) {
           Row({ space: 4 }) {
-            Text(this.chatDisplayTitle(bot))
+            Text(this.currentChatDisplayTitle())
               .fontSize(scaledFont(15, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
@@ -968,7 +1024,7 @@ export struct BotChatPage {
           .width('100%')
           .alignItems(VerticalAlign.Center);
 
-          Text(`${bot.name} · ${this.hostName()}`)
+          Text(`${this.currentBotName()} · ${this.hostName()}`)
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
             .maxLines(1)
@@ -984,15 +1040,15 @@ export struct BotChatPage {
       // Top-right Liquid Glass Status Capsule -> BotColumnSheet
       BotStatusCapsuleButton({
         online: this.hostConnected(),
-        paused: bot.paused,
-        waitingCount: this.totalWaitingCount(bot),
-        activeCount: bot.activeCount,
+        paused: this.currentBotPaused(),
+        waitingCount: this.currentTotalWaitingCount(),
+        activeCount: this.currentBotActiveCount(),
         palette: this.palette,
         lang: this.lang(),
         isDark: this.isDark,
         textSizeIndex: this.store.textSizeIndex,
         reduceMotion: this.store.reduceMotion,
-        iconOnly: this.headerButtonIconOnly(bot),
+        iconOnly: this.currentHeaderButtonIconOnly(),
         onTap: (): void => { this.columnOpen = true; },
       });
     }
@@ -1005,7 +1061,7 @@ export struct BotChatPage {
   }
 
   @Builder
-  private StatusBanners(bot: BotView) {
+  private StatusBanners() {
     if (!this.hostConnected()) {
       Row({ space: 7 }) {
         KettuIcon({ icon: 'wifi-off', iconSize: 14, tint: this.palette.warning });
@@ -1017,12 +1073,12 @@ export struct BotChatPage {
       .width('100%')
       .padding({ left: 14, right: 14, top: 7, bottom: 7 })
       .backgroundColor(this.palette.warningTint);
-    } else if (bot.paused) {
+    } else if (this.currentBotPaused()) {
       Row({ space: 7 }) {
         KettuIcon({ icon: 'pause', iconSize: 14, tint: this.palette.warning });
-        Text((bot.pausedCalls ?? []).length > 0
+        Text(this.currentBotPausedCalls().length > 0
           ? formatBotCount(
-              (bot.pausedCalls ?? []).length,
+              this.currentBotPausedCalls().length,
               botV2Strings(this.lang()).pausedChatBannerCall,
               botV2Strings(this.lang()).pausedChatBannerCalls,
             )
@@ -1031,7 +1087,7 @@ export struct BotChatPage {
           .fontColor(this.palette.warning)
           .layoutWeight(1)
           .onClick((): void => {
-            if ((bot.pausedCalls ?? []).length > 0) this.pausedCallsOpen = true;
+            if (this.currentBotPausedCalls().length > 0) this.pausedCallsOpen = true;
           });
         Text(botStrings(this.lang()).resume)
           .fontSize(scaledFont(11.5, this.store.textSizeIndex))
@@ -1041,7 +1097,7 @@ export struct BotChatPage {
           .backgroundColor(this.palette.primaryBg)
           .borderRadius(999)
           .onClick((): void => {
-            void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+            void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
           });
       }
       .width('100%')
@@ -1052,33 +1108,33 @@ export struct BotChatPage {
   }
 
   @Builder
-  private BlankChatView(bot: BotView) {
+  private BlankChatView() {
     Column({ space: 0 }) {
       Scroll() {
         Column({ space: 0 }) {
           Blank().height(32);
           Column() {
             BotAvatarView({
-              avatar: bot.avatar,
+              avatar: this.currentBotAvatar(),
               avatarSize: 60,
-              status: this.totalWaitingCount(bot) > 0 ? 'needs_you' : bot.status,
-              fallbackName: bot.name,
+              status: this.currentBotStatus(),
+              fallbackName: this.currentBotName(),
               ground: this.palette.app,
-              customImageUrl: this.store.botAvatarUrl(this.hostId, bot.id),
+              customImageUrl: this.store.botAvatarUrl(this.hostId, this.botId),
               palette: this.palette,
               isDark: this.isDark,
               reduceMotion: this.store.reduceMotion,
             });
           }
-          .grayscale(bot.paused ? 0.85 : 0);
+          .grayscale(this.currentBotPaused() ? 0.85 : 0);
 
-          Text(bot.name)
+          Text(this.currentBotName())
             .fontSize(scaledFont(20, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .margin({ top: 12 });
 
-          Text(botV2Strings(this.lang()).blankChatCleanContext.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).blankChatCleanContext.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink3)
             .textAlign(TextAlign.Center)
@@ -1087,7 +1143,7 @@ export struct BotChatPage {
 
           Column({ space: 7 }) {
             ForEach(
-              botStarterSuggestions(bot, this.hostName(), botActiveChannels(bot, this.store.botChannels), this.lang()),
+              this.currentStarterSuggestions(),
               (item: BotStarterSuggestion) => {
                 Row({ space: 9 }) {
                   KettuIcon({ icon: item.icon, iconSize: 15, tint: this.palette.ink3 });
@@ -1102,9 +1158,9 @@ export struct BotChatPage {
                 .padding({ left: 13, right: 13, top: 11, bottom: 11 })
                 .backgroundColor(this.palette.subtle)
                 .borderRadius(14)
-                .opacity(!this.sendingFirst && this.hostConnected() && !bot.paused ? 1 : 0.45)
+                .opacity(!this.sendingFirst && this.hostConnected() && !this.currentBotPaused() ? 1 : 0.45)
                 .onClick((): void => {
-                  if (!this.sendingFirst && this.hostConnected() && !bot.paused) {
+                  if (!this.sendingFirst && this.hostConnected() && !this.currentBotPaused()) {
                     void this.sendFirstMessage(item.text);
                   }
                 });
@@ -1137,7 +1193,7 @@ export struct BotChatPage {
         }
         .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
       } else {
-        this.FirstComposer(bot);
+        this.FirstComposer();
       }
     }
     .layoutWeight(1)
@@ -1145,7 +1201,7 @@ export struct BotChatPage {
   }
 
   @Builder
-  private FirstComposer(bot: BotView) {
+  private FirstComposer() {
     Column({ space: 6 }) {
       if (this.sendError.length > 0 || this.firstUnsure) {
         Text(this.sendError.length > 0 ? this.sendError : this.unsureWords())
@@ -1184,10 +1240,10 @@ export struct BotChatPage {
         .backgroundColor(this.palette.composerCard)
         .borderRadius(20)
         .border({ width: 0.5, color: this.palette.line });
-      } else if (bot.paused) {
+      } else if (this.currentBotPaused()) {
         Row({ space: 8 }) {
           KettuIcon({ icon: 'pause', iconSize: 15, tint: this.palette.warning });
-          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink2)
             .layoutWeight(1);
@@ -1199,7 +1255,7 @@ export struct BotChatPage {
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(999)
             .onClick((): void => {
-              void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+              void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
             });
         }
         .width('100%')
@@ -1225,7 +1281,7 @@ export struct BotChatPage {
           }
 
           TextArea({
-            placeholder: botV2Strings(this.lang()).botChatPlaceholder.replace('{name}', bot.name),
+            placeholder: botV2Strings(this.lang()).botChatPlaceholder.replace('{name}', this.currentBotName()),
             text: this.firstDraft,
           })
             .fontSize(scaledFont(15, this.store.textSizeIndex))
@@ -1281,7 +1337,7 @@ export struct BotChatPage {
             // Agent / Model / Effort chip
             Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
               ModelNameLine({
-                words: this.firstModelWords(bot),
+                words: this.currentFirstModelWords(),
                 textSize: scaledFont(12.5, this.store.textSizeIndex),
                 nameColor: this.palette.ink2,
                 originColor: this.palette.ink3,
@@ -1477,8 +1533,8 @@ export struct BotChatPage {
           .justifyContent(FlexAlign.Center)
           .padding(24);
         } else {
-          this.NavBar(this.liveBot()!);
-          this.StatusBanners(this.liveBot()!);
+          this.NavBar();
+          this.StatusBanners();
 
           if (this.resolvedFullSessionId().length > 0) {
             Stack({ alignContent: Alignment.Bottom }) {
@@ -1542,7 +1598,7 @@ export struct BotChatPage {
             // The chat may get its session while this page is open, such as after a first message with no answer.
             .onAppear((): void => this.syncSessionAndVisibility());
           } else {
-            this.BlankChatView(this.liveBot()!);
+            this.BlankChatView();
           }
         }
       }

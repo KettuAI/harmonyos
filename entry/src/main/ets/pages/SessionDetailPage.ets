@@ -66,6 +66,7 @@ import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
+import { scrollOffsetToShowField } from '../state/ThreadFieldScroll';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
 import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
@@ -173,7 +174,7 @@ export struct SessionDetailPage {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @StorageProp(KEYBOARD_UP_KEY) keyboardUp: boolean = false;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
@@ -241,6 +242,10 @@ export struct SessionDetailPage {
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
+  private revealTimer: number = -1;
+  @State focusedFieldId: string = '';
+  private viewportHeight: number = 0;
+  private fieldScrolledAway: boolean = false;
   private searchTimer: number = -1;
   private findTimer: number = -1;
   private toastTimer: number = -1;
@@ -410,6 +415,9 @@ export struct SessionDetailPage {
     this.compareDecision = null;
     this.compareInitialOptionId = '';
     this.continueCancelledLocally = false;
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    clearTimeout(this.revealTimer);
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
@@ -434,6 +442,7 @@ export struct SessionDetailPage {
     this.threadRefs.dispose();
     this.cardsPause.dispose();
     this.cancelSearch();
+    clearTimeout(this.revealTimer);
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
     clearTimeout(this.mentionSearchTimer);
@@ -564,16 +573,23 @@ export struct SessionDetailPage {
   }
 
   private toBottom(): void {
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) return;
     clearTimeout(this.scrollTimer);
     const generation = this.scrollGeneration;
     this.scrollTimer = setTimeout((): void => {
-      if (generation === this.scrollGeneration && this.followReplies && !this.searching) this.scroller.scrollEdge(Edge.Bottom);
+      if (generation === this.scrollGeneration && this.followReplies && !this.searching &&
+        (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+        this.scroller.scrollEdge(Edge.Bottom);
+      }
     }, 16);
   }
 
   /** Goes to the end and stays there as replies come in, until the user scrolls away. */
   private followToEnd(): void {
     this.cancelSearch();
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    clearTimeout(this.revealTimer);
     this.followReplies = true;
     this.hasNewBelow = false;
     this.toBottom();
@@ -586,13 +602,95 @@ export struct SessionDetailPage {
   private didScroll(y: number, state: ScrollState): void {
     if (this.searching || state === ScrollState.Idle) return;
     this.cancelSearch();
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      this.fieldScrolledAway = true;
+      clearTimeout(this.revealTimer);
+    }
     if (this.scroller.isAtEnd()) {
       this.followReplies = true;
       this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    } else if (this.followReplies && (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+      this.toBottom();
+    }
+  }
+
+  private onThreadFieldFocus(fieldId: string): void {
+    if (fieldId.length === 0) return;
+    this.focusedFieldId = fieldId;
+    this.fieldScrolledAway = false;
+    clearTimeout(this.scrollTimer);
+    this.scheduleKeepFocusedFieldVisible();
+  }
+
+  private onThreadFieldBlur(fieldId: string): void {
+    if (this.focusedFieldId !== fieldId) return;
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    clearTimeout(this.revealTimer);
+  }
+
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) return;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      this.fieldScrolledAway = false;
+      this.scheduleKeepFocusedFieldVisible();
     } else if (this.followReplies) {
       this.toBottom();
+    }
+  }
+
+  private onViewportAreaChanged(nextHeight: number): void {
+    const prevHeight = this.viewportHeight;
+    this.viewportHeight = nextHeight;
+    if (prevHeight <= 0 || Math.abs(nextHeight - prevHeight) <= 1) return;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (nextHeight < prevHeight) this.fieldScrolledAway = false;
+      if (!this.fieldScrolledAway) this.scheduleKeepFocusedFieldVisible();
+    } else if (nextHeight < prevHeight && this.followReplies) {
+      this.toBottom();
+    }
+  }
+
+  private onContentAreaChanged(nextHeight: number): void {
+    const grew = nextHeight > this.contentHeight + 4;
+    this.contentHeight = nextHeight;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (grew) this.hasNewBelow = true;
+      if (this.keyboardUp && !this.fieldScrolledAway) this.scheduleKeepFocusedFieldVisible();
+    } else if (this.followReplies) {
+      this.toBottom();
+    } else if (grew) {
+      this.hasNewBelow = true;
+    }
+  }
+
+  private scheduleKeepFocusedFieldVisible(): void {
+    clearTimeout(this.revealTimer);
+    const targetField = this.focusedFieldId;
+    const generation = this.scrollGeneration;
+    this.revealTimer = setTimeout((): void => {
+      if (generation !== this.scrollGeneration || this.focusedFieldId !== targetField || this.searching) return;
+      this.keepFocusedFieldVisible();
+    }, 16);
+  }
+
+  private keepFocusedFieldVisible(): void {
+    if (!this.focusedFieldId || this.focusedFieldId.length === 0 || this.searching) return;
+    const context = this.getUIContext();
+    const components = context.getComponentUtils();
+    const viewport = components.getRectangleById(`transcript:${encodeURIComponent(this.sessionId)}`);
+    const target = components.getRectangleById(this.focusedFieldId);
+    const nextY = scrollOffsetToShowField(
+      this.scroller.currentOffset().yOffset,
+      context.px2vp(viewport.windowOffset.y),
+      context.px2vp(viewport.size.height),
+      context.px2vp(target.windowOffset.y),
+      context.px2vp(target.size.height),
+    );
+    if (nextY !== null) {
+      this.scroller.scrollTo({ xOffset: 0, yOffset: nextY });
     }
   }
 
@@ -1865,6 +1963,8 @@ export struct SessionDetailPage {
                       this.compareDecision = decEntry;
                       this.compareInitialOptionId = selectedOptionId;
                     },
+                    onFieldFocus: (fieldId: string): void => this.onThreadFieldFocus(fieldId),
+                    onFieldBlur: (fieldId: string): void => this.onThreadFieldBlur(fieldId),
                   });
                 } else {
                   if (row.entries[0]?.kind === 'turn_end') {
@@ -1956,17 +2056,9 @@ export struct SessionDetailPage {
                 top: planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) ? 52 : 16,
                 bottom: 18,
               })
-              .onAreaChange((_old: Area, next: Area): void => {
-                const nextHeight = Number(next.height);
-                const grew = nextHeight > this.contentHeight + 4;
-                this.contentHeight = nextHeight;
-                if (this.followReplies) {
-                  this.toBottom();
-                } else if (grew) {
-                  this.hasNewBelow = true;
-                }
-              });
+              .onAreaChange((_old: Area, next: Area): void => this.onContentAreaChanged(Number(next.height)));
           }.id(`transcript:${encodeURIComponent(this.sessionId)}`).width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
+            .onAreaChange((_old: Area, next: Area): void => this.onViewportAreaChanged(Number(next.height)))
             .onTouch((event: TouchEvent): void => {
               if (event.type === TouchType.Down) this.cancelSearch();
             })
@@ -2004,7 +2096,7 @@ export struct SessionDetailPage {
             .hitTestBehavior(HitTestMode.Transparent);
           }
 
-          if (!this.followReplies) {
+          if (!this.followReplies && !(this.focusedFieldId.length > 0 && this.keyboardUp)) {
             Column() {
               Blank();
               Stack({ alignContent: Alignment.TopEnd }) {

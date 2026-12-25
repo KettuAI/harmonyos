@@ -481,6 +481,8 @@ export struct StoreThreadEntryView {
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
   onOpenDecisionCompare?: (entry: DecisionEntry, selectedOptionId: string) => void;
+  onFieldFocus: (fieldId: string) => void = () => {};
+  onFieldBlur: (fieldId: string) => void = () => {};
 
   private waitsAfterMove(): boolean {
     const entry = this.row.entries[0];
@@ -538,9 +540,12 @@ export struct StoreThreadEntryView {
             strings: this.strings,
             online: this.online,
             answersInDock: this.answersInDock,
+            fieldAnchorPrefix: this.anchorId,
             textSizeIndex: this.textSizeIndex,
             onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
               this.onResolvePermission(requestId, optionId, note),
+            onFieldFocus: this.onFieldFocus,
+            onFieldBlur: this.onFieldBlur,
           });
         } else {
           ApprovalCard({
@@ -553,9 +558,12 @@ export struct StoreThreadEntryView {
             online: this.online,
             isDark: this.isDark,
             answersInDock: this.answersInDock,
+            fieldAnchorPrefix: this.anchorId,
             textSizeIndex: this.textSizeIndex,
             onRespond: (requestId: string, optionId: string, note?: string): Promise<void> =>
               this.onResolvePermission(requestId, optionId, note),
+            onFieldFocus: this.onFieldFocus,
+            onFieldBlur: this.onFieldBlur,
           });
         }
       } else if (this.row.entries[0].kind === 'elicitation' && this.row.entries[0].permission !== undefined) {
@@ -567,11 +575,14 @@ export struct StoreThreadEntryView {
           online: this.online,
           isDark: this.isDark,
           answersInDock: this.answersInDock,
+          fieldAnchorPrefix: this.anchorId,
           textSizeIndex: this.textSizeIndex,
           onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
             this.store.submitElicitationForm(this.sessionId, requestId, values),
           onRespondOption: (requestId: string, optionId: string): Promise<void> =>
             this.onResolvePermission(requestId, optionId),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
         });
       } else if (this.row.entries[0].kind === 'question' && this.row.entries[0].question !== undefined) {
         QuestionCard({
@@ -582,8 +593,11 @@ export struct StoreThreadEntryView {
           strings: this.strings,
           online: this.online,
           isDark: this.isDark,
+          fieldAnchorPrefix: this.anchorId,
           textSizeIndex: this.textSizeIndex,
           onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> => this.onSubmitQuestion(requestId, answers),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
         });
       } else if (this.row.entries[0].kind === 'device_access' && this.row.entries[0].deviceAccess !== undefined) {
         DeviceAccessCard({
@@ -748,6 +762,7 @@ export struct StoreThreadEntryView {
           entry: this.row.entries[0].marketPublish,
           online: this.online,
           answersInDock: this.answersInDock,
+          fieldAnchorPrefix: this.anchorId,
           palette: this.palette,
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
@@ -760,11 +775,14 @@ export struct StoreThreadEntryView {
             handle?: string,
           ): Promise<void> =>
             this.store.answerPublish(this.sessionId, entryId, decision, visibility, notes, handle),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
         });
       } else if (this.row.entries[0].kind === 'genui' && this.row.entries[0].genUi !== undefined) {
         GenUiCard({
           entry: this.row.entries[0].genUi,
           online: this.online,
+          fieldAnchorPrefix: this.anchorId,
           palette: this.palette,
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
@@ -777,6 +795,8 @@ export struct StoreThreadEntryView {
             this.store.genUiDismiss(this.sessionId, entryId),
           onPromote: (entryId: string): Promise<string | undefined> =>
             this.store.genUiPromote(this.sessionId, entryId),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
         });
       } else if (this.row.entries[0].kind === 'tool' && this.row.entries[0].workflowSuggestionId !== undefined &&
         this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId) !== undefined) {
