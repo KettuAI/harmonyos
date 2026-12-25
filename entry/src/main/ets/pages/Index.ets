@@ -145,7 +145,13 @@ import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { appUpdateStore } from '../state/AppUpdateStore';
 import { SettingsScroll } from '../state/SettingsScroll';
-import { settingsBack } from '../state/SettingsTrail';
+import {
+  closeFromSettingsRoute,
+  replaceAfterSettingsRoute,
+  settingsBack,
+  settingsRouteIndex,
+  truncateToSettingsRoute,
+} from '../state/SettingsTrail';
 import { backSteps } from '../state/BackSteps';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
@@ -827,10 +833,40 @@ struct Index {
     }
   }
 
+  private isSettingsSplitActive(): boolean {
+    return settingsRouteIndex(this.navStack) >= 0;
+  }
+
+  private openFromSettingsSidebar(route: NavRoute): void {
+    const top = this.topRoute();
+    if (route.kind === 'host_view' && top?.kind === 'host_view' && top.hostId === route.hostId) {
+      return;
+    }
+    this.navStack = replaceAfterSettingsRoute(this.navStack, route);
+  }
+
+  private returnToSettingsSubPage(): void {
+    if (this.topRoute()?.kind !== 'settings') {
+      this.hostsRemoteAccessHostId = '';
+      this.navStack = truncateToSettingsRoute(this.navStack);
+    }
+  }
+
+  private closeSettingsFromSidebar(): void {
+    this.settingsSubPage = 'none';
+    this.settingsTrail = [];
+    this.hostsRemoteAccessHostId = '';
+    this.navStack = closeFromSettingsRoute(this.navStack);
+  }
+
   private openSettings(subPage: YouSubPage = 'none'): void {
     this.settingsSubPage = subPage;
     this.settingsTrail = [];
     this.settingsScroll.clear();
+    if (this.isSettingsSplitActive()) {
+      this.navStack = truncateToSettingsRoute(this.navStack);
+      return;
+    }
     this.pushRoute({ id: this.nextRouteId(), kind: 'settings' });
   }
 
@@ -2978,7 +3014,7 @@ struct Index {
           AdaptiveShellLayout({
             viewportWidth: this.effectiveViewportWidth(),
             viewportHeight: this.effectiveViewportHeight(),
-            showingYou: this.topRoute()?.kind === 'settings',
+            showingYou: this.isSettingsSplitActive(),
             sidebarOpenWide: this.sidebarOpenWide,
             sidebarOpenCompact: this.sidebarOpenCompact,
             workbenchOpen: this.workbenchOpen,
@@ -3271,7 +3307,7 @@ struct Index {
 
   @Builder
   private SplitSidebarSlot() {
-    if (this.topRoute()?.kind === 'settings' && this.showsDockedSidebarNow()) {
+    if (this.isSettingsSplitActive() && this.showsDockedSidebarNow()) {
       SettingsPage({
         isDark: this.isDark(),
         store: this.store,
@@ -3282,14 +3318,32 @@ struct Index {
         notifHostId: $settingsNotifHostId,
         scroll: this.settingsScroll,
         splitRole: 'sidebar',
-        onBack: (): void => { this.popRoute(); },
-        onOpenHosts: (): void => { this.openHosts(); },
-        onOpenHost: (hId: string): void => { this.openHostView(hId); },
+        onBack: (): void => { this.closeSettingsFromSidebar(); },
+        onSelectSubPage: (): void => { this.returnToSettingsSubPage(); },
+        onOpenHosts: (): void => {
+          this.hostsRemoteAccessHostId = '';
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'hosts' });
+        },
+        onOpenHost: (hId: string): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'host_view', hostId: hId });
+        },
         onAddComputer: (): void => { this.store.openPairingSheet(); },
-        onOpenBots: (): void => { this.openBotsList(); },
-        onOpenWorkflows: (): void => { this.openWorkflowLibrary(); },
-        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void =>
-          this.openMarketplace(space, category),
+        onOpenBots: (): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'bots_list' });
+        },
+        onOpenWorkflows: (): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'workflow_library', hostId: '' });
+        },
+        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void => {
+          const resolvedHostId = this.store.selectedHostId ?? this.store.hosts[0]?.id ?? '';
+          this.openFromSettingsSidebar({
+            id: this.nextRouteId(),
+            kind: 'market',
+            hostId: resolvedHostId,
+            marketSpace: space,
+            marketCategory: category,
+          });
+        },
       });
     } else {
       Stack({ alignContent: Alignment.Top }) {

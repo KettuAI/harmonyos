@@ -274,11 +274,12 @@ function storeFixture() {
   const f = { account, regions, saved, pairings, links, notices, LiveHost: null, appVersion: '0.1.7',
     key: async () => ({ publicKey: new Uint8Array(32), privateKey: new Uint8Array(32) }) };
   class Pairing {
-    constructor(host, key, hello, connect, onStep) {
+    constructor(host, key, hello, connect, onStep, compression) {
       this.onStep = onStep;
       this.key = key;
       this.hello = hello;
       this.connect = connect;
+      this.compression = compression;
       pairings.push(this);
     }
     async run() { this.running = true; }
@@ -304,9 +305,11 @@ function storeFixture() {
     async sendControl(raw) { this.controls.push(JSON.parse(raw)); }
   }
   f.LiveHost = LiveHost;
+  class CompressionStub {}
   const deps = { ...kit, ...drafts, PreferencesDraftStorage: class { read() { return ''; } async write() {} },
     HostCallError, parseDeviceActivityList, AccountPairing: Pairing, LiveHost, accountSession: account, relayRegions: regions,
     HarmonyTransportDialer: class {},
+    HarmonyChannelCompression: CompressionStub,
     i18n: { System: { getSystemLanguage: () => 'en' } },
     dialAccountHost: async (_target, _dialer, options) => { f.dialOptions = options; return null; },
     dialOwnRelayHost: async (target, dialer) => { f.ownDialCalls = (f.ownDialCalls ?? []).concat([{ target, dialer }]); return null; },
@@ -351,6 +354,7 @@ test('closing or replacing the pairing sheet during key loading prevents a late 
 test('account comparison publishes matched and a late save preserves a newer sheet', async () => {
   const f = storeFixture();
   await f.store.pairWithComputer(computer);
+  assert.ok(f.pairings[0].compression !== undefined, 'AccountPairing must receive channel compression');
   f.pairings[0].onStep({ kind: 'compare', code: '123456', matched: false });
   f.store.confirmPairing();
   await Promise.resolve();
