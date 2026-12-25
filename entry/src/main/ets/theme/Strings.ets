@@ -247,7 +247,6 @@ export interface KettuStrings {
   accountTitle: string;
   accountChangeOnWeb: string;
   accountProfileFootnote: string;
-  accountPlanHeader: string;
   accountDevicesLimit: string;
   accountCloudStorageLimit: string;
   accountPlanFooter: string;
@@ -447,12 +446,6 @@ export interface KettuStrings {
   raRevokeConfirmTitle: string;
   raRevokeConfirmBody: string;
   raRevokeSelfBody: string;
-  raOfflineWarnTitle: string;
-  raOfflineWarnOfficialBody: string;
-  raOfflineWarnOwnBody: string;
-  raNoRelayWarnTitle: string;
-  raNoRelayWarnBody: string;
-  raWarnContinue: string;
   raHostReadOnlyNote: string;
   raLoadFailed: string;
   raActionFailed: string;
@@ -903,7 +896,6 @@ const EN_STRINGS: KettuStrings = {
   accountTitle: 'Account',
   accountChangeOnWeb: 'Change on kettu.sh',
   accountProfileFootnote: 'Your name, photo and email are changed on kettu.sh.',
-  accountPlanHeader: 'Plan',
   accountDevicesLimit: 'Devices',
   accountCloudStorageLimit: 'Cloud storage',
   accountPlanFooter: 'Every app signed in to your account counts as a device, your computers included.',
@@ -1101,16 +1093,7 @@ const EN_STRINGS: KettuStrings = {
   raRevokeConfirmTitle: 'Remove %s?',
   raRevokeConfirmBody: 'This device will lose remote access to this computer until paired again.',
   raRevokeSelfBody: 'You are removing this device itself. You will be disconnected from this computer until paired again.',
-  raOfflineWarnTitle: 'Offline devices may lose connection',
-  raOfflineWarnOfficialBody:
-    '{count} paired device(s) are currently offline ({names}). Turning off the official relay means they will not receive this update and may fail to reconnect next time.',
-  raOfflineWarnOwnBody:
-    '{count} paired device(s) are currently offline ({names}). Turning off your own relay means they will not receive this update and may fail to reconnect next time.',
-  raNoRelayWarnTitle: 'Disable all remote relays?',
-  raNoRelayWarnBody:
-    'Turning this off leaves no active relay for {count} paired device(s). They will only reach this computer over your local network or VPN.',
-  raWarnContinue: 'Turn off anyway',
-  raHostReadOnlyNote: 'This computer requires changing relay switches directly on the host.',
+  raHostReadOnlyNote: 'Remote access, relays, sleep and direct connections are changed on the computer itself. Here you can change its name, port tunnels and the file inbox.',
   raLoadFailed: 'Could not load remote access status from this computer.',
   raActionFailed: 'Could not update this setting on the computer.',
 
@@ -1553,7 +1536,6 @@ const ZH_STRINGS: KettuStrings = {
   accountTitle: '账号',
   accountChangeOnWeb: '在 kettu.sh 上修改',
   accountProfileFootnote: '你的名字、头像和邮箱在 kettu.sh 上修改。',
-  accountPlanHeader: '套餐',
   accountDevicesLimit: '设备',
   accountCloudStorageLimit: '云存储',
   accountPlanFooter: '登录你账号的每个 App 都算一台设备，你的电脑也算。',
@@ -1748,16 +1730,7 @@ const ZH_STRINGS: KettuStrings = {
   raRevokeConfirmTitle: '移除 %s？',
   raRevokeConfirmBody: '移除后该设备将失去远程访问此电脑的权限，需重新配对。',
   raRevokeSelfBody: '你正在移除当前这台鸿蒙设备本身，确认后将立即断开与此电脑的连接。',
-  raOfflineWarnTitle: '离线设备可能失联',
-  raOfflineWarnOfficialBody:
-    '当前有 {count} 台已配对设备处于离线状态（{names}）。关闭官方中继后，它们无法收到路由更新，下次连接可能失败。',
-  raOfflineWarnOwnBody:
-    '当前有 {count} 台已配对设备处于离线状态（{names}）。关闭自建中继后，它们无法收到路由更新，下次连接可能失败。',
-  raNoRelayWarnTitle: '关闭全部远程中继？',
-  raNoRelayWarnBody:
-    '关闭后此电脑将没有可用的中继通道，{count} 台已配对设备仅能通过局域网或 VPN 访问。',
-  raWarnContinue: '仍然关闭',
-  raHostReadOnlyNote: '出于安全策略，该电脑需要在电脑端直接切换此中继开关。',
+  raHostReadOnlyNote: '远程访问、中继、休眠和直连只能在电脑上更改。这里可以改电脑名称、端口转发和文件收件箱。',
   raLoadFailed: '无法从这台电脑加载远程访问状态。',
   raActionFailed: '未能更新电脑上的此项设置。',
 

@@ -7,6 +7,7 @@
 // - Active chat: embeds SessionDetailPage with BotLiveWorkStrip and BotWorkApprovalDock.
 // - Visibility & unread sync via store.botAppear / store.botDisappear.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import {
@@ -15,9 +16,12 @@ import {
   botChatCeiling,
   botTotalWaitingCount,
   defaultBotChat,
+  DockPlace,
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
+  modelNameOnly,
+  sessionFolderOf,
   utf8Encode,
 } from '@kettu/kit';
 import type {
@@ -28,10 +32,13 @@ import type {
   BotView,
   ConfigChoice,
   HostSummary,
+  ModelWords,
+  NamedModelChoice,
   SessionConfig,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { headerButtonIconOnly, TITLE_CHARS } from '../state/BotHeaderFit';
 import { firstMessageDraftId } from '../state/ComposerDrafts';
 import type { DraftOptions } from '../state/ComposerDrafts';
 import type { AttachmentDraft, DraftTile, UploadData } from '../state/AttachmentDraft';
@@ -66,9 +73,11 @@ import { KettuIcon } from '../components/KettuIcon';
 import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
 import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { SurfacesPage } from './SurfacesPage';
+import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { ModelMenuItem, ModelNameLine } from '../components/ComposerParts';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -76,7 +85,7 @@ const LONG_PASTE_THRESHOLD: number = 10000;
 @Component
 export struct BotChatPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('syncDockPlace') store: AppStore;
   @Prop hostId: string;
   @Prop @Watch('onTargetChanged') botId: string;
   @Prop @Watch('onTargetChanged') chatId: string = 'main';
@@ -96,11 +105,20 @@ export struct BotChatPage {
   @State firstUnsure: boolean = false;
   @State activeSessionId: string = '';
   @State messageInstead: boolean = false;
+  /** Tells an approval that came up by itself while the composer stood there from one the user opened. */
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
   @State quickDispatchOpen: boolean = false;
   @State pausedCallsOpen: boolean = false;
   @State switcherOpen: boolean = false;
   @State archivedOpen: boolean = false;
   @State columnOpen: boolean = false;
+  /** How wide the header is, 0 until it was laid out. */
+  @State headerWidth: number = 0;
+  /** Read when measuring, so a new system text size fits the header again. */
+  @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
+  /** The session whose terminals are shown over the chat; empty for none. */
+  @State terminalOf: string = '';
   @State renameOpen: boolean = false;
   @State renameDraft: string = '';
   @State busyAction: boolean = false;
@@ -139,6 +157,7 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
     void this.store.refreshAgentOptions(this.hostId);
     const items = this.waitingWorkItems();
     if (items.length > 0) this.store.refreshPendingBotAsks(items);
@@ -158,6 +177,7 @@ export struct BotChatPage {
 
   private resetForChatSwitch(): void {
     this.closeFirstDraft();
+    this.terminalOf = '';
     this.sendError = '';
     this.messageInstead = false;
     this.activeSessionId = '';
@@ -165,6 +185,22 @@ export struct BotChatPage {
     this.seedDefaultsFromBot();
     this.restoreFirstDraft();
     this.syncSessionAndVisibility();
+    this.openDockPlace();
+  }
+
+  private openDockPlace(): void {
+    this.dockPlace.open();
+    this.syncDockPlace();
+  }
+
+  /** Before the change is drawn, so that the dock learns how it came up. */
+  syncDockPlace(): void {
+    this.dockPlace.update(this.shouldShowApprovalDock(), this.hostConnected(), this.writing);
+  }
+
+  private messageBotInstead(): void {
+    this.messageInstead = true;
+    this.syncDockPlace();
   }
 
   private firstDraftChatId(): string {
@@ -300,6 +336,29 @@ export struct BotChatPage {
     return full.length > 0 ? this.store.findSession(full) : undefined;
   }
 
+  /**
+   * Whether the overview offers the terminals of this chat. A chat that has not started has none,
+   * and a computer that keeps them from this phone, or is too old to say, does not allow them.
+   */
+  private canOpenTerminal(): boolean {
+    return this.rawSessionId().length > 0 && this.store.hostById(this.hostId)?.terminalAllowed === true;
+  }
+
+  /** The folder a new terminal of the chat opens in. */
+  private terminalFolder(): string {
+    return this.store.activeSessionId === this.terminalOf
+      ? sessionFolderOf(this.store.activeSummary, this.store.activeThread)
+      : sessionFolderOf(this.store.findSession(this.terminalOf));
+  }
+
+  /** Adds what the terminals page refers to to the message being written, and goes back to it. */
+  private referInMessage(snippet: string): void {
+    const full = this.terminalOf;
+    this.terminalOf = '';
+    const current = this.store.draftText(full);
+    this.store.setDraft(full, current.length > 0 ? `${current}\n${snippet}` : snippet);
+  }
+
   private seedDefaultsFromBot(): void {
     const bot = this.liveBot();
     if (bot === undefined) return;
@@ -401,15 +460,13 @@ export struct BotChatPage {
     return !isBotPermissionModeAllowed(this.effectiveAgentId(), choice.value, ceiling);
   }
 
-  private firstModelLabel(bot: BotView): string {
-    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : (bot.model ?? '');
-    const cfg = this.modelConfig();
-    if (activeModel.length > 0 && cfg !== undefined) {
-      const choice = cfg.choices.find((c: ConfigChoice): boolean => c.value === activeModel);
-      if (choice !== undefined) return choice.name;
-      return activeModel;
+  private firstModelWords(bot: BotView): ModelWords {
+    const botModel = this.effectiveAgentId() === bot.agentId ? (bot.model ?? '') : '';
+    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : botModel;
+    if (activeModel.length > 0 && this.modelConfig() !== undefined) {
+      return this.store.modelWordsFor(this.hostId, this.effectiveAgentId(), activeModel);
     }
-    return this.store.agentNameForHost(this.hostId, this.effectiveAgentId());
+    return modelNameOnly(this.store.agentNameForHost(this.hostId, this.effectiveAgentId()));
   }
 
   private chatDisplayTitle(bot: BotView): string {
@@ -756,9 +813,8 @@ export struct BotChatPage {
   private FirstModelMenu() {
     Menu() {
       ForEach(this.store.hostAgentsByHost[this.hostId] ?? [], (agent: LiveAgent) => {
-        MenuItem({
-          content: (this.effectiveAgentId() === agent.id && this.pickedModel.length === 0 ? '✓ ' : '') + agent.name,
-        })
+        MenuItem(ModelMenuItem('', modelNameOnly(agent.name),
+          this.effectiveAgentId() === agent.id && this.pickedModel.length === 0, this.palette))
           .onClick((): void => {
             this.pickedAgentId = agent.id;
             this.pickedModel = '';
@@ -768,14 +824,9 @@ export struct BotChatPage {
           });
 
         ForEach(
-          ((this.store.agentOptionsByHost[this.hostId] ?? [])
-            .find((o: AgentStartOptions): boolean => o.agentId === agent.id)
-            ?.config.find((c): boolean => c.category === 'model')?.choices) ?? [],
-          (choice: ConfigChoice) => {
-            MenuItem({
-              content: (this.effectiveAgentId() === agent.id && this.pickedModel === choice.value ? '✓ ' : '') +
-                `${agent.name} · ${choice.name}`,
-            })
+          this.store.startModelWords(this.hostId, agent.id),
+          (choice: NamedModelChoice) => {
+            MenuItem(ModelMenuItem(agent.name, choice.words, this.effectiveAgentId() === agent.id && this.pickedModel === choice.value, this.palette))
               .onClick((): void => {
                 this.pickedAgentId = agent.id;
                 this.pickedModel = choice.value;
@@ -787,7 +838,7 @@ export struct BotChatPage {
                 this.keepFirstOptions();
               });
           },
-          (c: ConfigChoice): string => `${agent.id}::${c.value}`,
+          (c: NamedModelChoice): string => `${agent.id}::${c.value}`,
         );
       }, (a: LiveAgent): string => a.id);
 
@@ -806,6 +857,43 @@ export struct BotChatPage {
         }
       }
     }
+  }
+
+  private textWidth(text: string, size: number, weight: FontWeight): number {
+    const ui = this.getUIContext();
+    const measured = ui.getMeasureUtils().measureTextSize({
+      textContent: text,
+      fontSize: scaledFont(size, this.store.textSizeIndex),
+      fontWeight: weight,
+      maxLines: 1,
+    });
+    return Math.ceil(ui.px2vp(Number(measured.width)));
+  }
+
+  /** The words or the count on the button for the Bot's tasks, and the width of the marks beside them. */
+  private headerButtonWidth(bot: BotView): number {
+    const s = botV2Strings(this.lang());
+    const waiting = this.totalWaitingCount(bot);
+    // Insets of 11 and 10, gaps of 5, and one for the border.
+    if (!this.hostConnected()) return 22 + 13 + 5 + this.textWidth(s.statusOffline, 12, FontWeight.Medium);
+    if (bot.paused) return 22 + 12 + 5 + this.textWidth(s.statusPaused, 12, FontWeight.Medium);
+    if (waiting > 0) return 22 + 7 + 5 + this.textWidth(String(waiting), 12.5, FontWeight.Bold) + 5 + 15;
+    if (bot.activeCount > 0) {
+      return 22 + 11 + 5 + this.textWidth(String(bot.activeCount), 12.5, FontWeight.Medium) + 5 + 15;
+    }
+    return 36;
+  }
+
+  private headerButtonIconOnly(bot: BotView): boolean {
+    if (this.headerWidth <= 0 || this.systemFontScale <= 0) return false;
+    return headerButtonIconOnly({
+      header: this.headerWidth,
+      // Insets, the back arrow with its gap, the picture with its gap, the chevron with its, and the gap before the button.
+      taken: 24 + (this.showBackButton ? 46 : 0) + 39 + 15 + 8,
+      title: this.textWidth(this.chatDisplayTitle(bot), 15, FontWeight.Medium),
+      titleRoom: this.textWidth('一'.repeat(TITLE_CHARS), 15, FontWeight.Medium),
+      button: this.headerButtonWidth(bot),
+    });
   }
 
   @Builder
@@ -858,8 +946,10 @@ export struct BotChatPage {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1);
-            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 }).flexShrink(0);
           }
+          // With a width of its own the row shortens a long title; without, the arrow ends up under the button.
+          .width('100%')
           .alignItems(VerticalAlign.Center);
 
           Text(`${bot.name} · ${this.hostName()}`)
@@ -886,10 +976,12 @@ export struct BotChatPage {
         isDark: this.isDark,
         textSizeIndex: this.store.textSizeIndex,
         reduceMotion: this.store.reduceMotion,
+        iconOnly: this.headerButtonIconOnly(bot),
         onTap: (): void => { this.columnOpen = true; },
       });
     }
     .width('100%')
+    .onAreaChange((_old: Area, next: Area): void => { this.headerWidth = Number(next.width); })
     .padding({ left: 12, right: 12, top: Math.max(8, this.topInset + 4), bottom: 8 })
     .backgroundColor(this.palette.app)
     .border({ width: { bottom: 0.5 }, color: this.palette.lineSubtle })
@@ -1018,8 +1110,9 @@ export struct BotChatPage {
             palette: this.palette,
             lang: this.lang(),
             isDark: this.isDark,
+            arrival: this.dockPlace.entry,
             onOpenSession: (fid: string): void => this.onOpenSession(fid),
-            onReplyInstead: (): void => { this.messageInstead = true; },
+            onReplyInstead: (): void => this.messageBotInstead(),
           });
         }
         .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
@@ -1121,6 +1214,9 @@ export struct BotChatPage {
             .backgroundColor(Color.Transparent)
             .padding({ left: 4, right: 4, top: 2, bottom: 2 })
             .constraintSize({ minHeight: 44, maxHeight: 120 })
+            .onFocus((): void => { this.writing = true; })
+            .onBlur((): void => { this.writing = false; })
+            .onDisAppear((): void => { this.writing = false; })
             .onChange((v: string): void => this.handleFirstDraftChange(v));
 
           Row({ space: 6 }) {
@@ -1163,14 +1259,16 @@ export struct BotChatPage {
             Blank();
 
             // Agent / Model / Effort chip
-            Row({ space: 4 }) {
-              Text(this.firstModelLabel(bot))
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+            Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+              ModelNameLine({
+                words: this.firstModelWords(bot),
+                textSize: scaledFont(12.5, this.store.textSizeIndex),
+                nameColor: this.palette.ink2,
+                originColor: this.palette.ink3,
+              }).flexShrink(1);
+              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 }).flexShrink(0);
             }
+            .width('auto')
             .height(32)
             .constraintSize({ maxWidth: 120 })
             .padding({ left: 9, right: 8 })
@@ -1373,6 +1471,10 @@ export struct BotChatPage {
                   showBackButton: false,
                   hideHeader: true,
                   hideComposer: this.shouldShowApprovalDock(),
+                  botWork: this.shouldShowApprovalDock() ? undefined : this.activeWorkRequest(),
+                  botWorkCount: this.activeWorkRequests().length,
+                  onOpenBotWork: (): void => this.openActiveWork(),
+                  onWriting: (writing: boolean): void => { this.writing = writing; },
                   isDark: this.isDark,
                   topInset: this.topInset,
                   botChatCeiling: this.chatCeiling(),
@@ -1407,25 +1509,12 @@ export struct BotChatPage {
                     palette: this.palette,
                     lang: this.lang(),
                     isDark: this.isDark,
+                    arrival: this.dockPlace.entry,
                     onOpenSession: (fid: string): void => this.onOpenSession(fid),
-                    onReplyInstead: (): void => { this.messageInstead = true; },
+                    onReplyInstead: (): void => this.messageBotInstead(),
                   });
                 }
                 .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
-              } else if (this.activeWorkRequest() !== undefined) {
-                Column() {
-                  BotLiveWorkStrip({
-                    request: this.activeWorkRequest()!,
-                    palette: this.palette,
-                    lang: this.lang(),
-                    textSizeIndex: this.store.textSizeIndex,
-                    reduceMotion: this.store.reduceMotion,
-                    activeCount: this.activeWorkRequests().length,
-                    onTap: (): void => this.openActiveWork(),
-                  });
-                }
-                .padding({ left: 12, right: 12, bottom: 132 + this.bottomInset })
-                .hitTestBehavior(HitTestMode.Transparent);
               }
             }
             .layoutWeight(1)
@@ -1495,7 +1584,9 @@ export struct BotChatPage {
           palette: this.palette,
           lang: this.lang(),
           isDark: this.isDark,
+          showTerminal: this.canOpenTerminal(),
           onDismiss: (): void => { this.columnOpen = false; },
+          onOpenTerminal: (): void => { this.terminalOf = this.resolvedFullSessionId(); },
           onOpenPanel: (tab: BotPanelTab): void => this.onOpenPanel(this.hostId, this.botId, tab),
           onOpenSettings: (tab: BotSettingsTab): void => this.onOpenSettings(this.hostId, this.botId, tab),
           onOpenSession: (fid: string): void => this.onOpenSession(fid),
@@ -1503,6 +1594,28 @@ export struct BotChatPage {
           onQuickDispatch: (): void => { this.quickDispatchOpen = true; },
           onOpenPausedCalls: (): void => { this.pausedCallsOpen = true; },
         });
+      }
+
+      if (this.terminalOf.length > 0) {
+        Column() {
+          SurfacesPage({
+            store: this.store,
+            hostId: this.hostId,
+            sessionId: this.terminalOf,
+            projectPath: this.terminalFolder(),
+            initialFocus: 'terminal',
+            palette: this.palette,
+            language: this.lang(),
+            isDark: this.isDark,
+            botChat: true,
+            onClose: (): void => { this.terminalOf = ''; },
+            onReferenceInConversation: (snippet: string): void => this.referInMessage(snippet),
+          });
+        }
+        .width('100%')
+        .height('100%')
+        .padding({ top: this.topInset, bottom: this.bottomInset })
+        .backgroundColor(this.palette.app);
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {
@@ -1523,6 +1636,7 @@ export struct BotChatPage {
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
       detents: [SheetSize.LARGE],
       dragBar: true,
+      showClose: false,
       backgroundColor: this.palette.app,
     });
   }

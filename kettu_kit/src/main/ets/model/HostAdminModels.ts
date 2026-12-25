@@ -62,7 +62,8 @@ export interface HostDebugStatus {
 
 export interface HostDiagnosticsStatus {
   recording?: ReportRecording;
-  verboseUntil?: number;
+  /** The computer can delete its detailed records, which it does only while it keeps none. */
+  canClearVerbose?: boolean;
   logsPath?: string;
   debugMode?: HostDebugStatus;
 }
@@ -72,13 +73,14 @@ export interface DiagnosticsStopRecordingResult {
   status: HostDiagnosticsStatus;
 }
 
-export function isHostVerboseActive(status: HostDiagnosticsStatus, nowMs: number): boolean {
-  return status.verboseUntil !== undefined && status.verboseUntil > nowMs;
+/** Whether the computer keeps detailed records, which it does until the time in its settings. */
+export function isHostVerboseActive(verboseUntil: number | undefined, nowMs: number): boolean {
+  return verboseUntil !== undefined && verboseUntil > nowMs;
 }
 
-export function hostVerboseHoursLeft(status: HostDiagnosticsStatus, nowMs: number): number {
-  if (status.verboseUntil === undefined || status.verboseUntil <= nowMs) return 0;
-  return Math.max(1, Math.ceil((status.verboseUntil - nowMs) / 3600000));
+export function hostVerboseHoursLeft(verboseUntil: number | undefined, nowMs: number): number {
+  if (verboseUntil === undefined || verboseUntil <= nowMs) return 0;
+  return Math.max(1, Math.ceil((verboseUntil - nowMs) / 3600000));
 }
 
 export function formatRecordingElapsed(startedAtMs: number, nowMs: number): string {
@@ -162,20 +164,16 @@ export interface ReportDraft {
 // Host Settings (`settings.get` / `settings.update`)
 // ---------------------------------------------------------------------------
 
-export interface HostLightModelConfig {
-  agent?: string;
-  model?: string;
-}
-
 export interface HostSettingsGeneral {
   locale: string;
   theme: string;
   themeId: string;
-  shellPath: string;
+  /** Empty when none is chosen. */
   defaultAgent: string;
+  /** What new sessions start with then: `ask` or `last`; undefined on computers that only ask. */
+  defaultAgentUnset?: string;
   sessionSort: string;
   showAgentInList: boolean;
-  lightModel?: HostLightModelConfig;
   promptSuggestions?: boolean;
   sessionTitles?: boolean;
 }
@@ -203,35 +201,29 @@ export interface HostAddedAgent {
 }
 
 export interface HostSettingsProxy {
+  /** `environment`, `off` or `custom`. */
   mode: string;
   url: string;
+  noProxy: string;
+  applyToBrowser: boolean;
 }
 
 export interface HostSettingsTerminal {
-  shell: string;
-  fontSize: number;
+  /** The shell picked for the computer; empty for its own. */
+  shellPath: string;
 }
 
 export interface HostSettingsGit {
   commitStyle: string;
   prStyle: string;
-  worktreeDirectory: string;
-  defaultBranch: string;
-}
-
-export interface HostSettingsMcp {
-  enabled: boolean;
-  disabledTools: string[];
+  /** Where the worktrees of sessions go; empty puts them next to each project. */
+  worktreeRoot: string;
 }
 
 export interface HostSettingsUpdates {
-  autoDownload: boolean;
+  /** `download`, `restart`, `notify` or `off`. */
+  automatic: string;
   channel: string;
-}
-
-export interface HostSettingsUsage {
-  enabled: boolean;
-  alert: boolean;
 }
 
 export interface OwnRelayConfig {
@@ -298,8 +290,8 @@ export interface HostSettingsRemote {
   lan: boolean;
   /** Whether this host allows paired devices to open remote interactive terminals. */
   terminal?: boolean;
-  /** Whether the host prevents idle sleep while remote access is active. */
-  preventSleep?: boolean;
+  /** When the computer holds off idle sleep while remote access is on. */
+  preventSleep?: 'off' | 'ac' | 'always';
   /** Computer display name advertised to paired devices. */
   name?: string;
   /** 是否允许同账号或持有自建中继密钥的设备发现此主机。 */
@@ -328,9 +320,8 @@ export interface HostSettingsRemote {
 }
 
 export interface HostSettingsIdleSessions {
-  enabled: boolean;
-  minutes: number;
-  maxLive?: number;
+  /** `auto`, `custom` or `never`. */
+  release: string;
 }
 
 export interface HostSettingsWorkflow {
@@ -356,12 +347,13 @@ export interface HostSettings {
   general: HostSettingsGeneral;
   harness: HostSettingsHarness;
   addedAgents: HostAddedAgent[];
+  disabledAgents: string[];
+  /** The mode new sessions start in, by agent. */
+  startModes: Record<string, string>;
   proxy: HostSettingsProxy;
   terminal: HostSettingsTerminal;
   git: HostSettingsGit;
-  mcp: HostSettingsMcp;
   updates: HostSettingsUpdates;
-  usage: HostSettingsUsage;
   remote: HostSettingsRemote;
   idleSessions?: HostSettingsIdleSessions;
   workflow?: HostSettingsWorkflow;
@@ -374,58 +366,41 @@ export interface HostSettingsGeneralPatch {
   locale?: string;
   theme?: string;
   themeId?: string;
-  shellPath?: string;
-  defaultAgent?: string;
+  /** Null for none. */
+  defaultAgent?: string | null;
+  defaultAgentUnset?: string;
   sessionSort?: string;
   showAgentInList?: boolean;
-  lightModel?: HostLightModelConfig | null;
   promptSuggestions?: boolean;
   sessionTitles?: boolean;
 }
 
 export interface HostSettingsProxyPatch {
-  mode?: string;
+  mode: string;
+  /** These three only with `custom`. */
   url?: string;
+  noProxy?: string;
+  applyToBrowser?: boolean;
 }
 
 export interface HostSettingsGitPatch {
   commitStyle?: string;
   prStyle?: string;
-  worktreeDirectory?: string;
-  defaultBranch?: string;
+  worktreeRoot?: string | null;
 }
 
-export interface HostSettingsMcpPatch {
-  enabled?: boolean;
-  disabledTools?: string[];
+export interface HostSettingsTerminalPatch {
+  /** Only null, for the computer's own shell; another is set by `settings.setShellPath`. */
+  shellPath: null;
 }
 
 export interface HostSettingsUpdatesPatch {
-  autoDownload?: boolean;
+  automatic?: string;
   channel?: string;
 }
 
-export interface HostSettingsUsagePatch {
-  enabled?: boolean;
-  alert?: boolean;
-}
-
+/** What a computer lets a paired phone change of its remote access; it refuses the rest. */
 export interface HostSettingsRemotePatch {
-  enabled?: boolean;
-  relay?: boolean;
-  direct?: boolean;
-  lan?: boolean;
-  terminal?: boolean;
-  preventSleep?: boolean;
-  discoverable?: boolean;
-  ownRelayEnabled?: boolean;
-  relayMode?: RelayRoutingMode;
-  officialRelay?: boolean;
-  communityRelay?: boolean;
-  relayOrder?: string[];
-  webhookRelayId?: string | null;
-  directPort?: number;
-  directAddresses?: string[];
   name?: string;
   allowUserForwards?: boolean;
   allowLanForwards?: boolean;
@@ -433,34 +408,31 @@ export interface HostSettingsRemotePatch {
 }
 
 export interface HostSettingsIdleSessionsPatch {
-  enabled?: boolean;
-  minutes?: number;
-  maxLive?: number | null;
+  release?: string;
 }
 
 export interface HostSettingsWorkflowPatch {
   enabled?: boolean;
 }
 
-export interface HostSettingsCloudPatch {
-  enabled?: boolean;
-}
-
 export interface HostSettingsDiagnosticsPatch {
-  verbose?: boolean;
+  /** At most a day from now, by the computer's clock. Null stops the records. */
+  verboseUntil?: number | null;
 }
 
 export interface HostSettingsPatch {
   general?: HostSettingsGeneralPatch;
   proxy?: HostSettingsProxyPatch;
   git?: HostSettingsGitPatch;
-  mcp?: HostSettingsMcpPatch;
+  terminal?: HostSettingsTerminalPatch;
   updates?: HostSettingsUpdatesPatch;
-  usage?: HostSettingsUsagePatch;
   remote?: HostSettingsRemotePatch;
+  /** Replaces the whole list. */
+  disabledAgents?: string[];
+  /** By agent; null goes back to the agent's own. */
+  startModes?: Record<string, string | null>;
   idleSessions?: HostSettingsIdleSessionsPatch;
   workflow?: HostSettingsWorkflowPatch;
-  cloud?: HostSettingsCloudPatch;
   diagnostics?: HostSettingsDiagnosticsPatch;
 }
 
@@ -483,35 +455,6 @@ export type OwnRelayProblem =
   | 'limit_reached'
   | 'not_found'
   | 'invalid_name';
-
-export interface AddOwnRelayInput {
-  url: string;
-  key: string | null;
-  pin: string | null;
-  name?: string | null;
-}
-
-export interface UpdateOwnRelayInput {
-  id: string;
-  name?: string | null;
-  url?: string;
-  key?: string | null;
-  pin?: string | null;
-  enabled?: boolean;
-}
-
-export interface OwnRelayCheck {
-  ok: boolean;
-  id?: string;
-  url?: string;
-  version?: string;
-  pin?: string;
-  tls?: boolean;
-  features?: string[];
-  problem?: string;
-  error?: string;
-  code?: string;
-}
 
 export interface OwnRelayParsedLink {
   url: string;
@@ -720,61 +663,17 @@ export function ownRelayDisplayName(url: string): string {
 // Remote Activity, Pairing & Devices (`RemotePages.swift`)
 // ---------------------------------------------------------------------------
 
-export interface PairedDeviceInfo {
-  id: string;
-  name: string;
-  model: string;
-  appVersion: string;
-  osVersion: string;
-  pairedAt: number;
-  lastSeenAt: number;
-  online: boolean;
-  thisDevice: boolean;
-  via?: string;
-}
-
+/** One thing a paired device did on a computer (`remote.activity`). */
 export interface DeviceActivityEntry {
-  id: string;
-  time: number;
+  at: number;
   kind: string;
-  deviceId?: string;
-  deviceName?: string;
-  detail?: string;
-}
-
-export interface HostPairingLinkState {
-  url: string;
-  expiresAt: number;
-  code?: string;
-}
-
-export interface PendingPairingRequest {
-  id: string;
+  deviceId: string;
   deviceName: string;
-  deviceModel: string;
-  osVersion: string;
-  appVersion: string;
-  requestedAt: number;
-  code?: string;
-}
-
-export interface HostRemoteOverview {
-  enabled: boolean;
-  relay: boolean;
-  direct: boolean;
-  lan: boolean;
-  relayState?: string;
-  relayUrl?: string;
-  relayError?: string;
-  ownRelay?: string;
-  ownRelayPin?: string;
-  ownRelayAccessKeySet?: boolean;
-  ownRelayInsecure?: boolean;
-  directAddresses: string[];
-  directPort: number;
-  devices: PairedDeviceInfo[];
-  pairing?: HostPairingLinkState;
-  pendingRequests: PendingPairingRequest[];
+  /** The session's title then; empty while it had none. */
+  title: string;
+  projectPath: string;
+  from: string;
+  to: string;
 }
 
 export interface RelayRegionSample {
@@ -791,19 +690,16 @@ export interface RelayRegionSample {
 // Idle Release (`sessions.idleRelease`)
 // ---------------------------------------------------------------------------
 
+/** What idle sessions follow now, in minutes; null for no limit. */
 export interface IdleReleaseRule {
-  id: string;
-  label: string;
-  active: boolean;
+  outOfView: number;
+  inView: number;
+  limit: number | null;
 }
 
 export interface IdleReleaseState {
-  enabled: boolean;
-  minutes: number;
-  maxLive?: number;
-  liveCount: number;
-  releasedCount: number;
-  rules: IdleReleaseRule[];
+  /** Undefined when they are never let go. */
+  rule?: IdleReleaseRule;
 }
 
 // ---------------------------------------------------------------------------
@@ -820,9 +716,6 @@ export interface AgentCliInfo {
 export interface AgentPackageInfo {
   installed: boolean;
   version?: string;
-  latest?: string;
-  updateAvailable?: boolean;
-  skippedVersion?: string;
 }
 
 export interface AgentApiKeyInfo {
@@ -876,6 +769,8 @@ export interface AgentProviderInfo {
   name: string;
   connected: boolean;
   enabled: boolean;
+  /** It signs in with a key. */
+  takesKey: boolean;
   apiKey?: AgentApiKeyInfo;
   account?: AgentAccountInfo;
   accounts: AgentProviderAccount[];
@@ -893,12 +788,17 @@ export interface RichAgentStatus {
   available: boolean;
   enabled: boolean;
   custom: boolean;
+  /** Added by the user beside the harness's own agent: only these have a color and can be removed. */
+  added: boolean;
+  harnessId: string;
   color?: string;
   command?: string;
+  /** The program picked for its harness, if one was. */
   binary?: string;
-  defaultMode?: string;
-  defaultModel?: string;
-  defaultEffort?: string;
+  /** What runs when none is picked; empty when the harness runs no program of its own. */
+  program?: string;
+  /** False only when the computer says its harness runs no program. */
+  takesProgram: boolean;
   cli?: AgentCliInfo;
   pkg?: AgentPackageInfo;
   apiKey?: AgentApiKeyInfo;
@@ -906,14 +806,16 @@ export interface RichAgentStatus {
   providers: AgentProviderInfo[];
   installMethods: AgentInstallMethod[];
   task?: AgentTaskInfo;
+  /** A newer version to show everywhere: found, not skipped, and the computer looks for updates by itself. */
   updateAvailable: boolean;
+  /** A newer version to show on the agent's own page, also one that was checked for by hand. */
+  updateOnOwnPage: boolean;
+  /** What installs it: the program the user installed themselves, or the package Kettu runs. */
+  updateRoute?: 'cli' | 'package';
   latestVersion?: string;
-  skippedVersion?: string;
   supportsUninstall: boolean;
   supportsApiKey: boolean;
   supportsLogout: boolean;
-  supportsClaudeSettings?: boolean;
-  supportsAutoCompact?: boolean;
   error?: string;
 }
 
@@ -942,59 +844,48 @@ export interface LightAgentChoice {
   models: string[];
 }
 
-export interface ClaudeCompactRow {
-  model: string;
-  tokens?: number;
-  percent?: number;
-}
-
-export interface ClaudeSettings {
-  alwaysThinkingEnabled?: boolean;
-  autoCompactPercent?: number;
-  modelOverrides: ClaudeCompactRow[];
-  rawKnown: boolean;
-}
-
-export interface AutoCompactRow {
-  agentId: string;
-  agentName: string;
-  enabled: boolean;
-  thresholdPercent?: number;
-  thresholdTokens?: number;
-}
-
-export interface AutoCompactSettings {
-  enabled: boolean;
-  rows: AutoCompactRow[];
-}
-
 export interface AgentDotColor {
   id: string;
   hex: string;
 }
 
+/** The dots the computer takes, by the names it takes them by. */
 export const AGENT_DOT_COLORS: AgentDotColor[] = [
-  { id: 'slate', hex: '#64748B' },
-  { id: 'ember', hex: '#D95D39' },
-  { id: 'amber', hex: '#D97706' },
-  { id: 'emerald', hex: '#10B981' },
-  { id: 'teal', hex: '#0D9488' },
-  { id: 'sky', hex: '#0284C7' },
-  { id: 'indigo', hex: '#4F46E5' },
-  { id: 'violet', hex: '#7C3AED' },
-  { id: 'rose', hex: '#E11D48' },
+  { id: 'teal', hex: '#2F8F83' },
+  { id: 'violet', hex: '#7A5CC0' },
+  { id: 'amber', hex: '#B07A12' },
+  { id: 'rose', hex: '#C0466C' },
+  { id: 'green', hex: '#4B8A39' },
+  { id: 'slate', hex: '#66707E' },
 ];
 
-export const COMPACT_PRESETS: number[] = [50, 65, 75, 80, 85, 90];
+/** The values offered for when an agent compacts on its own, within the range its harness takes. */
+export function compactSteps(unit: string, min: number, max: number): number[] {
+  let steps: number[] = [100000, 200000, 272000, 400000, 500000, 750000, 1000000];
+  if (unit === 'percent') steps = [50, 60, 70, 75, 80, 85, 90, 95];
+  else if (unit === 'reserve') steps = [8000, 16000, 32000, 64000, 100000];
+  return steps.filter((value: number): boolean => value >= min && value <= max);
+}
 
-export function parseCompactInput(text: string): number | undefined {
-  const cleaned = text.trim().replace('%', '');
-  if (cleaned.length === 0) return undefined;
-  const parsed = Number(cleaned);
-  if (!Number.isFinite(parsed)) return undefined;
-  const rounded = Math.round(parsed);
-  if (rounded < 10 || rounded > 99) return undefined;
-  return rounded;
+/** `272K`, `1.5M` or `272000` for tokens, `85` or `85%` for a percent; undefined when it is neither. */
+export function parseCompactInput(unit: string, text: string): number | undefined {
+  const typed = text.trim().replace(/[,_\s]/g, '');
+  if (unit === 'percent') {
+    const percent = /^(\d+)%?$/.exec(typed);
+    return percent === null ? undefined : Number(percent[1]);
+  }
+  const match = /^(\d+(?:\.\d+)?)([km])?$/i.exec(typed);
+  if (match === null) return undefined;
+  const suffix = (match[2] ?? '').toLowerCase();
+  return Math.round(Number(match[1]) * (suffix === 'k' ? 1000 : suffix === 'm' ? 1000000 : 1));
+}
+
+/** 85%, 272K, 1.5M; in full when a tenth of the unit cannot hold it. */
+export function compactLabel(unit: string, value: number): string {
+  if (unit === 'percent') return `${value}%`;
+  if (value >= 1000000 && value % 100000 === 0) return `${value / 1000000}M`;
+  if (value >= 1000 && value < 1000000 && value % 100 === 0) return `${value / 1000}K`;
+  return `${value}`;
 }
 
 // ---------------------------------------------------------------------------

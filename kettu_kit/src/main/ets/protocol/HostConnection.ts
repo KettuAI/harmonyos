@@ -169,6 +169,8 @@ export interface LiveHostOptions {
 
 export interface LiveHostCallbacks {
   onReceive: (rawJson: string) => void;
+  /** An answer that comes in parts starts here, in line with the events around it; `onReceive` has it once it is whole. */
+  onAnswering?: (requestId: number) => void;
   onDisconnect: (error: Error) => void;
   onVerificationCode: (code: string) => void;
   onRoundTrip?: (ms: number) => void;
@@ -1699,6 +1701,7 @@ export class HostConnection {
           error: { code: 'stream', message: 'Unsupported response stream encoding' },
         }));
       } else {
+        this.callbacks.onAnswering?.(value.id);
         this.downloads.beginResponse(value.id, stream, size, encoding === 'deflate');
       }
     } else if (value.type === 'response' && typeof value.id === 'number' && placeholders.length > 0) {

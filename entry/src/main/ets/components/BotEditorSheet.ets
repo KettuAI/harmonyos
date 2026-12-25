@@ -1,11 +1,13 @@
 // Create / Edit Bot sheet — 1:1 port of Kettu for iOS BotEditorSheet.swift.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   BOT_AVATAR_PALETTES,
   BOT_AVATAR_PRESETS,
   botAvatarPaperColor,
   defaultBotPalette,
   LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS,
+  modelNameOnly,
   PERMISSION_SCOPE_LEVELS,
   resolveBotAvatarPreset,
   sanitizeBotHandleInput,
@@ -21,12 +23,13 @@ import type {
   BotLimits,
   BotTargetRef,
   BotView,
-  ConfigChoice,
   HostSummary,
+  ModelWords,
+  NamedModelChoice,
   PermissionScopeLevel,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
+import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botPermissionSegment, botPresetShortLabel, botStrings } from '../theme/BotStrings';
@@ -37,6 +40,7 @@ import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
+import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 
 @Component
 export struct BotEditorSheet {
@@ -145,20 +149,9 @@ export struct BotEditorSheet {
     return [{ id: this.agentId, name: this.agentId }];
   }
 
-  private modelChoicesFor(agentId: string): ConfigChoice[] {
-    const options = (this.store.agentOptionsByHost[this.targetHostId()] ?? [])
-      .find((o: AgentStartOptions): boolean => o.agentId === agentId);
-    const modelOpt = options?.config.find((c): boolean => c.category === 'model');
-    return modelOpt?.choices ?? [];
-  }
-
-  private harnessModelLabel(): string {
-    const agentLabel = this.store.agentNameForHost(this.targetHostId(), this.agentId);
-    if (this.model.length > 0) {
-      const choice = this.modelChoicesFor(this.agentId).find((c: ConfigChoice): boolean => c.value === this.model);
-      return choice !== undefined ? choice.name : this.model;
-    }
-    return agentLabel;
+  private harnessModelWords(): ModelWords {
+    if (this.model.length > 0) return this.store.modelWordsFor(this.targetHostId(), this.agentId, this.model);
+    return modelNameOnly(this.store.agentNameForHost(this.targetHostId(), this.agentId));
   }
 
   private projectsSummaryLabel(): string {
@@ -299,18 +292,19 @@ export struct BotEditorSheet {
   private AgentModelMenu() {
     Menu() {
       ForEach(this.availableAgents(), (agent: LiveAgent) => {
-        MenuItem({ content: (this.agentId === agent.id && this.model.length === 0 ? '✓ ' : '') + `${agent.name} (${botStrings(this.lang).defaultLabel})` })
+        MenuItem(ModelMenuItem('', modelNameOnly(`${agent.name} (${botStrings(this.lang).defaultLabel})`),
+          this.agentId === agent.id && this.model.length === 0, this.palette))
           .onClick((): void => {
             this.agentId = agent.id;
             this.model = '';
           });
-        ForEach(this.modelChoicesFor(agent.id), (choice: ConfigChoice) => {
-          MenuItem({ content: (this.agentId === agent.id && this.model === choice.value ? '✓ ' : '') + `${agent.name} · ${choice.name}` })
+        ForEach(this.store.startModelWords(this.targetHostId(), agent.id), (choice: NamedModelChoice) => {
+          MenuItem(ModelMenuItem(agent.name, choice.words, this.agentId === agent.id && this.model === choice.value, this.palette))
             .onClick((): void => {
               this.agentId = agent.id;
               this.model = choice.value;
             });
-        }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
+        }, (c: NamedModelChoice): string => `${agent.id}::${c.value}`);
       }, (a: LiveAgent): string => a.id);
     }
   }
@@ -642,20 +636,22 @@ export struct BotEditorSheet {
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
             // Harness & model
-            Row({ space: 12 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
               Text(botStrings(this.lang).harnessAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink);
-              Blank();
-              Row({ space: 4 }) {
-                Text(this.harnessModelLabel())
-                  .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+                .fontColor(this.palette.ink)
+                .flexShrink(0);
+              Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+                ModelNameLine({
+                  words: this.harnessModelWords(),
+                  textSize: scaledFont(14, this.store.textSizeIndex),
+                  nameColor: this.palette.ink,
+                  originColor: this.palette.ink3,
+                }).flexShrink(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
               }
-              .constraintSize({ maxWidth: '58%' })
+              .width('auto')
+              .flexShrink(1)
               .bindMenu(this.AgentModelMenu);
             }
             .width('100%')

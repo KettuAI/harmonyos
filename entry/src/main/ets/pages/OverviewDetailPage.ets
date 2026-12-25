@@ -12,8 +12,10 @@
 
 import {
   AnswerNotShown,
+  AnswerPause,
   DrawnItem,
   ReviewDesk,
+  askedRequestOf,
   agentInboxPreferredImageBlob,
   agentInboxRecommendedOption,
   batchAllowOnceOption,
@@ -23,6 +25,7 @@ import {
   defaultAgentInboxAnswerLabel,
   extractLastAgentMessage,
   formatWaitingDuration,
+  homeMessageSecondary,
   homeMessageViewModeOf,
   parseMarkdown,
   boxAllowStep,
@@ -43,6 +46,7 @@ import type {
   AgentInboxOption,
   AgentInboxTone,
   AnswerCheck,
+  AskedRequest,
   BotDeliveryAction,
   BotDeliveryCheck,
   BotRequest,
@@ -50,6 +54,7 @@ import type {
   DiffFile,
   ElicitationFormValue,
   GenUiStateMap,
+  HomeMessagePrimaryAction,
   OpenRequest,
   OverviewReviewFilter,
   PermissionOption,
@@ -58,6 +63,7 @@ import type {
   ReviewView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem } from '../state/RequestStore';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
@@ -66,6 +72,7 @@ import { stringsFor } from '../theme/Strings';
 import { fmtOverviewCount, overviewStrings } from '../theme/OverviewStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from '../components/AnswerSwitch';
 import { AgentBubble } from '../components/AgentMark';
 import { BotAvatarView } from '../components/BotAvatarView';
 import { BotChannelReplyCard, BotWorkRequestCard } from '../components/BotThreadCardsV2';
@@ -161,15 +168,38 @@ export struct OverviewDetailPage {
   /** Counts how often the item was drawn anew because the screen did not match its buttons. */
   @State redraws: number = 0;
   private refreshTimer: number = -1;
+  /** What the page shows began to ask something else by itself a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    const item = this.view.item;
+    if (waits && item !== undefined) {
+      showSwitchedTitle(this.getUIContext(), reviewItemTitle(item, this.lang), this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
 
   aboutToAppear(): void {
     this.desk.open(this.rowId, this.queueItems());
     this.view = this.desk.view;
+    this.pause.show(this.askedNow());
     this.syncDraftForActiveItem();
   }
 
   aboutToDisappear(): void {
     clearTimeout(this.refreshTimer);
+    this.pause.dispose();
+  }
+
+  private askedNow(): AskedRequest | undefined {
+    const item = this.view.item;
+    if (item === undefined) return undefined;
+    const need = item.needItem;
+    if (need?.request !== undefined) return askedRequestOf(need.sessionId ?? need.id, need.request);
+    const id = reviewItemAnswerId(item);
+    const name = item.botRequest?.id ?? item.inboxItem?.id ?? '';
+    return { key: id.length > 0 ? id : item.key, answers: [name], loading: id.length === 0 };
   }
 
   onTargetChanged(): void {
@@ -198,6 +228,8 @@ export struct OverviewDetailPage {
     if (!same || before.index !== next.index || before.count !== next.count || before.gone !== next.gone) {
       this.view = next;
     }
+    if (moved) this.pause.choose();
+    this.pause.show(this.askedNow());
     if (moved) {
       this.contextSheetOpen = false;
       this.compareDecision = null;
@@ -221,6 +253,7 @@ export struct OverviewDetailPage {
    * the same. Otherwise nothing is sent and the page shows how things are now.
    */
   private mayAnswer(item: UnifiedReviewItem): boolean {
+    if (this.answersWait) return false;
     if (this.desk.mayAnswer(item, this.drawn.id, this.queueItems())) return true;
     this.reloadItem();
     return false;
@@ -946,13 +979,19 @@ export struct OverviewDetailPage {
         Divider().color(this.palette.lineSubtle);
 
         // Type-specific single-layer reading body
-        if (item.kind === 'blocking' && item.needItem !== undefined) {
-          this.BlockingBody(item, item.needItem);
-        } else if (item.kind === 'bot_delivery' && item.botRequest !== undefined) {
-          this.BotDeliveryBody(item.botRequest);
-        } else if (item.kind === 'message' && item.inboxItem !== undefined) {
-          this.AgentInboxBody(item, item.inboxItem);
+        Column() {
+          if (item.kind === 'blocking' && item.needItem !== undefined) {
+            this.BlockingBody(item, item.needItem);
+          } else if (item.kind === 'bot_delivery' && item.botRequest !== undefined) {
+            this.BotDeliveryBody(item.botRequest);
+          } else if (item.kind === 'message' && item.inboxItem !== undefined) {
+            this.AgentInboxBody(item, item.inboxItem);
+          }
         }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start)
+        .enabled(!this.answersWait)
+        .opacity(this.answersWait && !this.showsUnifiedBottomDock(item) ? ANSWER_WAIT_OPACITY : 1);
       }
       .width('100%')
       .constraintSize({ maxWidth: 680 })
@@ -1011,7 +1050,8 @@ export struct OverviewDetailPage {
         // The whole command stands in the body.
         lines: reviewItemIsMonoTitle(item, this.lang) ? 3 : 1000,
         drawn: this.drawn,
-      });
+      })
+        .opacity(this.titleOpacity);
 
       if (reviewItemSubtitle(item, this.store.hosts.length > 1).length > 0) {
         Text(reviewItemSubtitle(item, this.store.hosts.length > 1))
@@ -1726,6 +1766,8 @@ export struct OverviewDetailPage {
           this.AgentInboxDockButtons(item, item.inboxItem);
         }
       }
+      .enabled(!this.answersWait)
+      .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
       .width('100%')
       .constraintSize({ maxWidth: 680 })
       .padding({ left: 12, right: 12, top: 10, bottom: 10 })
@@ -1747,8 +1789,10 @@ export struct OverviewDetailPage {
   private permissionActions(perm: PermissionRequest): DockAction[] {
     const s = overviewStrings(this.lang);
     const actions: DockAction[] = [{ id: 'later', label: s.detailLater, tone: 'plain' }];
-    if (batchDenyOption(perm) !== undefined) {
-      actions.push({ id: 'deny', label: s.detailDeny, tone: 'danger' });
+    const deny = batchDenyOption(perm);
+    if (deny !== undefined) {
+      const label = deny.kind === 'reject_always' ? s.detailDenyAlways : s.detailDeny;
+      actions.push({ id: 'deny', label, tone: 'danger' });
     }
     const step = this.allowStep(perm);
     if (step !== 'now') {
@@ -1873,26 +1917,28 @@ export struct OverviewDetailPage {
     });
   }
 
-  @Builder
-  private AgentInboxDockButtons(item: UnifiedReviewItem, msg: AgentInboxItem) {
-    this.AgentInboxButtonsInner(
-      item,
-      msg,
-      resolveHomeMessagePrimary(msg, {
-        option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
-        text: this.noteText,
-      }).action,
-      homeMessageViewModeOf(msg),
-    );
+  private inboxPrimaryAction(msg: AgentInboxItem): HomeMessagePrimaryAction {
+    return resolveHomeMessagePrimary(msg, {
+      option: this.selectedOptionId.length > 0 ? this.selectedOptionId : undefined,
+      text: this.noteText,
+    }).action;
   }
 
+  private inboxSecondaryAction(msg: AgentInboxItem): 'archive' | 'decline' | undefined {
+    return homeMessageSecondary(msg, this.inboxPrimaryAction(msg));
+  }
+
+  private inboxPrimaryLabel(msg: AgentInboxItem): string {
+    const s = overviewStrings(this.lang);
+    const action = this.inboxPrimaryAction(msg);
+    if (action === 'archive') return s.detailArchive;
+    if (action === 'approve') return s.detailApprove;
+    return action === 'keep_default' ? s.detailKeepDefault : s.detailSend;
+  }
+
+  /** The buttons read the note themselves: a value handed to a builder stays as it was when it was first drawn. */
   @Builder
-  private AgentInboxButtonsInner(
-    item: UnifiedReviewItem,
-    msg: AgentInboxItem,
-    primaryAction: string,
-    viewMode: string,
-  ) {
+  private AgentInboxDockButtons(item: UnifiedReviewItem, msg: AgentInboxItem) {
     Row({ space: 8 }) {
       Text(overviewStrings(this.lang).detailLater)
         .fontSize(scaledFont(13, this.textStep()))
@@ -1904,29 +1950,22 @@ export struct OverviewDetailPage {
         .opacity(this.submitting ? 0.5 : 1)
         .onClick((): void => { void this.deferActiveItem(item); });
 
-      if (viewMode === 'approval' || msg.kind === 'failed') {
-        Text(msg.kind === 'failed' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
+      if (this.inboxSecondaryAction(msg) !== undefined) {
+        Text(this.inboxSecondaryAction(msg) === 'archive' ? overviewStrings(this.lang).detailArchive : overviewStrings(this.lang).detailDecline)
           .fontSize(scaledFont(13.5, this.textStep()))
           .fontWeight(FontWeight.Medium)
-          .fontColor(msg.kind === 'failed' ? this.palette.ink : this.palette.dangerStrong)
+          .fontColor(this.inboxSecondaryAction(msg) === 'archive' ? this.palette.ink : this.palette.dangerStrong)
           .padding({ left: 13, right: 13, top: 10, bottom: 10 })
           .borderRadius(11)
-          .backgroundColor(msg.kind === 'failed' ? this.palette.subtle : this.palette.dangerTint)
+          .backgroundColor(this.inboxSecondaryAction(msg) === 'archive' ? this.palette.subtle : this.palette.dangerTint)
           .opacity(this.submitting ? 0.5 : 1)
           .onClick((): void => {
-            void this.submitAgentInbox(item, msg, msg.kind === 'failed' ? 'archive' : 'decline');
+            const answer = this.inboxSecondaryAction(msg);
+            if (answer !== undefined) void this.submitAgentInbox(item, msg, answer);
           });
       }
 
-      Text(
-        primaryAction === 'archive'
-          ? overviewStrings(this.lang).detailArchive
-          : (primaryAction === 'approve'
-            ? overviewStrings(this.lang).detailApprove
-            : (primaryAction === 'keep_default'
-              ? overviewStrings(this.lang).detailKeepDefault
-              : overviewStrings(this.lang).detailSend))
-      )
+      Text(this.inboxPrimaryLabel(msg))
         .fontSize(scaledFont(13.5, this.textStep()))
         .fontWeight(FontWeight.Medium)
         .fontColor('#FFFFFF')

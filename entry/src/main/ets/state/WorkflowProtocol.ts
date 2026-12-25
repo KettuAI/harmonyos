@@ -2,6 +2,7 @@
 // task delivery blocks, git branches, artifact comments, and session outputs.
 // Mirrors KettuKit/WorkflowTypes.swift, HostClient+Tasks.swift, ProjectTypes.swift, HostClient+Overview.swift.
 
+import { parseSessionPinScope } from '../../../../../kettu_kit/src/main/ets/index';
 import type {
   ApprovedWorkflow,
   ArrowView,
@@ -502,6 +503,7 @@ export function parseTaskSummary(value: unknown, hostId: string, hostName: strin
   const branch = optStr(raw.branch);
   const worktreePath = optStr(raw.worktreePath);
   const pinnedAt = optNum(raw.pinnedAt);
+  const pinScope = pinnedAt !== undefined ? parseSessionPinScope(raw.pinScope) : undefined;
   const archivedAt = optNum(raw.archivedAt);
   const endedAt = optNum(raw.endedAt);
   const from = parseTaskFrom(raw.from);
@@ -510,6 +512,7 @@ export function parseTaskSummary(value: unknown, hostId: string, hostName: strin
   if (branch !== undefined) summary.branch = branch;
   if (worktreePath !== undefined) summary.worktreePath = worktreePath;
   if (pinnedAt !== undefined) summary.pinnedAt = pinnedAt;
+  if (pinScope !== undefined) summary.pinScope = pinScope;
   if (archivedAt !== undefined) summary.archivedAt = archivedAt;
   if (endedAt !== undefined) summary.endedAt = endedAt;
   if (from !== undefined) summary.from = from;

@@ -82,21 +82,18 @@ export interface HostSyncPendingApproval {
 export interface HostSyncConflict {
   id: string;
   domain: string;
-  path: string;
-  localUpdatedAt?: number;
-  remoteUpdatedAt?: number;
-  summary?: string;
+  title: string;
 }
 
+/** A sync key on its way between two computers. It is answered on the one that has the key. */
 export interface HostSyncKeyHandoffRequest {
   id: string;
-  fromDeviceId: string;
-  fromDeviceName: string;
-  fromPlatform?: string;
+  /** Whether the other computer asks this one, rather than this one the other. */
+  incoming: boolean;
+  deviceName: string;
   sasCode: string;
-  requestedAt: number;
-  expiresAt?: number;
-  status?: string;
+  status: string;
+  error?: string;
 }
 
 export interface HostConfigSyncState {
@@ -131,21 +128,24 @@ export interface HostConfigSyncState {
 
 export const SYNC_CORE_DOMAIN_KEYS: string[] = [
   'settings',
-  'agents',
-  'providers',
+  'themes',
+  'skills',
   'mcp',
   'workflows',
-  'skills',
-  'roles',
-  'themes',
-  'bots',
+  'commands-roles',
+  'plugins',
   'memory',
+  'secrets',
+  'hosts-network',
+  'tasks-board',
+  'client-prefs',
 ];
 
 export const SYNC_OPTIONAL_DOMAIN_KEYS: string[] = [
-  'sshVault',
-  'secrets',
-  'sessions',
+  'botPersonas',
+  'routines',
+  'sshBookmarks',
+  'modelProviders',
 ];
 
 export function syncPendingApprovals(state: HostConfigSyncState): HostSyncPendingApproval[] {
@@ -153,10 +153,7 @@ export function syncPendingApprovals(state: HostConfigSyncState): HostSyncPendin
 }
 
 export function syncActiveHandoff(state: HostConfigSyncState): HostSyncKeyHandoffRequest | undefined {
-  const h = state.handoff;
-  if (h === undefined) return undefined;
-  if (h.status === 'approved' || h.status === 'rejected' || h.status === 'expired') return undefined;
-  return h;
+  return state.handoff?.status === 'pending' ? state.handoff : undefined;
 }
 
 export function syncPendingAttentionCount(state: HostConfigSyncState): number {

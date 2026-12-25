@@ -9,13 +9,17 @@ import { AttachmentDraft, restoredTile } from '../main/ets/state/AttachmentDraft
 import * as drafts from '../main/ets/state/ComposerDrafts.ts';
 import { HostCallError, HostSessions } from '../main/ets/state/HostSessions.ts';
 import * as sends from '../main/ets/state/PendingSend.ts';
+import { isSessionPending, pendingAskReadKey } from '../main/ets/state/RequestStore.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
 
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); };
 const strings = () => ({ maybeArrived: '{host} didn’t answer, so the message may have arrived.' });
 
+const toasts = [];
 const deps = { ...kit, ...drafts, ...sends, HostSessions, HostCallError, AttachmentDraft, restoredTile, withSessionChanges, withThread,
-  sessionStrings: strings, util: { generateRandomUUID: randomUUID } };
+  isSessionPending, pendingAskReadKey,
+  sessionStrings: strings, requestStrings: () => ({ requestGone: 'gone' }), showAppToast: (text) => toasts.push(text),
+  i18n: { System: { getSystemLanguage: () => 'en' } }, util: { generateRandomUUID: randomUUID } };
 const source = stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/AppStore.ets', import.meta.url), 'utf8')
   .replace(/^@Observed\r?\n/gm, '')).replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
 const load = new Function(...Object.keys(deps), 'PreferencesDraftStorage', source + '\nreturn AppStore;');
@@ -394,6 +398,7 @@ test('a reply typed on a notification answers its request once, and is kept unle
 
   answer.error = { code: 'not_found', message: 'No such request' };
   assert.equal(await reply(), false, 'answered elsewhere meanwhile');
+  assert.deepEqual(toasts.splice(0), ['gone']);
   assert.equal(store.sessionIssue, '');
 
   answer.error = { code: 'busy', message: 'The session is busy' };

@@ -1,12 +1,14 @@
 // Native quick-dispatch sheet for launching a scoped Bot work session on the Home Host
 // or any authorized paired remote computer — 1:1 port of Kettu for iOS BotQuickDispatchSheet.swift.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   authorizedBotTargets,
   botPermissionCapInfo,
   botTargetId,
   compactBotPath,
   derivedBotTaskTitle,
+  modelNameOnly,
   normalizeBotHostId,
   normalizeBotProjectPath,
   unassignedRemoteBotHosts,
@@ -19,10 +21,11 @@ import type {
   BotPermissionCapInfo,
   BotRequest,
   BotView,
-  ConfigChoice,
+  ModelWords,
+  NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
+import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -36,6 +39,7 @@ import { BotAvatarView } from './BotAvatarView';
 import { BotMiniTag } from './BotBadges';
 import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
+import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 
@@ -163,35 +167,22 @@ export struct BotQuickDispatchSheet {
     return sh.hostId ?? this.hostId;
   }
 
-  private modelChoices(agentId: string): ConfigChoice[] {
-    const options = (this.store.agentOptionsByHost[this.resolvedModelHostId()] ?? [])
-      .find((o: AgentStartOptions): boolean => o.agentId === agentId);
-    const modelOpt = options?.config.find((c): boolean => c.category === 'model');
-    return modelOpt?.choices ?? [];
-  }
-
-  private resolvedModelName(agentId: string, model: string): string {
-    const found = this.modelChoices(agentId).find((c: ConfigChoice): boolean => c.value === model);
-    return found !== undefined ? found.name : model;
-  }
-
-  private agentSelectionLabel(): string {
-    const lb = this.liveBot();
-    const s = botStrings(this.lang);
+  private selectionWords(): ModelWords {
+    const bot = this.liveBot();
     if (this.customAgentId.length === 0) {
-      const agentName = this.store.agentNameForHost(this.hostId, lb.agentId);
-      if (lb.model !== undefined && lb.model.length > 0) {
-        const ml = this.resolvedModelName(lb.agentId, lb.model);
-        return this.lang === 'zh-CN' ? `Bot 默认 (${ml})` : `Bot default (${ml})`;
-      }
-      return this.lang === 'zh-CN' ? `Bot 默认 (${agentName})` : `Bot default (${agentName})`;
+      return bot.model !== undefined && bot.model.length > 0
+        ? this.store.modelWordsFor(this.resolvedModelHostId(), bot.agentId, bot.model)
+        : modelNameOnly(this.store.agentNameForHost(this.hostId, bot.agentId));
     }
-    const foundAgent = this.targetAgents().find((a: BotHostAgent): boolean => a.id === this.customAgentId);
-    const agentName = foundAgent?.name ?? this.store.agentNameForHost(this.resolvedModelHostId(), this.customAgentId);
     if (this.customModel.length > 0) {
-      return `${agentName} · ${this.resolvedModelName(this.customAgentId, this.customModel)}`;
+      return this.store.modelWordsFor(this.resolvedModelHostId(), this.customAgentId, this.customModel);
     }
-    return agentName.length > 0 ? agentName : s.useBotDefault;
+    return modelNameOnly(this.pickedAgentName());
+  }
+
+  private pickedAgentName(): string {
+    return this.targetAgents().find((agent: BotHostAgent): boolean => agent.id === this.customAgentId)?.name ??
+      this.store.agentNameForHost(this.resolvedModelHostId(), this.customAgentId);
   }
 
   private syncDefaultSelection(preserveCurrent: boolean): void {
@@ -341,24 +332,26 @@ export struct BotQuickDispatchSheet {
   @Builder
   private AgentPickerMenu() {
     Menu() {
-      MenuItem({ content: (this.customAgentId.length === 0 ? '✓ ' : '') + botStrings(this.lang).useBotDefault })
+      MenuItem(ModelMenuItem('', modelNameOnly(botStrings(this.lang).useBotDefault),
+        this.customAgentId.length === 0, this.palette))
         .onClick((): void => {
           this.customAgentId = '';
           this.customModel = '';
         });
       ForEach(this.targetAgents(), (agent: BotHostAgent) => {
-        MenuItem({ content: (this.customAgentId === agent.id && this.customModel.length === 0 ? '✓ ' : '') + `${agent.name} (${botStrings(this.lang).agentDefault})` })
+        MenuItem(ModelMenuItem('', modelNameOnly(`${agent.name} (${botStrings(this.lang).agentDefault})`),
+          this.customAgentId === agent.id && this.customModel.length === 0, this.palette))
           .onClick((): void => {
             this.customAgentId = agent.id;
             this.customModel = '';
           });
-        ForEach(this.modelChoices(agent.id), (c: ConfigChoice) => {
-          MenuItem({ content: (this.customAgentId === agent.id && this.customModel === c.value ? '✓ ' : '') + `${agent.name} · ${c.name}` })
+        ForEach(this.store.startModelWords(this.resolvedModelHostId(), agent.id), (c: NamedModelChoice) => {
+          MenuItem(ModelMenuItem(agent.name, c.words, this.customAgentId === agent.id && this.customModel === c.value, this.palette))
             .onClick((): void => {
               this.customAgentId = agent.id;
               this.customModel = c.value;
             });
-        }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
+        }, (c: NamedModelChoice): string => `${agent.id}::${c.value}`);
       }, (a: BotHostAgent): string => a.id);
     }
   }
@@ -477,7 +470,7 @@ export struct BotQuickDispatchSheet {
                   });
               }
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.warningTint)
             .borderRadius(15)
@@ -521,7 +514,7 @@ export struct BotQuickDispatchSheet {
                   .onClick((): void => this.onClose());
               }
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.warningTint)
@@ -568,7 +561,7 @@ export struct BotQuickDispatchSheet {
                 .borderRadius(9)
                 .onClick((): void => { this.projectsSheetOpen = true; });
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding(14)
             .backgroundColor(this.palette.card)
@@ -719,7 +712,7 @@ export struct BotQuickDispatchSheet {
                   .fontColor(this.palette.warning)
                   .layoutWeight(1);
               }
-              .width('100%')
+              .width('calc(100% - 32vp)')
               .padding({ left: 12, right: 12, top: 9, bottom: 9 })
               .backgroundColor(this.palette.warningTint)
               .borderRadius(13)
@@ -838,7 +831,7 @@ export struct BotQuickDispatchSheet {
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontColor(this.palette.faint);
           }
-          .width('100%')
+          .width('calc(100% - 32vp)')
           .alignItems(HorizontalAlign.Start)
           .padding(14)
           .backgroundColor(this.palette.card)
@@ -906,20 +899,24 @@ export struct BotQuickDispatchSheet {
             .width('100%');
 
           Column({ space: 0 }) {
-            Row({ space: 12 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
               Text(botStrings(this.lang).agentAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink);
-              Blank();
-              Row({ space: 4 }) {
-                Text(this.agentSelectionLabel())
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+                .fontColor(this.palette.ink)
+                .flexShrink(0);
+              Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+                ModelNameLine({
+                  agentName: this.customModel.length > 0 ? this.pickedAgentName() : '',
+                  words: this.selectionWords(),
+                  note: this.customAgentId.length > 0 ? '' : (this.lang === 'zh-CN' ? 'Bot 默认' : 'Bot default'),
+                  textSize: scaledFont(13.5, this.store.textSizeIndex),
+                  nameColor: this.palette.ink2,
+                  originColor: this.palette.ink3,
+                }).flexShrink(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
               }
-              .constraintSize({ maxWidth: '58%' })
+              .width('auto')
+              .flexShrink(1)
               .bindMenu(this.AgentPickerMenu);
             }
             .width('100%')
@@ -973,7 +970,7 @@ export struct BotQuickDispatchSheet {
                   else if (this.canSubmit()) void this.submit();
                 });
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.dangerTint)

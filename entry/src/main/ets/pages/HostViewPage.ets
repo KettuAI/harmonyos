@@ -14,7 +14,6 @@ import {
   effectiveHostRelayPreference,
   hostRelayRouteFromSlot,
   hostRemoteDesktopPath,
-  normalizedDeviceName,
   ownRelayDisplayName,
   parseHostRelayRouteUi,
   sanitizeOfficialRegionLabel,
@@ -34,6 +33,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { LiveProject } from '../state/LiveSessions';
+import { SettingsScroll } from '../state/SettingsScroll';
 import {
   emptyRelaySnapshot,
   RELAY_REGION_STATE_KEY,
@@ -54,7 +54,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { ProjectIconPickerSheet } from '../components/ProjectIconPickerSheet';
-import { showAppToast } from '../components/ToastOverlay';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { ModelProvidersPage } from './ModelProvidersPage';
@@ -72,7 +72,6 @@ export type HostManageDestination =
   | 'report'
   | 'sharing'
   | 'remote'
-  | 'ownRelay'
   | 'updates'
   | 'plugins'
   | 'notifications'
@@ -91,6 +90,10 @@ export struct HostViewPage {
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @ObjectLink store: AppStore;
   @Prop hostId: string = '';
+  /** The page is built anew when the one opened from it closes, so its place is kept outside it. */
+  routeId: number = 0;
+  scroll: SettingsScroll<number> = new SettingsScroll<number>();
+  private readonly scroller: Scroller = new Scroller();
   @Prop palette: ThemePalette;
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
@@ -98,9 +101,6 @@ export struct HostViewPage {
   onNavigate: (dest: HostManageDestination, recordedSpan?: RecordedSpan) => void = () => {};
   onOpenAgent: (agentId: string) => void = () => {};
 
-  @State showRenameSheet: boolean = false;
-  @State renameDraft: string = '';
-  @State renameSaving: boolean = false;
   @State showFolderBrowser: boolean = false;
   @State iconPickerProject: Project | null = null;
   @State confirmRemoveHost: boolean = false;
@@ -225,21 +225,6 @@ export struct HostViewPage {
     if (sig === 'reconnecting') return s.reconnecting;
     if (sig === 'unreachable') return s.unreachable;
     return s.offline;
-  }
-
-  private async submitRename(): Promise<void> {
-    const clean = normalizedDeviceName(this.renameDraft);
-    if (clean === null || this.renameSaving) return;
-    this.renameSaving = true;
-    try {
-      await this.store.renameHost(this.hostId, clean);
-      this.showRenameSheet = false;
-      showAppToast(clean, '', undefined, 'check-circle');
-    } catch {
-      // Ignore error.
-    } finally {
-      this.renameSaving = false;
-    }
   }
 
   @Builder
@@ -391,52 +376,6 @@ export struct HostViewPage {
   }
 
   @Builder
-  private RenameSheet() {
-    Column({ space: 14 }) {
-      Row() {
-        Text(hostAdminStrings(this.strings.language).renameHostTitle)
-          .fontSize(scaledFont(17, this.store.textSizeIndex))
-          .fontWeight(600)
-          .fontColor(this.palette.ink);
-        Blank();
-        Button(hostAdminStrings(this.strings.language).cancel)
-          .height(32).padding({ left: 12, right: 12 }).fontSize(scaledFont(13, this.store.textSizeIndex))
-          .fontColor(this.palette.ink2).backgroundColor(this.palette.subtle).borderRadius(16)
-          .onClick((): void => { this.showRenameSheet = false; });
-      }
-      .width('100%');
-
-      TextInput({ text: this.renameDraft, placeholder: hostAdminStrings(this.strings.language).renameHostPlaceholder })
-        .height(44)
-        .borderRadius(12)
-        .backgroundColor(this.palette.card)
-        .border({ width: 0.75, color: this.palette.line })
-        .fontSize(scaledFont(15, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .onChange((val: string): void => { this.renameDraft = val; });
-
-      Text(hostAdminStrings(this.strings.language).renameHostFootnote)
-        .fontSize(scaledFont(12, this.store.textSizeIndex))
-        .fontColor(this.palette.ink3)
-        .width('100%');
-
-      Button(this.renameSaving ? hostAdminStrings(this.strings.language).loading : hostAdminStrings(this.strings.language).save)
-        .width('100%')
-        .height(44)
-        .borderRadius(14)
-        .fontSize(scaledFont(15, this.store.textSizeIndex))
-        .fontWeight(600)
-        .fontColor('#FFFFFF')
-        .backgroundColor(normalizedDeviceName(this.renameDraft) !== null ? this.palette.control : this.palette.disabled)
-        .enabled(normalizedDeviceName(this.renameDraft) !== null && !this.renameSaving)
-        .onClick((): void => { void this.submitRename(); });
-    }
-    .padding(16)
-    .backgroundColor(this.palette.desk)
-    .width('100%');
-  }
-
-  @Builder
   private FolderBrowserModal() {
     HostFolderBrowser({
       store: this.store,
@@ -524,16 +463,6 @@ export struct HostViewPage {
           value: [
             {
               content: {
-                icon: $r('sys.symbol.pencil_line'),
-                label: hostAdminStrings(this.strings.language).renameHost,
-                action: () => {
-                  this.renameDraft = this.host()?.name ?? '';
-                  this.showRenameSheet = true;
-                },
-              },
-            },
-            {
-              content: {
                 icon: $r('sys.symbol.arrow_clockwise'),
                 label: this.strings.language === 'zh-CN' ? '重新连接' : 'Reconnect',
                 action: () => {
@@ -555,7 +484,7 @@ export struct HostViewPage {
         onBack: (): void => this.onBack(),
       });
 
-      Scroll() {
+      Scroll(this.scroller) {
         Column({ space: 16 }) {
           if (this.host() !== undefined) {
             // Diagnostics active banners (recording / debug mode)
@@ -598,20 +527,6 @@ export struct HostViewPage {
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1);
-
-              if (this.online()) {
-                Button(hostAdminStrings(this.strings.language).renameHost)
-                  .height(30)
-                  .padding({ left: 10, right: 10 })
-                  .fontSize(scaledFont(12, this.store.textSizeIndex))
-                  .fontColor(this.palette.control)
-                  .backgroundColor(this.palette.controlTint)
-                  .borderRadius(15)
-                  .onClick((): void => {
-                    this.renameDraft = this.host()?.name ?? '';
-                    this.showRenameSheet = true;
-                  });
-              }
             }
             .padding(14)
             .borderRadius(16)
@@ -724,13 +639,11 @@ export struct HostViewPage {
                         .onClick((): void => this.onOpenAgent(agent.id));
 
                         if (this.online()) {
-                          Toggle({ type: ToggleType.Switch, isOn: agent.enabled })
-                            .selectedColor(this.palette.switchOn)
-                            .onChange((isOn: boolean): void => {
-                              if (isOn !== agent.enabled) {
-                                void this.store.setHostAgentEnabled(this.hostId, agent.id, isOn);
-                              }
-                            });
+                          SettingSwitch({
+                            on: agent.enabled,
+                            onColor: this.palette.switchOn, track: this.palette.track,
+                            onSet: (isOn: boolean) => this.store.setHostAgentEnabled(this.hostId, agent.id, isOn),
+                          });
                         }
                       }
                       .padding({ left: 14, right: 14, top: 10, bottom: 10 })
@@ -912,7 +825,15 @@ export struct HostViewPage {
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('globe', hostAdminStrings(this.strings.language).hostManageSharing, 'sharing');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
-                this.ManageRow('relay', hostAdminStrings(this.strings.language).hostManageOwnRelay, 'ownRelay');
+                Row({ space: 12 }) {
+                  KettuIcon({ icon: 'relay', iconSize: 18, tint: this.palette.ink3 });
+                  Text(hostAdminStrings(this.strings.language).ownRelayOnComputer)
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor(this.palette.ink3)
+                    .layoutWeight(1);
+                }
+                .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+                .width('100%');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('apps', hostAdminStrings(this.strings.language).hostManagePlugins, 'plugins');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
@@ -1115,14 +1036,11 @@ export struct HostViewPage {
       }
       .align(Alignment.Top)
       .layoutWeight(1)
-      .scrollBar(BarState.Off);
+      .scrollBar(BarState.Off)
+      .initialOffset({ xOffset: 0, yOffset: this.scroll.offsetOf(this.routeId) })
+      .onDidScroll((): void => this.scroll.moved(this.routeId, this.scroller.currentOffset().yOffset));
 
       // Separate zero-size sheet anchors so ArkUI binds each modal independently.
-      Column().width(0).height(0).bindSheet($$this.showRenameSheet, this.RenameSheet, {
-        height: SheetSize.FIT_CONTENT,
-        dragBar: true,
-        backgroundColor: this.palette.desk,
-      });
       Column().width(0).height(0).bindSheet($$this.showFolderBrowser, this.FolderBrowserModal, {
         height: SheetSize.LARGE,
         dragBar: true,
