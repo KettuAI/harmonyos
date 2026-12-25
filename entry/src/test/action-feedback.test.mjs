@@ -466,6 +466,9 @@ test('ActionFeedback pure helpers format refusal, offline, timeout, disconnect, 
   assert.match(mediaSpaceZh, /无法保存视频。/);
   assert.match(mediaSpaceZh, /存储空间不足/);
 
+  const mediaAudioEn = formatMediaSaveFailure('audio', new Error('No space left on device'), 'en');
+  assert.match(mediaAudioEn, /Could not save audio\. No space left on device/);
+
   // Batch restore & delete leads support singular and plural counts.
   const batchRes = await runArtifactBatch(
     ['a1', 'a2', 'a3'],

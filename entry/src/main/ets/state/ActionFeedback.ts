@@ -19,6 +19,7 @@ export type AppActionKind =
   | 'artifact_rename'
   | 'media_save_image'
   | 'media_save_video'
+  | 'media_save_audio'
   | 'side_chat_clear'
   | 'side_chat_undo_clear'
   | 'side_chat_ask'
@@ -177,6 +178,8 @@ export function appActionFailedLead(kind: AppActionKind, language: string): stri
       return zh ? '无法保存图片。' : 'Could not save image.';
     case 'media_save_video':
       return zh ? '无法保存视频。' : 'Could not save video.';
+    case 'media_save_audio':
+      return zh ? '无法保存音频。' : 'Could not save audio.';
     case 'side_chat_clear':
       return zh ? '旁聊记录未能清空。' : 'Side chat was not cleared.';
     case 'side_chat_undo_clear':
@@ -245,11 +248,13 @@ export function artifactDeleteBatchLeads(language: string): [string, string] {
  * while preserving host-connection wording if a host link error reaches here.
  */
 export function formatMediaSaveFailure(
-  mediaKind: 'image' | 'video',
+  mediaKind: 'image' | 'video' | 'audio',
   error: BotActionError,
   language: string,
 ): string {
-  const kind: AppActionKind = mediaKind === 'video' ? 'media_save_video' : 'media_save_image';
+  const kind: AppActionKind = mediaKind === 'video'
+    ? 'media_save_video'
+    : (mediaKind === 'audio' ? 'media_save_audio' : 'media_save_image');
   const lead = appActionFailedLead(kind, language);
   if (classifyHostErrorDelivery(error) !== 'definite') {
     return formatBotActionFailure(lead, error, language);
