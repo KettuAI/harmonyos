@@ -18,14 +18,17 @@ import type {
 import {
   browserTabDisplayName,
   browserTabSubtitle,
-  directSubagentsOf,
-  isSessionAtWork,
+  elapsed,
+  isSubSessionFailed,
+  isSubSessionRunning,
+  isSubSessionWaiting,
+  modelLine,
   modelNameOnly,
   pullRequestIcon,
   pullRequestStateLabel,
   rawSessionIdOf,
   sessionFolderOf,
-  sessionNeedsAnswer,
+  subagentDisplayTitle,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
@@ -53,12 +56,21 @@ import { ChangesPage } from './ChangesPage';
 import { ModelNameLine } from './ComposerParts';
 import { DiffBlock } from './DiffBlock';
 import { FilesPage } from './FilesPage';
-import { BackgroundDots } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { prStateColor } from './SessionBarMenus';
 import type { SessionSheetPanelKind } from './SessionBarMenus';
 import { SiteIconBadge } from './SiteIconBadge';
-import { SwarmMemberMark, SwarmWorkingSpinner } from './SwarmMarks';
+import {
+  SubagentLeadingMark,
+  SubagentLineView,
+  SubagentRowView,
+  SubagentStateMark,
+  formatSubagentTook,
+  formatSubagentTools,
+  isLargeTextScale,
+  subagentStateWord,
+} from './SubagentRows';
+import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { UsageFormat } from './UsageFormat';
 import { ArtifactViewerPage } from '../pages/ArtifactViewerPage';
 import { DeviceViewerPage } from '../pages/DeviceViewerPage';
@@ -193,6 +205,75 @@ export struct SessionPanelSheet {
 
   private zh(): boolean {
     return this.strings.language === 'zh-CN';
+  }
+
+  private panelSubtitle(): string {
+    if (this.panel !== 'board' || this.hasSubView()) return '';
+    const copy = sessionStrings(this.strings.language);
+    const agents = this.boardSubagents();
+    const waiting = agents.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
+    const runningAgents = agents.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
+    const runningTasks = (this.store.activeThread.background ?? []).filter((t: BackgroundTask): boolean => t.status === 'running').length;
+    const running = runningAgents + runningTasks;
+    const parts: string[] = [];
+    if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
+    if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+    return parts.join(' · ');
+  }
+
+  private boardSubagents(): SessionSummary[] {
+    return this.store.directSubagentsOf(this.sessionId);
+  }
+
+  private boardWaitingSubagents(): SessionSummary[] {
+    return this.boardSubagents().filter((s: SessionSummary): boolean => isSubSessionWaiting(s));
+  }
+
+  private boardRunningSubagents(): SessionSummary[] {
+    return this.boardSubagents().filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s));
+  }
+
+  private boardEndedSubagents(): SessionSummary[] {
+    return this.boardSubagents()
+      .filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && !isSubSessionRunning(s))
+      .sort((a: SessionSummary, b: SessionSummary): number => b.updatedAt - a.updatedAt);
+  }
+
+  private boardLiveTasks(): BackgroundTask[] {
+    return (this.store.activeThread.background ?? [])
+      .filter((t: BackgroundTask): boolean => t.status === 'running')
+      .sort((a: BackgroundTask, b: BackgroundTask): number => (b.startedAt ?? 0) - (a.startedAt ?? 0));
+  }
+
+  private boardDoneTasks(): BackgroundTask[] {
+    return (this.store.activeThread.background ?? [])
+      .filter((t: BackgroundTask): boolean => t.status !== 'running')
+      .sort((a: BackgroundTask, b: BackgroundTask): number => (b.endedAt ?? 0) - (a.endedAt ?? 0));
+  }
+
+  private taskTook(task: BackgroundTask): string {
+    const start = task.startedAt ?? 0;
+    if (start <= 0) return '';
+    const end = task.endedAt ?? (Date.now() - this.store.onPhoneClock(this.hostId(), 0));
+    return elapsed(Math.max(0, end - start), this.zh());
+  }
+
+  private taskEndedMeta(task: BackgroundTask): string {
+    const copy = sessionStrings(this.strings.language);
+    const took = this.taskTook(task);
+    let note = '';
+    if (task.status === 'stopped') {
+      note = copy.stopped;
+    } else {
+      const m = (task.summary ?? '').match(/\(exit code (-?\d+)\)/);
+      if (m !== null) {
+        note = copy.boardExitCode.replace('{code}', (): string => m[1]);
+      } else if (task.status === 'failed') {
+        note = task.summary || copy.failed;
+      }
+    }
+    if (note.length > 0 && took.length > 0) return `${note} · ${took}`;
+    return note || took;
   }
 
   private panelTitle(): string {
@@ -397,15 +478,24 @@ export struct SessionPanelSheet {
             .backgroundColor(this.palette.subtle)
             .onClick((): void => this.closeSubView());
           }
-          Text(this.hasSubView()
-            ? (this.selectedFile?.path || this.selectedDiff?.path || this.detailArtifact?.title || this.taskOutputTitle)
-            : this.panelTitle())
-            .fontSize(scaledFont(17, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1);
+          Column({ space: 1 }) {
+            Text(this.hasSubView()
+              ? (this.selectedFile?.path || this.selectedDiff?.path || this.detailArtifact?.title || this.taskOutputTitle)
+              : this.panelTitle())
+              .fontSize(scaledFont(17, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.panelSubtitle().length > 0) {
+              Text(this.panelSubtitle())
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink3)
+                .maxLines(1);
+            }
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
 
           if (!this.hasSubView() && this.panel !== 'board') {
             Row() {
@@ -875,9 +965,9 @@ export struct SessionPanelSheet {
       .width('100%');
     } else {
       Scroll() {
-        Column({ space: 14 }) {
-          if (directSubagentsOf(this.hostSessions(), this.sessionId).length === 0 &&
-            (this.store.activeThread.background ?? []).length === 0) {
+        Column({ space: 0 }) {
+          if (this.boardSubagents().length === 0 && (this.store.activeThread.background ?? []).length === 0 &&
+            this.sessionArtifacts().length === 0) {
             Text(this.zh() ? '当前没有子智能体或后台命令' : 'No sub-agents or background commands')
               .fontSize(scaledFont(14.5, this.store.textSizeIndex))
               .fontColor(this.palette.ink3)
@@ -886,127 +976,285 @@ export struct SessionPanelSheet {
               .padding({ top: 48 });
           }
 
-          if (directSubagentsOf(this.hostSessions(), this.sessionId).length > 0) {
-            Text(this.zh() ? '子智能体' : 'Sub-agents')
+          if (this.boardWaitingSubagents().length > 0 || this.boardRunningSubagents().length > 0 ||
+            this.boardLiveTasks().length > 0) {
+            Text(sessionStrings(this.strings.language).boardNow)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3);
-            ForEach(directSubagentsOf(this.hostSessions(), this.sessionId), (sub: SessionSummary) => {
-              Row({ space: 10 }) {
-                if (this.swarmMemberForSubagent(sub) !== undefined) {
-                  SwarmMemberMark({
-                    name: this.swarmMemberForSubagent(sub)!.name,
-                    colorKey: this.swarmMemberForSubagent(sub)!.colorKey,
-                    markSize: 20,
+              .fontColor(this.palette.ink3)
+              .padding({ left: 20, right: 20, top: 12, bottom: 8 });
+
+            Column() {
+              Column({ space: 0 }) {
+                ForEach(this.boardWaitingSubagents(), (sub: SessionSummary, idx: number) => {
+                if (idx > 0) {
+                  Row().width('100%').height(0.5).backgroundColor(this.palette.line).margin({ left: 52 });
+                }
+                BoardWaitingSubagentRow({
+                  store: this.store,
+                  summary: sub,
+                  palette: this.palette,
+                  strings: this.strings,
+                  isDark: this.isDark,
+                  swarmMember: this.swarmMemberForSubagent(sub),
+                  onOpen: (): void => {
+                    this.onClose();
+                    this.onOpenSession(sub.id);
+                  },
+                });
+              }, (sub: SessionSummary): string => `bw:${sub.id}:${sub.status ?? ''}:${sub.phase}:${sub.pendingRequestCount}:${sub.updatedAt}`);
+
+              ForEach(this.boardRunningSubagents(), (sub: SessionSummary, idx: number) => {
+                if (this.boardWaitingSubagents().length > 0 || idx > 0) {
+                  Row().width('100%').height(0.5).backgroundColor(this.palette.line).margin({ left: 52 });
+                }
+                Row() {
+                  SubagentRowView({
+                    store: this.store,
+                    summary: sub,
+                    palette: this.palette,
+                    strings: this.strings,
                     isDark: this.isDark,
+                    markSize: 23,
+                    markWidth: 28,
+                    titleSize: 15.5,
+                    surfaceColor: this.palette.card,
+                    swarmMember: this.swarmMemberForSubagent(sub),
                   });
-                } else {
-                  KettuIcon({ icon: 'subagent', iconSize: 17, tint: this.palette.iconInk });
-                  if (sub.phase === 'background') {
-                    BackgroundDots({ palette: this.palette });
-                  } else {
-                    Circle()
-                      .width(8)
-                      .height(8)
-                      .fill(sessionNeedsAnswer(sub) ? this.palette.attDot :
-                        isSessionAtWork(sub) ? this.palette.fox : this.palette.ok);
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 60 })
+                .padding({ left: 13, right: 14, top: 9, bottom: 9 })
+                .stateStyles({ pressed: { .backgroundColor(this.palette.hover) } })
+                .onClick((): void => {
+                  this.onClose();
+                  this.onOpenSession(sub.id);
+                });
+              }, (sub: SessionSummary): string => `br:${sub.id}:${sub.status ?? ''}:${sub.phase}:${sub.updatedAt}:${this.store.swarmRevision}`);
+
+              ForEach(this.boardLiveTasks(), (task: BackgroundTask, idx: number) => {
+                if (this.boardWaitingSubagents().length > 0 || this.boardRunningSubagents().length > 0 || idx > 0) {
+                  Row().width('100%').height(0.5).backgroundColor(this.palette.line).margin({ left: 52 });
+                }
+                Row({ space: 11 }) {
+                  Stack({ alignContent: Alignment.Center }) {
+                    KettuIcon({ icon: 'terminal', iconSize: 15, tint: this.palette.iconInk });
                   }
-                }
-                Column({ space: 2 }) {
-                  Text(this.swarmMemberForSubagent(sub)?.name ?? sub.title)
-                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  Text(sub.agentName)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-                if (this.swarmMemberForSubagent(sub) !== undefined) {
-                  if (this.swarmMemberForSubagent(sub)!.needsYou) {
-                    Column()
-                      .width(7)
-                      .height(7)
-                      .borderRadius(3.5)
-                      .backgroundColor(this.palette.attDot);
-                  } else if (this.swarmMemberForSubagent(sub)!.working) {
-                    SwarmWorkingSpinner({
-                      spinnerSize: 13,
-                      color: this.palette.control,
-                      reduceMotion: this.store.reduceMotion,
-                    });
+                  .width(28)
+                  .height(28)
+                  .borderRadius(8)
+                  .backgroundColor(this.palette.subtle);
+
+                  Column({ space: 2 }) {
+                    Text(task.command || task.title || task.id)
+                      .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                      .fontFamily(MONO_FONT_FAMILY)
+                      .fontColor(this.palette.ink)
+                      .maxLines(1)
+                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    Text(this.taskTook(task).length > 0
+                      ? sessionStrings(this.strings.language).boardRunningPrefix.replace('{time}', (): string => this.taskTook(task))
+                      : sessionStrings(this.strings.language).subagentRunning)
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontColor(this.palette.ink3)
+                      .maxLines(1);
                   }
+                  .alignItems(HorizontalAlign.Start)
+                  .layoutWeight(1);
+
+                  Button({ type: ButtonType.Capsule }) {
+                    Row({ space: 5 }) {
+                      KettuIcon({ icon: 'stop', iconSize: 11, tint: this.palette.dangerStrong });
+                      Text(sessionStrings(this.strings.language).stopAction)
+                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.dangerStrong);
+                    }
+                    .padding({ left: 10, right: 11 });
+                  }
+                  .height(32)
+                  .backgroundColor(this.palette.dangerTint)
+                  .border({ width: 0.75, color: this.palette.dangerBorder, radius: 16 })
+                  .onClick((): void => { void this.store.stopBackgroundTask(this.sessionId, task.id); });
                 }
-                KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
-              }
+                .width('100%')
+                .constraintSize({ minHeight: 60 })
+                .padding({ left: 13, right: 12, top: 9, bottom: 9 })
+                .alignItems(VerticalAlign.Center)
+                .stateStyles({ pressed: { .backgroundColor(this.palette.hover) } })
+                .onClick((): void => { void this.openTaskOutput(task); });
+              }, (task: BackgroundTask): string => `bt:${task.id}:${task.status}`);
+            }
               .width('100%')
-              .padding(12)
-              .borderRadius(12)
-              .backgroundColor(this.palette.subtle)
-              .onClick((): void => {
-                this.onClose();
-                this.onOpenSession(sub.id);
-              });
-            }, (sub: SessionSummary): string => `${sub.id}:${sub.status}:${sub.pendingRequestCount}:${this.store.swarmRevision}`);
+              .backgroundColor(this.palette.card)
+              .borderRadius(22)
+              .border({ width: 0.5, color: this.palette.line })
+              .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#10000000', offsetY: 4 })
+              .clip(true);
+            }
+            .width('100%')
+            .padding({ left: 16, right: 16 });
           }
 
-          if ((this.store.activeThread.background ?? []).length > 0) {
-            Text(this.zh() ? '后台任务' : 'Background tasks')
+          if (this.boardEndedSubagents().length > 0 || this.boardDoneTasks().length > 0) {
+            Text(sessionStrings(this.strings.language).boardEarlier)
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink3);
-            ForEach(this.store.activeThread.background ?? [], (task: BackgroundTask) => {
-              Row({ space: 10 }) {
-                KettuIcon({
-                  icon: 'terminal',
-                  iconSize: 17,
-                  tint: task.status === 'running' ? this.palette.fox :
-                    task.status === 'failed' ? this.palette.dangerStrong : this.palette.ink3,
-                });
-                Column({ space: 2 }) {
-                  Text(task.title || task.command || task.id)
-                    .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  Text(task.summary || task.status)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis });
-                }
-                .alignItems(HorizontalAlign.Start)
-                .layoutWeight(1);
-                if (task.status === 'running') {
-                  Button(sessionStrings(this.strings.language).stopAction)
-                    .height(28)
-                    .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.dangerStrong)
-                    .backgroundColor(this.palette.dangerTint)
-                    .borderRadius(10)
-                    .padding({ left: 10, right: 10 })
-                    .onClick((): void => { void this.store.stopBackgroundTask(this.sessionId, task.id); });
+              .fontColor(this.palette.ink3)
+              .padding({
+                left: 20,
+                right: 20,
+                top: (this.boardWaitingSubagents().length > 0 || this.boardRunningSubagents().length > 0 ||
+                  this.boardLiveTasks().length > 0) ? 22 : 12,
+                bottom: 6,
+              });
+
+            if (this.boardEndedSubagents().length > 0) {
+              Row({ space: 8 }) {
+                KettuIcon({ icon: 'cells', iconSize: 16, tint: this.palette.iconInk });
+                Text(sessionStrings(this.strings.language).boardSubagents)
+                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink);
+                Text(`${this.boardEndedSubagents().length}`)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.faint);
+                Blank();
+                if (this.boardEndedSubagents().filter((s: SessionSummary): boolean => isSubSessionFailed(s)).length > 0) {
+                  Text(sessionStrings(this.strings.language).boardFailedCount.replace(
+                    '{count}',
+                    String(this.boardEndedSubagents().filter((s: SessionSummary): boolean => isSubSessionFailed(s)).length),
+                  ))
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor(this.palette.dangerStrong);
                 }
               }
               .width('100%')
-              .padding(12)
-              .borderRadius(12)
-              .backgroundColor(this.palette.subtle)
-              .onClick((): void => { void this.openTaskOutput(task); });
-            }, (task: BackgroundTask): string => `${task.id}:${task.status}`);
+              .height(34)
+              .padding({ left: 20, right: 20 })
+              .alignItems(VerticalAlign.Center);
+
+              ForEach(this.boardEndedSubagents(), (sub: SessionSummary) => {
+                Row() {
+                  SubagentRowView({
+                    store: this.store,
+                    summary: sub,
+                    palette: this.palette,
+                    strings: this.strings,
+                    isDark: this.isDark,
+                    markSize: 20,
+                    markWidth: 20,
+                    titleSize: 15,
+                    surfaceColor: this.palette.desk,
+                    swarmMember: this.swarmMemberForSubagent(sub),
+                  });
+                }
+                .width('100%')
+                .padding({ left: 20, right: 20, top: 6, bottom: 6 })
+                .stateStyles({ pressed: { .backgroundColor(this.palette.hover) } })
+                .onClick((): void => {
+                  this.onClose();
+                  this.onOpenSession(sub.id);
+                });
+              }, (sub: SessionSummary): string => `be:${sub.id}:${sub.status ?? ''}:${sub.phase}:${sub.updatedAt}`);
+            }
+
+            if (this.boardDoneTasks().length > 0) {
+              Row({ space: 8 }) {
+                KettuIcon({ icon: 'terminal', iconSize: 16, tint: this.palette.iconInk });
+                Text(sessionStrings(this.strings.language).boardCommands)
+                  .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(this.palette.ink);
+                Text(`${this.boardDoneTasks().length}`)
+                  .fontSize(scaledFont(14, this.store.textSizeIndex))
+                  .fontColor(this.palette.faint);
+                Blank();
+                if (this.boardDoneTasks().filter((t: BackgroundTask): boolean => t.status === 'failed').length > 0) {
+                  Text(sessionStrings(this.strings.language).boardFailedCount.replace(
+                    '{count}',
+                    String(this.boardDoneTasks().filter((t: BackgroundTask): boolean => t.status === 'failed').length),
+                  ))
+                    .fontSize(scaledFont(13, this.store.textSizeIndex))
+                    .fontColor(this.palette.dangerStrong);
+                }
+              }
+              .width('100%')
+              .height(34)
+              .padding({ left: 20, right: 20 })
+              .margin({ top: this.boardEndedSubagents().length > 0 ? 10 : 0 })
+              .alignItems(VerticalAlign.Center);
+
+              ForEach(this.boardDoneTasks(), (task: BackgroundTask) => {
+                Row({ space: 10 }) {
+                  Text(task.command || task.title || task.id)
+                    .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                    .fontFamily(MONO_FONT_FAMILY)
+                    .fontColor(this.palette.ink)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
+                  if (this.taskEndedMeta(task).length > 0) {
+                    Text(this.taskEndedMeta(task))
+                      .fontSize(scaledFont(13, this.store.textSizeIndex))
+                      .fontColor(task.status === 'failed' ? this.palette.dangerStrong : this.palette.ink3)
+                      .maxLines(1)
+                      .flexShrink(0);
+                  }
+                  SubagentStateMark({
+                    state: task.status === 'failed' ? 'failed' : (task.status === 'stopped' ? 'stopped' : 'finished'),
+                    palette: this.palette,
+                    markSize: 13,
+                  });
+                }
+                .width('100%')
+                .constraintSize({ minHeight: 36 })
+                .padding({ left: 51, right: 20, top: 4, bottom: 4 })
+                .alignItems(VerticalAlign.Center)
+                .stateStyles({ pressed: { .backgroundColor(this.palette.hover) } })
+                .onClick((): void => { void this.openTaskOutput(task); });
+              }, (task: BackgroundTask): string => `bd:${task.id}:${task.status}:${task.endedAt ?? 0}`);
+            }
+          }
+
+          if (this.sessionArtifacts().length > 0) {
+            Text(sessionStrings(this.strings.language).boardArtifacts)
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink3)
+              .padding({ left: 20, right: 20, top: 22, bottom: 6 });
+
+            ForEach(this.sessionArtifacts(), (art: ArtifactSummary) => {
+              Row({ space: 10 }) {
+                KettuIcon({ icon: 'artifacts', iconSize: 16, tint: this.palette.control });
+                Text(art.title || art.id)
+                  .fontSize(scaledFont(15, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
+                Text(`v${art.version}`)
+                  .fontSize(scaledFont(13, this.store.textSizeIndex))
+                  .fontColor(this.palette.ink3)
+                  .flexShrink(0);
+              }
+              .width('100%')
+              .constraintSize({ minHeight: 36 })
+              .padding({ left: 20, right: 20, top: 4, bottom: 4 })
+              .alignItems(VerticalAlign.Center)
+              .stateStyles({ pressed: { .backgroundColor(this.palette.hover) } })
+              .onClick((): void => { this.detailArtifact = art; });
+            }, (art: ArtifactSummary): string => `ba:${art.id}:${art.version}`);
           }
         }
         .width('100%')
         .alignItems(HorizontalAlign.Start)
-        .padding(16);
+        .padding({ bottom: 24 });
       }
       .align(Alignment.Top)
       .layoutWeight(1)
-      .width('100%');
+      .width('100%')
+      .scrollBar(BarState.Off);
     }
   }
 
@@ -1158,6 +1406,217 @@ export struct SessionPanelSheet {
     .align(Alignment.Top)
     .layoutWeight(1)
     .width('100%');
+  }
+}
+
+@Component
+struct BoardWaitingSubagentRow {
+  @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
+  @ObjectLink store: AppStore;
+  @Prop @Watch('onSummaryChanged') summary: SessionSummary;
+  @Prop palette: ThemePalette;
+  @Prop strings: KettuStrings;
+  @Prop isDark: boolean = false;
+  @Prop swarmMember: SwarmSidebarMember | undefined = undefined;
+  onOpen: () => void = () => {};
+  private watchedId: string = '';
+
+  aboutToAppear(): void {
+    this.watchedId = this.summary.id;
+    this.store.followSubagentDetail(this.summary);
+  }
+
+  aboutToDisappear(): void {
+    if (this.watchedId.length > 0) {
+      this.store.cancelPendingSubagentRead(this.watchedId);
+      this.watchedId = '';
+    }
+  }
+
+  onSummaryChanged(): void {
+    if (this.watchedId !== this.summary.id) {
+      if (this.watchedId.length > 0) {
+        this.store.cancelPendingSubagentRead(this.watchedId);
+      }
+      this.watchedId = this.summary.id;
+      this.store.followSubagentDetail(this.summary);
+    } else {
+      this.store.refreshSubagentDetail(this.summary);
+    }
+  }
+
+  private ran(): RanModel | null {
+    return this.store.subSessionModelOf(this.summary, this.store.subagentDetailOf(this.summary.id));
+  }
+
+  private title(): string {
+    if (this.swarmMember !== undefined && this.swarmMember.name.length > 0) return this.swarmMember.name;
+    const copy = sessionStrings(this.strings.language);
+    return subagentDisplayTitle(this.summary, copy.subagent, copy.newSessionFallback);
+  }
+
+  private wantsText(): string {
+    const copy = sessionStrings(this.strings.language);
+    const ask = this.store.subagentDetailOf(this.summary.id)?.pendingAsk;
+    if (ask === undefined) return copy.boardWaitingForYou;
+    if (ask.kind === 'execute' && ask.preview.length > 0) {
+      return copy.boardWantsToRun.replace('{cmd}', (): string => ask.preview);
+    }
+    return ask.preview.length > 0 ? ask.preview : (ask.title.length > 0 ? ask.title : copy.boardWaitingForYou);
+  }
+
+  private spokenInfo(): string {
+    const lang = this.strings.language;
+    const sep = lang === 'zh-CN' ? '，' : ', ';
+    const detail = this.store.subagentDetailOf(this.summary.id);
+    const ran = this.ran();
+    const modelSpoken = ran !== null
+      ? [modelLine(ran.words), ran.effort].filter((p: string): boolean => p.length > 0).join(' ')
+      : '';
+    const agentName = this.store.agentNameForHost(this.summary.hostId, this.summary.agentId) || this.summary.agentName;
+    const took = formatSubagentTook(this.store, this.summary, detail, 'waiting', Date.now(), lang);
+    const parts: string[] = [
+      this.title(),
+      agentName,
+      modelSpoken,
+      subagentStateWord('waiting', lang),
+      this.wantsText(),
+      formatSubagentTools(detail?.tools, lang),
+      took,
+    ].filter((p: string): boolean => p.length > 0);
+    return parts.join(sep);
+  }
+
+  private isLarge(): boolean {
+    return isLargeTextScale(this.store.textSizeIndex, this.systemFontScale);
+  }
+
+  build() {
+    if (this.isLarge()) {
+      Column({ space: 8 }) {
+        Row({ space: 11 }) {
+          SubagentLeadingMark({
+            agentId: this.summary.agentId,
+            agentName: this.summary.agentName,
+            accountColor: this.store.agentDotColor(this.summary.hostId, this.summary.agentId),
+            isDark: this.isDark,
+            ink: this.palette.ink,
+            markSize: 23,
+            markWidth: 28,
+            inBubble: false,
+            dotRingColor: this.palette.attTint,
+            swarmMember: this.swarmMember,
+          });
+          Column({ space: 2 }) {
+            Text(this.title())
+              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(3);
+            if (this.ran() !== null) {
+              SubagentLineView({
+                modelWords: this.ran()!.words,
+                effort: this.ran()!.effort,
+                textSize: scaledFont(13, this.store.textSizeIndex),
+                inkColor: this.palette.ink2,
+                quietColor: this.palette.ink3,
+                wraps: true,
+                reserveHeight: false,
+              });
+            }
+            Text(this.wantsText())
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.att);
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Top)
+        .accessibilityGroup(true)
+        .accessibilityText(this.spokenInfo());
+
+        Button(sessionStrings(this.strings.language).boardReview, { type: ButtonType.Normal })
+          .height(32)
+          .padding({ left: 14, right: 14 })
+          .borderRadius(10)
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk)
+          .backgroundColor(this.palette.primaryBg)
+          .onClick((): void => this.onOpen());
+      }
+      .width('100%')
+      .alignItems(HorizontalAlign.Start)
+      .padding({ left: 13, right: 12, top: 10, bottom: 10 })
+      .backgroundColor(this.palette.attTint)
+      .onClick((): void => this.onOpen());
+    } else {
+      Row({ space: 11 }) {
+        Row({ space: 11 }) {
+          SubagentLeadingMark({
+            agentId: this.summary.agentId,
+            agentName: this.summary.agentName,
+            accountColor: this.store.agentDotColor(this.summary.hostId, this.summary.agentId),
+            isDark: this.isDark,
+            ink: this.palette.ink,
+            markSize: 23,
+            markWidth: 28,
+            inBubble: false,
+            dotRingColor: this.palette.attTint,
+            swarmMember: this.swarmMember,
+          });
+
+          Column({ space: 2 }) {
+            Text(this.title())
+              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.ran() !== null) {
+              SubagentLineView({
+                modelWords: this.ran()!.words,
+                effort: this.ran()!.effort,
+                textSize: scaledFont(13, this.store.textSizeIndex),
+                inkColor: this.palette.ink2,
+                quietColor: this.palette.ink3,
+                wraps: false,
+                reserveHeight: false,
+              });
+            }
+            Text(this.wantsText())
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.att)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+          }
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
+        }
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityText(this.spokenInfo());
+
+        Button(sessionStrings(this.strings.language).boardReview, { type: ButtonType.Normal })
+          .height(32)
+          .padding({ left: 13, right: 13 })
+          .borderRadius(10)
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.primaryInk)
+          .backgroundColor(this.palette.primaryBg)
+          .flexShrink(0)
+          .onClick((): void => this.onOpen());
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 68 })
+      .padding({ left: 13, right: 12, top: 10, bottom: 10 })
+      .alignItems(VerticalAlign.Center)
+      .backgroundColor(this.palette.attTint)
+      .onClick((): void => this.onOpen());
+    }
   }
 }
 

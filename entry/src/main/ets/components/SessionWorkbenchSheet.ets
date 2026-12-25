@@ -8,15 +8,17 @@
 
 import {
   changesTileText,
-  directSubagentsOf,
   isSessionAtWork,
+  isSubSessionRunning,
+  isSubSessionWaiting,
   rawSessionIdOf,
   sessionFolderOf,
   sessionNeedsAnswer,
 } from '@kettu/kit';
 import type {
-  GitPanelStatus,
   ArtifactSummary,
+  BackgroundTask,
+  GitPanelStatus,
   MobileDeviceInfo,
   SessionBrowserTab,
   SessionComputerUseState,
@@ -43,6 +45,7 @@ import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY } from '../theme/Typography';
+import { sessionStrings } from '../theme/SessionStrings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { BrowserLivePage } from '../pages/BrowserLivePage';
@@ -57,6 +60,7 @@ import { BackgroundDots } from './BackgroundWait';
 import { KettuIcon } from './KettuIcon';
 import { PluginPanelMark } from './PluginPanelMark';
 import { SessionPanelSheet } from './SessionPanelSheets';
+import { SubSessionsList } from './SubagentViews';
 import { TurnDots } from './TurnDots';
 import { BackArrow } from './BackStep';
 
@@ -281,8 +285,7 @@ export struct SessionWorkbenchGrid {
 
   private subSessions(): SessionSummary[] {
     if (this.sessionId.length === 0) return [];
-    const hId = this.resolvedHostId();
-    return directSubagentsOf(this.store.allHostSessions(hId), this.sessionId);
+    return this.store.subSessionsOf(this.sessionId);
   }
 
   private projectArtifactCount(): number {
@@ -431,17 +434,23 @@ export struct SessionWorkbenchGrid {
 
     // 8. Board (session-scoped)
     if (hasSession) {
+      const agents = this.store.directSubagentsOf(this.sessionId);
+      const waitingAgents = agents.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
+      const runningAgents = agents.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
       const runningBg = (this.store.activeThread.background ?? []).filter((b): boolean => b.status === 'running').length;
+      const totalRunning = runningAgents + runningBg;
       out.push({
         id: 'tile:board',
         kind: 'board',
         icon: 'layers',
         title: c.tileBoard,
-        subtitle: runningBg > 0 ? fmtWb(c.subRunning, [['count', `${runningBg}`]]) : c.subIdle,
-        agentRunning: runningBg > 0,
+        subtitle: waitingAgents > 0
+          ? fmtWb(waitingAgents === 1 ? c.subNeedsYouOne : c.subNeedsYouOther, [['count', `${waitingAgents}`]])
+          : (totalRunning > 0 ? fmtWb(c.subRunning, [['count', `${totalRunning}`]]) : c.subIdle),
+        agentRunning: totalRunning > 0,
         highlight: false,
         dashed: false,
-        badgeDot: '',
+        badgeDot: waitingAgents > 0 ? this.palette.attDot : '',
       });
     }
 
@@ -766,11 +775,6 @@ export struct SessionWorkbenchPanelContent {
     return sessionFolderOf(this.store.findSession(this.sessionId) ?? this.store.activeSummary, this.store.activeThread);
   }
 
-  private subSessions(): SessionSummary[] {
-    if (this.sessionId.length === 0) return [];
-    return directSubagentsOf(this.store.allHostSessions(this.resolvedHostId()), this.sessionId);
-  }
-
   private handleReference(snippet: string): void {
     if (this.onHandoffToComposer !== undefined) {
       this.onHandoffToComposer(snippet);
@@ -860,51 +864,21 @@ export struct SessionWorkbenchPanelContent {
           onOpenPluginSettings: this.onOpenPluginSettings,
         });
       } else if (this.target.kind === 'subSessions') {
-        Scroll() {
-          Column({ space: 8 }) {
-            if (this.subSessions().length === 0) {
-              Text(this.strings.language === 'zh-CN' ? '暂无子会话' : 'No sub-sessions yet')
-                .fontSize(14).fontColor(this.palette.ink3).padding({ top: 44 }).width('100%').textAlign(TextAlign.Center);
-            } else {
-              ForEach(this.subSessions(), (sub: SessionSummary) => {
-                Row({ space: 10 }) {
-                  if (isSessionAtWork(sub)) {
-                    TurnDots({ phase: 'chase', color: this.palette.fox, dotGridSize: 13 });
-                  } else if (sub.phase === 'background') {
-                    BackgroundDots({ palette: this.palette });
-                  } else {
-                    Column()
-                      .width(8).height(8).borderRadius(4)
-                      .backgroundColor(sessionNeedsAnswer(sub) ? this.palette.attDot : this.palette.ok);
-                  }
-                  Column({ space: 2 }) {
-                    Text(sub.title)
-                      .fontSize(14).fontWeight(FontWeight.Medium).fontColor(this.palette.ink)
-                      .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis });
-                    Text(sub.agentName)
-                      .fontSize(12).fontColor(this.palette.ink3);
-                  }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
-                }
-                .width('100%')
-                .padding(12)
-                .borderRadius(12)
-                .backgroundColor(this.palette.card)
-                .border({ width: 0.5, color: this.palette.lineSubtle })
-                .onClick((): void => {
-                  this.onClose();
-                  this.onOpenSession?.(sub.id);
-                });
-              }, (sub: SessionSummary): string => `${sub.id}:${sub.phase}`);
-            }
-          }
+        SubSessionsList({
+          store: this.store,
+          sessionId: this.sessionId,
+          palette: this.palette,
+          strings: this.strings,
+          isDark: this.isDark,
+          embedded: true,
+          onSelectSession: (fullId: string): void => {
+            this.onClose();
+            this.onOpenSession?.(fullId);
+          },
+        })
           .width('100%')
-          .padding(14);
-        }
-        .align(Alignment.Top)
-        .width('100%')
-        .height('100%')
-        .backgroundColor(this.palette.desk);
+          .height('100%')
+          .backgroundColor(this.palette.desk);
       } else {
         SessionPanelSheet({
           store: this.store,
@@ -975,6 +949,33 @@ export struct SessionWorkbenchSheet {
     return this.copy().sessionFallback;
   }
 
+  private activePanelSubtitle(): string {
+    if (this.activeTarget === null) return this.headerSubtitle();
+    if (this.activeTarget.kind === 'board' && this.sessionId.length > 0) {
+      const copy = sessionStrings(this.strings.language);
+      const agents = this.store.directSubagentsOf(this.sessionId);
+      const waiting = agents.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
+      const runningAgents = agents.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
+      const runningTasks = (this.store.activeThread.background ?? []).filter((t: BackgroundTask): boolean => t.status === 'running').length;
+      const running = runningAgents + runningTasks;
+      const parts: string[] = [];
+      if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
+      if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+      return parts.join(' · ');
+    }
+    if (this.activeTarget.kind === 'subSessions' && this.sessionId.length > 0) {
+      const copy = sessionStrings(this.strings.language);
+      const kids = this.store.subSessionsOf(this.sessionId);
+      const waiting = kids.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
+      const running = kids.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
+      const parts: string[] = [];
+      if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+      if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
+      return parts.join(' · ');
+    }
+    return '';
+  }
+
   build() {
     Column({ space: 0 }) {
       // Sheet navigation bar
@@ -995,8 +996,8 @@ export struct SessionWorkbenchSheet {
             .fontColor(this.palette.ink)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
-          if (this.activeTarget === null) {
-            Text(this.headerSubtitle())
+          if (this.activePanelSubtitle().length > 0) {
+            Text(this.activePanelSubtitle())
               .fontSize(12)
               .fontColor(this.palette.ink3)
               .maxLines(1)

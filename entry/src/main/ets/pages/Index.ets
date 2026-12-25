@@ -69,6 +69,9 @@ import {
   DEMO_HERO_SESSION_ID,
   DEMO_MAC_HOST_ID,
   DEMO_PROJECT_HARMONY,
+  DEMO_SUBAGENT_GATEWAY_ID,
+  DEMO_SUBAGENT_MANY_ID,
+  DEMO_SUBAGENT_PARENT_ID,
   DEMO_SWARM_DONE_SESSION_ID,
   PIN_DEMO_LEGACY_SESSION_ID,
   PIN_DEMO_MAC_ID,
@@ -181,6 +184,7 @@ import { ModelProvidersPage } from './ModelProvidersPage';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
 import { SubSessionsPage } from '../components/SubagentViews';
+import { SubagentsListOverlay } from '../components/SubagentRows';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewDetailPage } from './OverviewDetailPage';
@@ -1531,6 +1535,9 @@ struct Index {
     if (cfg.theme === 'light' || cfg.theme === 'dark') {
       demoStore.setThemePreference(cfg.theme);
     }
+    if (cfg.textSize !== undefined && cfg.textSize >= 0 && cfg.textSize <= 6) {
+      demoStore.pinTextSize(cfg.textSize);
+    }
     if (cfg.onboarding !== undefined && cfg.onboarding.length > 0) {
       this.clearRoutes();
       demoStore.resetForDemoOnboarding();
@@ -1741,6 +1748,93 @@ struct Index {
     }
     if (route === 'overview') {
       this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
+      return;
+    }
+    if (route === 'sub_home_tree') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'sub_home_list') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_PARENT_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_home_list_finished') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.store.setShowFinishedSubagents(true);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_PARENT_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_home_list_40') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.setShowFinishedSubagents(true);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_MANY_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_thread') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      return;
+    }
+    if (route === 'sub_page') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-plan-search`);
+      return;
+    }
+    if (route === 'sub_page_info') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-plan-search`);
+      setTimeout((): void => this.triggerSessionAction('sessionInfo'), 320);
+      return;
+    }
+    if (route === 'sub_page_waiting') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-check-readme`);
+      return;
+    }
+    if (route === 'sub_page_done') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-compare-api`);
+      return;
+    }
+    if (route === 'sub_page_first_reply') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-just-started`);
+      return;
+    }
+    if (route === 'sub_page_no_model') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-no-model`);
+      return;
+    }
+    if (route === 'sub_page_full') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-review-utils`);
+      return;
+    }
+    if (route === 'sub_page_gateway') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-gw-opencode`);
+      return;
+    }
+    if (route === 'sub_gateway_thread') {
+      this.openSessionInStack(DEMO_SUBAGENT_GATEWAY_ID);
+      return;
+    }
+    if (route === 'sub_subs') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      setTimeout((): void => this.openSubSessionPage(DEMO_SUBAGENT_PARENT_ID, 'subSessions'), 260);
+      return;
+    }
+    if (route === 'sub_board') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'board' }), 260);
       return;
     }
   }
@@ -3016,6 +3110,20 @@ struct Index {
             onDismiss: (): void => { this.store.closeRequestSheet(); },
             onOpenItem: (item: NeedItem): void => this.openNeedItem(item),
             onOpenSession: (fullSessionId: string): void => this.openSessionWithExternalPlan(fullSessionId),
+          });
+        }
+
+        // Floating sub-agents list behind any Home/Project sub-agent count badge
+        if (this.store.subagentListSessionId.length > 0) {
+          SubagentsListOverlay({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            isDark: this.isDark(),
+            onOpenSession: (fullSessionId: string): void => {
+              this.openSessionInStack(fullSessionId);
+              this.dismissDrawerIfCompactSplit();
+            },
           });
         }
 
