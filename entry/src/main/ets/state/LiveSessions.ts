@@ -1,5 +1,5 @@
 import type {
-  AddOwnRelayInput, AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
+  AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
   AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
@@ -9,20 +9,20 @@ import type {
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
   BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
   CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice, ContainerPinScope,
-  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
+  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
   GitPanelChanges, GitPanelStatus, HarnessUninstallPlan, HostDetails, HostDiagnosticsStatus, HostEnvironmentInfo,
-  HostLoad, HostNotificationsPatch, HostNotificationsState, HostPairingLinkState, HostRemoteOverview,
+  HostLoad, HostNotificationsPatch, HostNotificationsState,
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
   McpToolRef, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
   MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
-  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
-  PendingPairingRequest, PendingSessionProvider, PermissionOption, PinScope,
+  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals,
+  PendingSessionProvider, PermissionOption, PinScope,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, RelayRoutingMode, ReportContext,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
   ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
   SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
@@ -33,7 +33,7 @@ import type {
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  StillRunning, UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh,
+  StillRunning, UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh,
   WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeHold, WorktreeInspection,
   WorktreeSavedCommits,
 } from '../../../../../kettu_kit/src/main/ets/index';
@@ -107,10 +107,10 @@ import {
 } from './MemoryProtocol';
 import {
   encodeHostSettingsPatch, encodeNotificationsPatch, encodeReportExtra, encodeReportRange,
-  parseCloudflareConnectResult, parseComputerUseStatus, parseDeviceActivityList, parseDeviceReport,
+  parseCloudflareConnectResult, parseComputerUseStatus, parseDeviceReport,
   parseDiagnosticsStopResult, parseHostDetails, parseHostDiagnosticsStatus, parseHostLoad,
-  parseHostNotificationsState, parseHostRemoteOverview, parseHostSettings, parseHostUpdateStatus,
-  parseIdleReleaseState, parseInstalledPlugins, parseOwnRelayCheck, parseRelayRegionSamples,
+  parseHostNotificationsState, parseHostSettings, parseHostUpdateStatus,
+  parseIdleReleaseState, parseInstalledPlugins, parseRelayRegionSamples,
   parseSharingStatus, parseSubmittedReport,
 } from './HostAdminProtocol';
 import {
@@ -620,11 +620,6 @@ export interface LiveSessionUpdate {
   shareVisitors?: number | null;
   installedPlugins?: InstalledKettuPlugin[];
   pluginsChanged?: boolean;
-  remoteOverview?: HostRemoteOverview;
-  deviceActivity?: DeviceActivityEntry[];
-  pairingLink?: HostPairingLinkState | null;
-  pairingEvent?: PendingPairingRequest;
-  ownRelayCheck?: OwnRelayCheck;
   relayRegionSamples?: RelayRegionSample[];
   notificationsState?: HostNotificationsState;
   idleRelease?: IdleReleaseState;
@@ -3812,76 +3807,10 @@ export class LiveSessions {
     return this.request('plugins.uninstall', { pluginId: identifier(id) });
   }
 
-  // Remote Access, Pairing, Activity & Own Relay
-  remoteStatus(): LiveSessionRequest { return this.request('remote.status', null); }
-
-  remoteRenameHost(name: string): LiveSessionRequest {
-    return this.request('remote.renameHost', { name });
-  }
-
-  remotePair(): LiveSessionRequest { return this.request('remote.pair', null); }
-  remoteClosePairing(): LiveSessionRequest { return this.request('remote.closePairing', null); }
-
-  remoteAnswerPairing(requestId: string, approve: boolean): LiveSessionRequest {
-    return this.request('remote.answerPairing', { id: identifier(requestId), approve });
-  }
-
-  remoteActivity(days: number = 30): LiveSessionRequest {
-    return this.request('remote.activity', { days });
-  }
-
-  remoteReset(): LiveSessionRequest { return this.request('remote.reset', null); }
+  // Remote access
   remoteRetryDirect(): LiveSessionRequest { return this.request('remote.retryDirect', null); }
   remoteRetryRelay(): LiveSessionRequest { return this.request('remote.retryRelay', null); }
   remoteMeasureRelays(): LiveSessionRequest { return this.request('remote.measureRelays', null); }
-
-  remoteCheckOwnRelay(url: string, accessKey?: string, pin?: string, insecure?: boolean): LiveSessionRequest {
-    const params: WireObject = { url };
-    if (accessKey !== undefined && accessKey.length > 0) params.accessKey = accessKey;
-    if (pin !== undefined && pin.length > 0) params.pin = pin;
-    if (insecure === true) params.insecure = true;
-    return this.request('remote.checkOwnRelay', params);
-  }
-
-  remoteUseOwnRelay(url: string | null, accessKey?: string | null, pin?: string | null, insecure?: boolean): LiveSessionRequest {
-    const params: WireObject = { url };
-    if (accessKey !== undefined) params.accessKey = accessKey;
-    if (pin !== undefined) params.pin = pin;
-    if (insecure !== undefined) params.insecure = insecure;
-    return this.request('remote.useOwnRelay', params);
-  }
-
-  remoteAddOwnRelay(input: AddOwnRelayInput): LiveSessionRequest {
-    const params: WireObject = {
-      url: input.url,
-      key: input.key,
-      pin: input.pin,
-    };
-    if (input.name !== undefined) params.name = input.name;
-    return this.request('remote.addOwnRelay', params);
-  }
-
-  remoteUpdateOwnRelay(input: UpdateOwnRelayInput): LiveSessionRequest {
-    const params: WireObject = { id: identifier(input.id) };
-    if (input.name !== undefined) params.name = input.name;
-    if (input.url !== undefined) params.url = input.url;
-    if (input.key !== undefined) params.key = input.key;
-    if (input.pin !== undefined) params.pin = input.pin;
-    if (input.enabled !== undefined) params.enabled = input.enabled;
-    return this.request('remote.updateOwnRelay', params);
-  }
-
-  remoteRemoveOwnRelay(id: string): LiveSessionRequest {
-    return this.request('remote.removeOwnRelay', { id: identifier(id) });
-  }
-
-  remoteReorderRelays(order: string[]): LiveSessionRequest {
-    return this.request('remote.reorderRelays', { order: order.slice() });
-  }
-
-  remoteSetRelayMode(mode: RelayRoutingMode): LiveSessionRequest {
-    return this.request('remote.setRelayMode', { mode });
-  }
 
   // Full Notifications Choices
   setNotifications(patch: HostNotificationsPatch): LiveSessionRequest {
@@ -4212,24 +4141,6 @@ export class LiveSessions {
       if (event.type === 'agentProviders.changed') {
         return { agentProvidersChanged: text(event.agentId), hostEvent: wireEvent(event) };
       }
-      if (event.type === 'remote.pairing') {
-        const reqObj = optionalObject(event.request ?? event);
-        const rid = text(reqObj?.id);
-        if (rid.length > 0) {
-          return {
-            pairingEvent: {
-              id: rid,
-              deviceName: text(reqObj?.deviceName) || text(reqObj?.name) || rid,
-              deviceModel: text(reqObj?.deviceModel) || text(reqObj?.model),
-              osVersion: text(reqObj?.osVersion),
-              appVersion: text(reqObj?.appVersion),
-              requestedAt: number(reqObj?.requestedAt, Date.now()),
-              code: text(reqObj?.code) || undefined,
-            },
-          };
-        }
-        return {};
-      }
       if (event.type === REMOTE_DISCOVERY_EVENT) {
         const discoveryEvent = parseDiscoveryRequestEvent(event.event);
         return discoveryEvent !== null ? { discoveryEvent } : {};
@@ -4238,7 +4149,6 @@ export class LiveSessions {
         const rawRemote = event.status ?? event;
         return {
           remoteChanged: rawRemote as Object | null,
-          remoteOverview: parseHostRemoteOverview(rawRemote),
         };
       }
       if (event.type === 'settings.changed') {
@@ -4656,37 +4566,6 @@ export class LiveSessions {
       request.method === 'plugins.uninstall') {
       const hasList = Array.isArray(result) || Array.isArray(optionalObject(result)?.plugins);
       return hasList ? { installedPlugins: parseInstalledPlugins(result) } : { pluginsChanged: true };
-    }
-    if (request.method === 'remote.status' || request.method === 'remote.useOwnRelay' ||
-      request.method === 'remote.retryDirect' || request.method === 'remote.retryRelay' ||
-      request.method === 'remote.renameDevice' || request.method === 'remote.removeDevice' ||
-      request.method === 'remote.reset') {
-      return result !== null && result !== undefined && typeof result === 'object'
-        ? { remoteOverview: parseHostRemoteOverview(result) }
-        : {};
-    }
-    if (request.method === 'remote.activity') {
-      return { deviceActivity: parseDeviceActivityList(result) };
-    }
-    if (request.method === 'remote.pair') {
-      const raw = optionalObject(result);
-      const url = text(raw?.url);
-      return {
-        pairingLink: url.length > 0 ? { url, expiresAt: number(raw?.expiresAt, 0), code: text(raw?.code) || undefined } : null,
-      };
-    }
-    if (request.method === 'remote.closePairing') {
-      return { pairingLink: null };
-    }
-    if (request.method === 'remote.checkOwnRelay' ||
-      request.method === 'remote.addOwnRelay' ||
-      request.method === 'remote.updateOwnRelay') {
-      return { ownRelayCheck: parseOwnRelayCheck(result) };
-    }
-    if (request.method === 'remote.removeOwnRelay' ||
-      request.method === 'remote.reorderRelays' ||
-      request.method === 'remote.setRelayMode') {
-      return {};
     }
     if (request.method === 'remote.measureRelays') {
       return { relayRegionSamples: parseRelayRegionSamples(result) };
