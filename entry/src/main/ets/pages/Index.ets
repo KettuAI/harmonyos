@@ -15,6 +15,7 @@ import {
   isQuietTurnNotice,
   permissionNotice,
   planExternalSession,
+  rejectOnceFirst,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
   resolveThemeColorModePolicy,
@@ -382,6 +383,8 @@ struct Index {
   @State settingsTrail: YouSubPage[] = [];
   @State settingsNotifHostId: string = '';
   private readonly settingsScroll: SettingsScroll<YouSubPage> = new SettingsScroll<YouSubPage>();
+  /** Where each opened computer's page was left, by its route. */
+  private readonly hostViewScroll: SettingsScroll<number> = new SettingsScroll<number>();
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
@@ -663,6 +666,7 @@ struct Index {
 
   private clearRoutes(): void {
     this.navStack = [];
+    this.hostViewScroll.clear();
     this.store.closeSession();
     this.activeBotHostId = '';
     this.activeBotId = '';
@@ -1848,8 +1852,9 @@ struct Index {
     options: PermissionOption[],
     allow: boolean,
   ): PermissionOption | undefined {
-    for (let i = 0; i < options.length; i++) {
-      const opt = options[i];
+    const ordered = rejectOnceFirst(options);
+    for (let i = 0; i < ordered.length; i++) {
+      const opt = ordered[i];
       const kind = (opt.kind ?? '').toLowerCase();
       if (allow && (kind === 'allow_once' || kind === 'allow' || opt.tone === 'primary')) {
         return opt;
@@ -2239,6 +2244,8 @@ struct Index {
       HostViewPage({
         store: this.store,
         hostId: route.hostId ?? '',
+        routeId: route.id,
+        scroll: this.hostViewScroll,
         palette: this.palette(),
         isDark: this.isDark(),
         strings: this.strings(),

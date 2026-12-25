@@ -30,7 +30,7 @@ import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { BackgroundWait } from './BackgroundWait';
 import type { ThemePalette } from '../theme/Palette';
-import { projectStrings } from '../theme/ProjectStrings';
+import { needsYouWords, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
@@ -976,7 +976,7 @@ export struct HomeSessionNodeCard {
             .alignItems(VerticalAlign.Center);
 
             if (this.session().needsYouReason !== undefined && this.session().needsYouReason!.length > 0) {
-              Text(this.session().needsYouReason!)
+              Text(needsYouWords(this.session().needsYouReason!, this.strings.language))
                 .fontSize(scaledFont(KettuType.facts.size + 0.5, this.store.textSizeIndex))
                 .fontColor(this.palette.att)
                 .maxLines(1)

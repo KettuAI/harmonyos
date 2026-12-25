@@ -5572,7 +5572,10 @@ export class LiveSessions {
 
   private publishThread(sessionId: string, raw: WireThread): LiveSessionUpdate {
     const thread = this.mapThread(raw);
-    const merged: WireObject = { ...this.summaries.get(sessionId), ...raw.session };
+    const known = this.summaries.get(sessionId);
+    const merged: WireObject = { ...known, ...raw.session };
+    // The thread carries the agent's own title; only the summary has the name the user gave.
+    if (known?.title !== undefined) merged.title = known.title;
     const summary = this.mapSummary(merged);
     this.threads.set(sessionId, raw);
     this.summaries.set(sessionId, merged);

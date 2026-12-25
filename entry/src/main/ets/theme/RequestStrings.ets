@@ -1,6 +1,8 @@
 // Bilingual (English + Simplified Chinese) strings for all in-session approval and
 // interactive request cards, settled lines, and the bottom RequestDock.
 
+import { KETTU_ALLOW_BOT_MCP_OPTION_ID, KETTU_ALLOW_SESSION_OPTION_ID } from '@kettu/kit';
+import type { PermissionOption } from '@kettu/kit';
 import type { AppLanguage } from './Strings';
 
 export interface RequestStrings {
@@ -10,6 +12,7 @@ export interface RequestStrings {
   alwaysAllowForBot: string;
   allowForSession: string;
   deny: string;
+  alwaysDeny: string;
   dontAllow: string;
   done: string;
   skip: string;
@@ -459,6 +462,7 @@ const EN: RequestStrings = {
   alwaysAllowForBot: 'Always allow for this Bot',
   allowForSession: 'Allow for this session',
   deny: 'Deny',
+  alwaysDeny: 'Always deny',
   dontAllow: "Don't allow",
   done: 'Done',
   skip: 'Skip',
@@ -886,6 +890,7 @@ const ZH: RequestStrings = {
   alwaysAllowForBot: '为此 Bot 始终允许',
   allowForSession: '本次会话允许',
   deny: '拒绝',
+  alwaysDeny: '始终拒绝',
   dontAllow: '不允许',
   done: '完成',
   skip: '跳过',
@@ -1309,6 +1314,18 @@ const ZH: RequestStrings = {
 
 export function requestStrings(lang: AppLanguage): RequestStrings {
   return lang === 'zh-CN' ? ZH : EN;
+}
+
+/** The app's own name for each answer to a permission request, whatever the agent calls it. */
+export function permissionOptionLabel(option: PermissionOption, lang: AppLanguage): string {
+  const s = requestStrings(lang);
+  if (option.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return s.alwaysAllowForBot;
+  if (option.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return s.allowForSession;
+  if (option.kind === 'allow_once') return s.allowOnce;
+  if (option.kind === 'allow_always') return s.alwaysAllow;
+  if (option.kind === 'reject_once') return s.deny;
+  if (option.kind === 'reject_always') return s.alwaysDeny;
+  return option.label;
 }
 
 export function formatRequestBytes(bytes: number): string {

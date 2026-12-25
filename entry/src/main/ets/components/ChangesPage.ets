@@ -392,7 +392,7 @@ export struct ChangesPage {
   private DiscardConfirmSheet() {
     Column({ space: 14 }) {
       Text(this.discardTargets.length === 1
-        ? (this.zh() ? `丢弃 ${this.discardTargets[0]} 的更改？` : `Discard the changes to ${this.discardTargets[0]}?`)
+        ? (this.zh() ? `放弃 ${this.discardTargets[0]} 的更改？` : `Discard the changes to ${this.discardTargets[0]}?`)
         : (this.zh() ? `放弃 ${this.discardTargets.length} 个文件的更改？` : `Discard the changes to ${this.discardTargets.length} files?`))
         .fontSize(17).fontWeight(600).fontColor(this.palette.ink).width('100%');
       Text(this.copy().discardWarning).fontSize(13.5).fontColor(this.palette.ink2).width('100%');
@@ -887,7 +887,7 @@ export struct ChangesPage {
       Column().width(0).height(0).bindSheet($$this.prInspectOpen, this.PrInspectSheetBuilder, { height: SheetSize.LARGE, showClose: false });
       Column().width(0).height(0).bindSheet($$this.branchSheetOpen, this.BranchSheetBuilder, { height: SheetSize.LARGE, showClose: false });
       Column().width(0).height(0).bindSheet($$this.publishRepoOpen, this.PublishRepoSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.discardConfirmOpen, this.DiscardConfirmSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
     }
     .width('100%').height('100%');
   }
