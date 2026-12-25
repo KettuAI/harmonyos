@@ -8,6 +8,7 @@
 import {
   resolveTerminalTabState,
   terminalDisplayName,
+  terminalNeedsCloseConfirm,
 } from '@kettu/kit';
 import type {
   MobileDeviceEnvironment,
@@ -33,6 +34,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import {
   formatLiveCopy,
   SurfaceTabPill,
+  TerminalKillConfirmSheet,
 } from '../components/LiveSurfaceParts';
 import { TurnDots } from '../components/TurnDots';
 import { DeviceViewerPage } from './DeviceViewerPage';
@@ -76,6 +78,8 @@ export struct SurfacesPage {
   @State private renamingTerminalId: string = '';
   @State private renameDraft: string = '';
   @State private renameSheetOpen: boolean = false;
+  @State private killConfirmTerminalId: string = '';
+  @State private killConfirmOpen: boolean = false;
   @State @Watch('syncDeviceListWatch') private addSheetOpen: boolean = false;
   private deviceListWatchToken: string = '';
   private watchedHostId: string = '';
@@ -213,6 +217,10 @@ export struct SurfacesPage {
         if (this.botChat && !this.loading && this.selectedKind === 'none') this.pickDefaultSelection();
       } else if (tEv.kind === 'terminal.removed' && tEv.id !== undefined) {
         this.terminals = this.terminals.filter((t: TerminalInfoFull): boolean => t.id !== tEv.id);
+        if (this.killConfirmTerminalId === tEv.id) {
+          this.killConfirmOpen = false;
+          this.killConfirmTerminalId = '';
+        }
         if (this.selectedKind === 'terminal' && this.selectedId === tEv.id) {
           this.pickDefaultSelection();
         }
@@ -386,6 +394,32 @@ export struct SurfacesPage {
     }
   }
 
+  private requestCloseTerminal(terminalId: string): void {
+    const current = this.terminals.find((t: TerminalInfoFull): boolean => t.id === terminalId) ?? null;
+    if (terminalNeedsCloseConfirm(current)) {
+      this.killConfirmTerminalId = terminalId;
+      this.killConfirmOpen = true;
+    } else {
+      void this.killTerminalNow(terminalId);
+    }
+  }
+
+  private async confirmKillTerminal(): Promise<void> {
+    await this.killTerminalNow(this.killConfirmTerminalId);
+  }
+
+  private async killTerminalNow(terminalId: string): Promise<void> {
+    this.killConfirmOpen = false;
+    this.killConfirmTerminalId = '';
+    if (terminalId.length === 0) return;
+    try {
+      await this.store.terminalKill(this.hostId, terminalId);
+      await this.reloadAll(false);
+    } catch (err) {
+      this.store.showToast(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   private referenceSurface(label: string): void {
     const snippet = `@${label} `;
     if (this.onReferenceInConversation !== undefined) {
@@ -426,7 +460,7 @@ export struct SurfacesPage {
     items.push({
       value: this.copy().killTerminal,
       action: (): void => {
-        void this.store.terminalKill(this.hostId, term.id).then((): void => { void this.reloadAll(false); });
+        this.requestCloseTerminal(term.id);
       },
     });
     return items;
@@ -579,6 +613,19 @@ export struct SurfacesPage {
     }.padding(20).width('100%').backgroundColor(this.palette.card);
   }
 
+  @Builder
+  private KillConfirmSheet() {
+    TerminalKillConfirmSheet({
+      language: this.language,
+      isDark: this.isDark,
+      onCancel: (): void => {
+        this.killConfirmOpen = false;
+        this.killConfirmTerminalId = '';
+      },
+      onConfirm: (): void => { void this.confirmKillTerminal(); },
+    });
+  }
+
   build() {
     Column({ space: 0 }) {
       // Standalone header when pushed directly
@@ -648,20 +695,22 @@ export struct SurfacesPage {
 
         // Selected tab actions menu (when a terminal or device is active)
         if (this.selectedKind === 'terminal' && this.selectedTerminal() !== null) {
-          Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
+          Row() { KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink }); }
             .width(34)
             .height(34)
             .borderRadius(17)
             .backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
             .bindMenu(this.terminalTabMenu(this.selectedTerminal()!));
         } else if (this.selectedKind === 'device' && this.selectedDevice() !== null) {
-          Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
+          Row() { KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink }); }
             .width(34)
             .height(34)
             .borderRadius(17)
             .backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
             .bindMenu(this.deviceTabMenu(this.selectedDevice()!));
         }
 
@@ -785,7 +834,8 @@ export struct SurfacesPage {
         .backgroundColor(this.palette.desk);
       }
       Column().width(0).height(0).bindSheet($$this.addSheetOpen, this.AddSurfaceSheet, { height: SheetSize.MEDIUM, showClose: false });
-      Column().width(0).height(0).bindSheet($$this.renameSheetOpen, this.RenameSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.renameSheetOpen, this.RenameSheet, { height: SheetSize.MEDIUM, showClose: false });
+      Column().width(0).height(0).bindSheet($$this.killConfirmOpen, this.KillConfirmSheet, { height: SheetSize.FIT_CONTENT, showClose: false });
     }
     .width('100%')
     .height('100%')
