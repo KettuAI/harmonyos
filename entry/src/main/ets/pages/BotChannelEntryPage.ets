@@ -220,10 +220,6 @@ export struct BotChannelEntryPage {
     }
   }
 
-  private bindingQueueKey(): string {
-    return `bot:channelBindQueue:${this.hostId}/${this.botId}/${this.channelKey}`;
-  }
-
   private actionKey(suffix: string): string {
     return `bot:channel:${this.hostId}/${this.botId}/${this.channelKey}:${suffix}`;
   }
@@ -231,16 +227,22 @@ export struct BotChannelEntryPage {
   private patchBinding(
     patch: BotChannelBindingPatch,
     keySuffix: string,
-    lead: string = botActionFailedLead('channel_setting', this.lang()),
+    lead?: string,
   ): Promise<boolean> {
-    if (!this.online()) return Promise.resolve(false);
-    return this.store.runQueuedBotAction(
-      this.bindingQueueKey(),
-      this.actionKey(keySuffix),
-      lead,
-      this.lang(),
+    const store = this.store;
+    const hostId = this.hostId;
+    const botId = this.botId;
+    const channelKey = this.channelKey;
+    const lang = this.lang();
+    if (!store.isHostConnected(hostId)) return Promise.resolve(false);
+    const failureLead = lead !== undefined ? lead : botActionFailedLead('channel_setting', lang);
+    return store.runQueuedBotAction(
+      `bot:channelBindQueue:${hostId}/${botId}/${channelKey}`,
+      `bot:channel:${hostId}/${botId}/${channelKey}:${keySuffix}`,
+      failureLead,
+      lang,
       async (): Promise<void> => {
-        await this.store.bindBotChannel(this.hostId, this.botId, this.channelKey, patch);
+        await store.bindBotChannel(hostId, botId, channelKey, patch);
       },
     );
   }

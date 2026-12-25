@@ -224,8 +224,7 @@ export struct IdleBotsCleanupSheet {
                   .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .backgroundColor(this.palette.card)
-                  .borderRadius(9)
-                  .border({ width: 0.5, color: this.palette.line })
+                  .border({ width: 0.5, color: this.palette.line, radius: 9 })
                   .enabled(this.store.isHostConnected(bot.hostId) && this.busyId.length === 0 && !this.busyAll)
                   .onClick((): void => { void this.dismissOne(bot); });
 
@@ -236,8 +235,7 @@ export struct IdleBotsCleanupSheet {
                     .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .backgroundColor(this.palette.card)
-                    .borderRadius(9)
-                    .border({ width: 0.5, color: this.palette.line })
+                    .border({ width: 0.5, color: this.palette.line, radius: 9 })
                     .enabled(this.store.isHostConnected(bot.hostId) && this.busyId.length === 0 && !this.busyAll)
                     .onClick((): void => { void this.pauseOne(bot); });
                 }

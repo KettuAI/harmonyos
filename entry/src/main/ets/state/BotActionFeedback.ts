@@ -240,21 +240,33 @@ export function idleBotsKeepBatchLeads(language: string): [string, string] {
  * does not send the action twice.
  */
 export class ActionInFlightGate {
-  private readonly active: Set<string> = new Set();
+  private readonly activeCounts: Map<string, number> = new Map();
   private readonly queues: Map<string, Promise<void>> = new Map();
+  private readonly queueTailKey: Map<string, string> = new Map();
+  private readonly queueTailSeq: Map<string, number> = new Map();
+  private nextQueueSeq: number = 0;
 
   isBusy(key: string): boolean {
-    return this.active.has(key);
+    return (this.activeCounts.get(key) ?? 0) > 0;
   }
 
   tryStart(key: string): boolean {
-    if (this.active.has(key)) return false;
-    this.active.add(key);
+    if (this.isBusy(key)) return false;
+    this.activeCounts.set(key, 1);
     return true;
   }
 
+  private incrementActive(key: string): void {
+    this.activeCounts.set(key, (this.activeCounts.get(key) ?? 0) + 1);
+  }
+
   finish(key: string): void {
-    this.active.delete(key);
+    const count = this.activeCounts.get(key) ?? 0;
+    if (count <= 1) {
+      this.activeCounts.delete(key);
+    } else {
+      this.activeCounts.set(key, count - 1);
+    }
   }
 
   async run(
@@ -281,10 +293,12 @@ export class ActionInFlightGate {
   }
 
   /**
-   * Serializes distinct mutations sharing `queueKey` one after another while still deduplicating
-   * repeated taps on the same `actionKey`. `work` runs only when its turn arrives, so it can build
-   * its payload from the latest state after earlier queued updates finish. A failure in an earlier
-   * queued item reports its error without blocking later queued items.
+   * Serializes mutations sharing `queueKey` one after another while deduplicating only consecutive
+   * taps matching the queue's last unfinished `actionKey` (so A -> B -> A executes all three and
+   * lands on A, while A -> A skips the duplicate and A -> B -> B skips the second B). `work` runs
+   * only when its turn arrives, so it can build its payload from the latest state after earlier
+   * queued updates finish. A failure in an earlier queued item reports its error without blocking
+   * later queued items.
    */
   async runQueued(
     queueKey: string,
@@ -293,9 +307,14 @@ export class ActionInFlightGate {
     onError: (error: BotActionError) => void,
     onChange?: () => void,
   ): Promise<BotActionRunResult> {
-    if (!this.tryStart(actionKey)) {
+    if (this.queueTailKey.get(queueKey) === actionKey) {
       return { status: 'skipped' };
     }
+    const seq = this.nextQueueSeq + 1;
+    this.nextQueueSeq = seq;
+    this.queueTailKey.set(queueKey, actionKey);
+    this.queueTailSeq.set(queueKey, seq);
+    this.incrementActive(actionKey);
     onChange?.();
     const prev = this.queues.get(queueKey);
     let result: BotActionRunResult = { status: 'ok' };
@@ -309,17 +328,21 @@ export class ActionInFlightGate {
         result = { status: 'failed', error: captured };
       } finally {
         this.finish(actionKey);
+        if (this.queueTailSeq.get(queueKey) === seq) {
+          this.queueTailSeq.delete(queueKey);
+          this.queueTailKey.delete(queueKey);
+          this.queues.delete(queueKey);
+        }
         onChange?.();
       }
     };
     const next: Promise<void> = prev !== undefined
       ? prev.catch((): void => {}).then(exec)
       : exec();
-    this.queues.set(queueKey, next);
-    await next;
-    if (this.queues.get(queueKey) === next) {
-      this.queues.delete(queueKey);
+    if (this.queueTailSeq.get(queueKey) === seq) {
+      this.queues.set(queueKey, next);
     }
+    await next;
     return result;
   }
 

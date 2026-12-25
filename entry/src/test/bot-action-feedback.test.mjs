@@ -385,3 +385,143 @@ test('ActionInFlightGate.runQueued serializes distinct settings with fresh state
   assert.equal(gate.isBusy('limit-concurrent-2'), false);
   assert.equal(gate.isBusy('limit-daily-10'), false);
 });
+
+test('ActionInFlightGate.runQueued allows A -> B -> A while skipping consecutive duplicates (A -> A and A -> B -> B)', async () => {
+  const gate = new ActionInFlightGate();
+  const queueKey = 'bot:settingsQueue:h1/b1';
+
+  // Case 1: A -> B -> A all run in order, landing on A; isBusy('effort:high') stays true until both A calls finish.
+  let currentEffort = 'medium';
+  const sent = [];
+  let releaseA1 = () => {};
+  let releaseB = () => {};
+  let releaseA2 = () => {};
+
+  const pA1 = gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => {
+      sent.push('high-1');
+      await new Promise((resolve) => { releaseA1 = resolve; });
+      currentEffort = 'high';
+    },
+    () => {},
+  );
+  await Promise.resolve();
+  assert.equal(gate.isBusy('effort:high'), true);
+
+  const pB = gate.runQueued(
+    queueKey,
+    'effort:low',
+    async () => {
+      sent.push('low');
+      await new Promise((resolve) => { releaseB = resolve; });
+      currentEffort = 'low';
+    },
+    () => {},
+  );
+  const pA2 = gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => {
+      sent.push('high-2');
+      await new Promise((resolve) => { releaseA2 = resolve; });
+      currentEffort = 'high';
+    },
+    () => {},
+  );
+
+  // A consecutive repeat of A right after A2 is skipped.
+  const pA3 = await gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => { sent.push('high-3-dup'); },
+    () => {},
+  );
+  assert.equal(pA3.status, 'skipped');
+  assert.equal(gate.isBusy('effort:high'), true);
+  assert.equal(gate.isBusy('effort:low'), true);
+
+  // Finish A1: isBusy('effort:high') MUST remain true because A2 is still queued.
+  releaseA1();
+  const rA1 = await pA1;
+  assert.equal(rA1.status, 'ok');
+  assert.equal(gate.isBusy('effort:high'), true);
+
+  // Wait for B to enter work(), finish B: isBusy('effort:low') clears while 'effort:high' stays busy.
+  await Promise.resolve();
+  assert.deepEqual(sent, ['high-1', 'low']);
+  releaseB();
+  const rB = await pB;
+  assert.equal(rB.status, 'ok');
+  assert.equal(gate.isBusy('effort:low'), false);
+  assert.equal(gate.isBusy('effort:high'), true);
+
+  // Wait for A2 to enter work(), finish A2: now isBusy('effort:high') clears and final state is 'high'.
+  await Promise.resolve();
+  assert.deepEqual(sent, ['high-1', 'low', 'high-2']);
+  releaseA2();
+  const rA2 = await pA2;
+  assert.equal(rA2.status, 'ok');
+  assert.equal(currentEffort, 'high');
+  assert.equal(gate.isBusy('effort:high'), false);
+
+  // Case 2: A -> A sends only once.
+  const sentAA = [];
+  let releaseOnlyA = () => {};
+  const onlyA1 = gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => {
+      sentAA.push('A');
+      await new Promise((resolve) => { releaseOnlyA = resolve; });
+    },
+    () => {},
+  );
+  await Promise.resolve();
+  const onlyA2 = await gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => { sentAA.push('A-dup'); },
+    () => {},
+  );
+  assert.equal(onlyA2.status, 'skipped');
+  releaseOnlyA();
+  assert.equal((await onlyA1).status, 'ok');
+  assert.deepEqual(sentAA, ['A']);
+  assert.equal(gate.isBusy('effort:high'), false);
+
+  // Case 3: A -> B -> B sends only A and B.
+  const sentABB = [];
+  let releaseABBFirst = () => {};
+  const abbA = gate.runQueued(
+    queueKey,
+    'effort:high',
+    async () => {
+      sentABB.push('A');
+      await new Promise((resolve) => { releaseABBFirst = resolve; });
+    },
+    () => {},
+  );
+  await Promise.resolve();
+  const abbB1 = gate.runQueued(
+    queueKey,
+    'effort:low',
+    async () => { sentABB.push('B'); },
+    () => {},
+  );
+  const abbB2 = await gate.runQueued(
+    queueKey,
+    'effort:low',
+    async () => { sentABB.push('B-dup'); },
+    () => {},
+  );
+  assert.equal(abbB2.status, 'skipped');
+  releaseABBFirst();
+  const [resA, resB1] = await Promise.all([abbA, abbB1]);
+  assert.equal(resA.status, 'ok');
+  assert.equal(resB1.status, 'ok');
+  assert.deepEqual(sentABB, ['A', 'B']);
+  assert.equal(gate.isBusy('effort:high'), false);
+  assert.equal(gate.isBusy('effort:low'), false);
+});

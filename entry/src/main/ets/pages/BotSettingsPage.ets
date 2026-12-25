@@ -138,6 +138,15 @@ const DAILY_LIMIT_CHOICES: number[] = [10, 20, 50, 100, 200, 500];
 const TIME_LIMIT_CHOICES: number[] = [15, 30, 60, 120, 240];
 const UNATTENDED_ROUND_CHOICES: number[] = [5, 10, 20, 50];
 
+function agentOptionsOnHost(store: AppStore, hostId: string, agentId: string): AgentStartOptions | undefined {
+  return (store.agentOptionsByHost[hostId] ?? [])
+    .find((o: AgentStartOptions): boolean => o.agentId === agentId);
+}
+
+function placeAndSshGrantsOf(bot: BotView): BotGrant[] {
+  return effectiveBotGrants(bot).filter((g: BotGrant): boolean => !isBotMcpToolGrant(g));
+}
+
 @Component
 export struct BotSettingsPage {
   @ObjectLink store: AppStore;
@@ -297,10 +306,6 @@ export struct BotSettingsPage {
     this.roleDraft = b.roleMarkdown;
   }
 
-  private settingQueueKey(): string {
-    return `bot:settingsQueue:${this.hostId}/${this.botId}`;
-  }
-
   private settingActionKey(suffix: string): string {
     return `bot:settings:${this.hostId}/${this.botId}:${suffix}`;
   }
@@ -309,18 +314,22 @@ export struct BotSettingsPage {
     keySuffix: string,
     buildChanges: (bot: BotView) => BotChanges | undefined,
   ): Promise<boolean> {
-    if (!this.online()) return Promise.resolve(false);
-    return this.store.runQueuedBotAction(
-      this.settingQueueKey(),
-      this.settingActionKey(keySuffix),
-      botActionFailedLead('bot_setting', this.lang()),
-      this.lang(),
+    const store = this.store;
+    const hostId = this.hostId;
+    const botId = this.botId;
+    const lang = this.lang();
+    if (!store.isHostConnected(hostId)) return Promise.resolve(false);
+    return store.runQueuedBotAction(
+      `bot:settingsQueue:${hostId}/${botId}`,
+      `bot:settings:${hostId}/${botId}:${keySuffix}`,
+      botActionFailedLead('bot_setting', lang),
+      lang,
       async (): Promise<void> => {
-        const latest = this.bot();
+        const latest = store.botById(hostId, botId);
         if (latest === undefined) return;
         const changes = buildChanges(latest);
         if (changes === undefined) return;
-        await this.store.updateBot(this.hostId, this.botId, changes);
+        await store.updateBot(hostId, botId, changes);
       },
     );
   }
@@ -411,8 +420,7 @@ export struct BotSettingsPage {
   }
 
   private agentOptionsFor(agentId: string): AgentStartOptions | undefined {
-    return (this.store.agentOptionsByHost[this.hostId] ?? [])
-      .find((o: AgentStartOptions): boolean => o.agentId === agentId);
+    return agentOptionsOnHost(this.store, this.hostId, agentId);
   }
 
   private currentAgentId(): string {
@@ -571,7 +579,7 @@ export struct BotSettingsPage {
   }
 
   private placeAndSshGrants(bot: BotView): BotGrant[] {
-    return this.grants(bot).filter((g: BotGrant): boolean => !isBotMcpToolGrant(g));
+    return placeAndSshGrantsOf(bot);
   }
 
   private currentPlaceAndSshGrants(): BotGrant[] {
@@ -606,8 +614,8 @@ export struct BotSettingsPage {
   private updateGrantLevelById(grantId: string, nextLevel: BotGrantLevel): void {
     const apply = (): void => {
       void this.queueBotPatch(`grant:level:${grantId}:${nextLevel}`, (bot: BotView): BotChanges => {
-        const all = this.grants(bot);
-        const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
+        const all = effectiveBotGrants(bot);
+        const edited = placeAndSshGrantsOf(bot).map((g: BotGrant): BotGrant =>
           botGrantId(g) === grantId ? botGrantWithLevel(g, nextLevel) : g);
         return { grants: preservingMcpToolGrants(edited, all) };
       });
@@ -631,8 +639,8 @@ export struct BotSettingsPage {
 
   private updateGrantSshLevelById(grantId: string, nextLevel: BotSshGrantLevel): void {
     void this.queueBotPatch(`grant:sshLevel:${grantId}:${nextLevel}`, (bot: BotView): BotChanges => {
-      const all = this.grants(bot);
-      const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
+      const all = effectiveBotGrants(bot);
+      const edited = placeAndSshGrantsOf(bot).map((g: BotGrant): BotGrant =>
         botGrantId(g) === grantId ? botGrantWithSshLevel(g, nextLevel) : g);
       return { grants: preservingMcpToolGrants(edited, all) };
     });
@@ -640,17 +648,18 @@ export struct BotSettingsPage {
 
   private removeGrantById(grantId: string): void {
     void this.queueBotPatch(`grant:remove:${grantId}`, (bot: BotView): BotChanges => {
-      const all = this.grants(bot);
-      const edited = this.placeAndSshGrants(bot).filter((g: BotGrant): boolean => botGrantId(g) !== grantId);
+      const all = effectiveBotGrants(bot);
+      const edited = placeAndSshGrantsOf(bot).filter((g: BotGrant): boolean => botGrantId(g) !== grantId);
       return { grants: preservingMcpToolGrants(edited, all) };
     });
   }
 
   private addGrants(added: BotGrant[]): void {
-    const key = added.map((g: BotGrant): string => botGrantId(g)).sort().join(',');
+    const addedCopy = added.slice();
+    const key = addedCopy.map((g: BotGrant): string => botGrantId(g)).sort().join(',');
     void this.queueBotPatch(`grant:add:${key}`, (bot: BotView): BotChanges => {
-      const all = this.grants(bot);
-      const merged = mergeBotGrants(this.placeAndSshGrants(bot), added);
+      const all = effectiveBotGrants(bot);
+      const merged = mergeBotGrants(placeAndSshGrantsOf(bot), addedCopy);
       return { grants: preservingMcpToolGrants(merged, all) };
     });
   }
@@ -658,7 +667,7 @@ export struct BotSettingsPage {
   private revokeMcpToolGrant(server: string, tool: string): void {
     if (!this.online()) return;
     void this.queueBotPatch(`grant:revokeMcp:${server}:${tool}`, (bot: BotView): BotChanges => ({
-      grants: removeBotMcpToolGrant(this.grants(bot), server, tool),
+      grants: removeBotMcpToolGrant(effectiveBotGrants(bot), server, tool),
     }));
   }
 
@@ -672,7 +681,7 @@ export struct BotSettingsPage {
 
   private updateCollab(patchAccept?: boolean, patchPrivate?: boolean, patchExceptions?: string[], keySuffix: string = 'collab'): Promise<boolean> {
     return this.queueBotPatch(keySuffix, (bot: BotView): BotChanges => {
-      const cur = this.collab(bot);
+      const cur = bot.collab ?? standardBotCollab();
       const next: BotCollab = {
         acceptHandoffs: patchAccept !== undefined ? patchAccept : cur.acceptHandoffs,
         isPrivate: patchPrivate !== undefined ? patchPrivate : cur.isPrivate,
@@ -684,7 +693,7 @@ export struct BotSettingsPage {
 
   private toggleCollabException(otherBotId: string): void {
     void this.queueBotPatch(`collab-ex:${otherBotId}`, (bot: BotView): BotChanges => {
-      const cur = this.collab(bot);
+      const cur = bot.collab ?? standardBotCollab();
       const nextExceptions = cur.exceptions.includes(otherBotId)
         ? cur.exceptions.filter((id: string): boolean => id !== otherBotId)
         : cur.exceptions.concat([otherBotId]);
@@ -699,7 +708,7 @@ export struct BotSettingsPage {
 
   private updateNotify(waiting?: boolean, done?: boolean, failed?: boolean, keySuffix: string = 'notify'): Promise<boolean> {
     return this.queueBotPatch(keySuffix, (bot: BotView): BotChanges => {
-      const cur = this.notify(bot);
+      const cur = bot.notify ?? standardBotNotify();
       const next: BotNotify = {
         waiting: waiting !== undefined ? waiting : cur.waiting,
         done: done !== undefined ? done : cur.done,
@@ -931,10 +940,13 @@ export struct BotSettingsPage {
       ForEach(this.modelMenuChoices(), (choice: NamedModelChoice) => {
         MenuItem(ModelMenuItem('', choice.words, this.currentModelId() === choice.value, this.palette))
           .onClick((): void => {
-            void this.queueBotPatch(`model:${choice.value}`, (bot: BotView): BotChanges => {
-              const hidesEffort = this.agentOptionsFor(bot.agentId)?.noLevels?.includes(choice.value) === true;
+            const store = this.store;
+            const hostId = this.hostId;
+            const modelValue = choice.value;
+            void this.queueBotPatch(`model:${modelValue}`, (bot: BotView): BotChanges => {
+              const hidesEffort = agentOptionsOnHost(store, hostId, bot.agentId)?.noLevels?.includes(modelValue) === true;
               return {
-                model: choice.value,
+                model: modelValue,
                 clearEffort: hidesEffort ? true : undefined,
               };
             });
