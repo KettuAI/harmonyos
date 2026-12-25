@@ -247,7 +247,6 @@ export interface KettuStrings {
   accountTitle: string;
   accountChangeOnWeb: string;
   accountProfileFootnote: string;
-  accountPlanHeader: string;
   accountDevicesLimit: string;
   accountCloudStorageLimit: string;
   accountPlanFooter: string;
@@ -897,7 +896,6 @@ const EN_STRINGS: KettuStrings = {
   accountTitle: 'Account',
   accountChangeOnWeb: 'Change on kettu.sh',
   accountProfileFootnote: 'Your name, photo and email are changed on kettu.sh.',
-  accountPlanHeader: 'Plan',
   accountDevicesLimit: 'Devices',
   accountCloudStorageLimit: 'Cloud storage',
   accountPlanFooter: 'Every app signed in to your account counts as a device, your computers included.',
@@ -1538,7 +1536,6 @@ const ZH_STRINGS: KettuStrings = {
   accountTitle: '账号',
   accountChangeOnWeb: '在 kettu.sh 上修改',
   accountProfileFootnote: '你的名字、头像和邮箱在 kettu.sh 上修改。',
-  accountPlanHeader: '套餐',
   accountDevicesLimit: '设备',
   accountCloudStorageLimit: '云存储',
   accountPlanFooter: '登录你账号的每个 App 都算一台设备，你的电脑也算。',

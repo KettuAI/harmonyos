@@ -34,7 +34,7 @@ import {
   accountDisplayName, accountHasDistinctName, AccountLimitSummary, AccountViewState,
   computeAccountLimits, initialAccountState,
 } from '@kettu/kit';
-import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { AccountAvatar, AccountLimitBar } from '../components/AccountParts';
 import { HostIcon } from '../components/HostIcon';
 import { AccountPage } from './AccountPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
@@ -2174,24 +2174,12 @@ export struct SettingsPage {
             avatarSize: 56,
           });
           Column({ space: 2 }) {
-            Row({ space: 8 }) {
-              Text(accountDisplayName(this.account.reading.account))
-                .fontSize(scaledFont(18, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: this.account.reading.plan ? '72%' : '100%' });
-              if (this.account.reading.plan !== null && this.account.reading.plan !== undefined) {
-                AccountPill({
-                  label: this.account.reading.plan.name,
-                  palette: this.palette,
-                  textSizeIndex: this.store.textSizeIndex,
-                });
-              }
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center);
+            Text(accountDisplayName(this.account.reading.account))
+              .fontSize(scaledFont(18, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
 
             if (accountHasDistinctName(this.account.reading.account)) {
               Text(this.account.reading.account.email)
