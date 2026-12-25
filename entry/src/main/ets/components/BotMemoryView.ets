@@ -306,7 +306,7 @@ export struct BotMemoryView {
       );
       await this.reloadAll();
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.resettingProvider = false;
     }
@@ -382,7 +382,7 @@ export struct BotMemoryView {
       this.readingEntry = null;
       this.store.showToast(botV2Strings(this.lang).movedToGlobalToast, '', undefined, 'check-circle');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.movingEntry = false;
     }
@@ -442,7 +442,7 @@ export struct BotMemoryView {
         this.readingEntry = null;
       }
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     }
   }
 
@@ -463,7 +463,7 @@ export struct BotMemoryView {
         await this.reloadAll();
       }
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.busyProposalId = '';
     }

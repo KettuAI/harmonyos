@@ -26,7 +26,7 @@ import type {
   QuestionAnswer,
   TaskViewSummary,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AnswerOutcome, AppStore } from '../state/AppStore';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -261,7 +261,7 @@ export struct RequestSheet {
   }
 
   /** Sends an answer given on a card that does not take the check itself, then moves on. */
-  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
+  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void | AnswerOutcome>): Promise<void> {
     try {
       await send(this.checkFor(item));
     } catch (err) {
@@ -419,7 +419,7 @@ export struct RequestSheet {
           online: item.hostOnline,
           isDark: this.isDark,
           onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.submitQuestion(item.sessionId!, requestId, answers, check)),
         });
       } else if (req.kind === 'mcp_ask' && req.entry?.permission !== undefined && item.sessionId !== undefined) {
@@ -431,10 +431,10 @@ export struct RequestSheet {
           online: item.hostOnline,
           isDark: this.isDark,
           onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.submitElicitationForm(item.sessionId!, requestId, values, check)),
           onRespondOption: (requestId: string, optionId: string): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.resolvePermission(item.sessionId!, requestId, optionId, undefined, check)),
         });
       } else if (req.kind === 'bot_channel_reply' && req.entry?.botChannelReply !== undefined) {
@@ -494,12 +494,12 @@ export struct RequestSheet {
             state: GenUiStateMap,
             label?: string,
             summary?: string,
-          ): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
-            sendAnswer(entryId, check, (): Promise<void> =>
+          ): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
+            sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
               this.store.genUiSubmit(item.sessionId!, entryId, action, state, label, summary))),
           onDismiss: (entryId: string): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
-              sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(item.sessionId!, entryId))),
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
+              sendAnswer(entryId, check, (): Promise<AnswerOutcome> => this.store.genUiDismiss(item.sessionId!, entryId))),
           onPromote: (entryId: string): Promise<string | undefined> =>
             this.store.genUiPromote(item.sessionId!, entryId),
         });

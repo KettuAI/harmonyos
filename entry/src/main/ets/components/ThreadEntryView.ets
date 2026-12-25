@@ -577,8 +577,9 @@ export struct StoreThreadEntryView {
           answersInDock: this.answersInDock,
           fieldAnchorPrefix: this.anchorId,
           textSizeIndex: this.textSizeIndex,
-          onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-            this.store.submitElicitationForm(this.sessionId, requestId, values),
+          onSubmitForm: async (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> => {
+            await this.store.submitElicitationForm(this.sessionId, requestId, values);
+          },
           onRespondOption: (requestId: string, optionId: string): Promise<void> =>
             this.onResolvePermission(requestId, optionId),
           onFieldFocus: this.onFieldFocus,
@@ -789,10 +790,12 @@ export struct StoreThreadEntryView {
           isDark: this.isDark,
           onSaveState: (entryId: string, state: GenUiStateMap): Promise<void> =>
             this.store.genUiSaveState(this.sessionId, entryId, state),
-          onSubmitAction: (entryId: string, action: string, state: GenUiStateMap, label?: string, summary?: string): Promise<void> =>
-            this.store.genUiSubmit(this.sessionId, entryId, action, state, label, summary),
-          onDismiss: (entryId: string): Promise<void> =>
-            this.store.genUiDismiss(this.sessionId, entryId),
+          onSubmitAction: async (entryId: string, action: string, state: GenUiStateMap, label?: string, summary?: string): Promise<void> => {
+            await this.store.genUiSubmit(this.sessionId, entryId, action, state, label, summary);
+          },
+          onDismiss: async (entryId: string): Promise<void> => {
+            await this.store.genUiDismiss(this.sessionId, entryId);
+          },
           onPromote: (entryId: string): Promise<string | undefined> =>
             this.store.genUiPromote(this.sessionId, entryId),
           onFieldFocus: this.onFieldFocus,

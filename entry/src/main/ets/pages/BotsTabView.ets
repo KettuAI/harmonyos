@@ -6,6 +6,7 @@
 import { botFaceKey, botSortTimestamp, buildPinMenuModel } from '@kettu/kit';
 import type { BotChannelView, BotView, HostSummary, PinMenuModel } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
 import {
   loadStoredStringPref,
   writeAppearancePref,
@@ -329,9 +330,11 @@ export struct BotsTabView {
       .height('100%')
       .justifyContent(FlexAlign.Center)
       .backgroundColor(bot.paused ? this.palette.online : this.palette.warning)
+      .enabled(this.store.isHostConnected(bot.hostId) && !this.store.isBotActionBusy(botPauseActionKey(bot.hostId, bot.id)))
+      .opacity(this.store.isHostConnected(bot.hostId) && !this.store.isBotActionBusy(botPauseActionKey(bot.hostId, bot.id)) ? 1 : 0.45)
       .onClick((): void => {
         if (this.store.isHostConnected(bot.hostId)) {
-          void this.store.setBotPaused(bot.hostId, bot.id, !bot.paused).catch(() => {});
+          void this.store.toggleBotPausedAction(bot.hostId, bot.id, !bot.paused, this.strings.language);
         }
       });
     }
@@ -741,7 +744,7 @@ export struct BotsTabView {
               }
               .swipeAction({
                 start: { builder: (): void => this.SwipePinAction(bot) },
-                end: { builder: (): void => this.SwipePauseAction(bot) },
+                end: this.store.isHostConnected(bot.hostId) ? { builder: (): void => this.SwipePauseAction(bot) } : undefined,
               });
             }, (b: BotView): string => this.botRowForEachKey('pin-', b));
           }
@@ -791,7 +794,7 @@ export struct BotsTabView {
               }
               .swipeAction({
                 start: { builder: (): void => this.SwipePinAction(bot) },
-                end: { builder: (): void => this.SwipePauseAction(bot) },
+                end: this.store.isHostConnected(bot.hostId) ? { builder: (): void => this.SwipePauseAction(bot) } : undefined,
               });
             }, (b: BotView): string => this.botRowForEachKey('act-', b));
 
@@ -836,7 +839,7 @@ export struct BotsTabView {
                 }
                 .swipeAction({
                   start: { builder: (): void => this.SwipePinAction(bot) },
-                  end: { builder: (): void => this.SwipePauseAction(bot) },
+                  end: this.store.isHostConnected(bot.hostId) ? { builder: (): void => this.SwipePauseAction(bot) } : undefined,
                 });
               }, (b: BotView): string => this.botRowForEachKey('quiet-', b));
             }
@@ -885,7 +888,7 @@ export struct BotsTabView {
               }
               .swipeAction({
                 start: { builder: (): void => this.SwipePinAction(bot) },
-                end: { builder: (): void => this.SwipePauseAction(bot) },
+                end: this.store.isHostConnected(bot.hostId) ? { builder: (): void => this.SwipePauseAction(bot) } : undefined,
               });
             }, (b: BotView): string => this.botRowForEachKey('unp-', b));
           }

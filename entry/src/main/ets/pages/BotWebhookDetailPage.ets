@@ -20,6 +20,8 @@ import type {
   BotWebhookSecretResult,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import {
@@ -35,6 +37,7 @@ import { copyPlainText } from '../components/BotV2Parts';
 import { ChoiceMenu } from '../components/ChoiceMenu';
 import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
@@ -215,7 +218,7 @@ export struct BotNewWebhookSheet {
       this.onDismiss();
       this.onCreated(res);
     } catch (error) {
-      this.errorMsg = (error as Error).message;
+      this.errorMsg = friendlyErrorWords(error, this.lang);
     } finally {
       this.saving = false;
     }
@@ -423,7 +426,7 @@ export struct BotNewWebhookSheet {
             .height(44)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(13)
-            .enabled(this.name.trim().length > 0 && this.authHeaderValid() && !this.saving)
+            .enabled(this.store.isHostConnected(this.hostId) && this.name.trim().length > 0 && this.authHeaderValid() && !this.saving)
             .onClick((): void => { void this.submit(); });
           }
           .width('100%')
@@ -529,6 +532,10 @@ export struct BotWebhookDetailPage {
     return out;
   }
 
+  private actionKey(suffix: string): string {
+    return `bot:webhook:${this.hostId}/${this.botId}/${this.webhookId}:${suffix}`;
+  }
+
   private async saveConfig(): Promise<void> {
     if (!this.online() || this.saving || !this.authHeaderValid()) return;
     this.saving = true;
@@ -547,10 +554,17 @@ export struct BotWebhookDetailPage {
         hasCallbackUrl: true,
         callbackUrl: cb.length > 0 ? cb : null,
       };
-      await this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, input);
-      this.store.showToast(botV2Strings(this.lang()).savedToast, '', undefined, 'check-circle');
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.runBotAction(
+        this.actionKey('save'),
+        botActionFailedLead('webhook_save', this.lang()),
+        this.lang(),
+        async (): Promise<void> => {
+          await this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, input);
+        },
+        (): void => {
+          this.store.showToast(botV2Strings(this.lang()).savedToast, '', undefined, 'check-circle');
+        },
+      );
     } finally {
       this.saving = false;
     }
@@ -560,15 +574,21 @@ export struct BotWebhookDetailPage {
     if (!this.online() || this.rotating) return;
     this.rotating = true;
     try {
-      this.rotatedSecret = await this.store.rotateBotWebhook(this.hostId, this.botId, this.webhookId);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.runBotAction(
+        this.actionKey('rotate'),
+        botActionFailedLead('webhook_rotate', this.lang()),
+        this.lang(),
+        async (): Promise<void> => {
+          this.rotatedSecret = await this.store.rotateBotWebhook(this.hostId, this.botId, this.webhookId);
+        },
+      );
     } finally {
       this.rotating = false;
     }
   }
 
   private confirmDelete(): void {
+    if (!this.online() || this.store.isBotActionBusy(this.actionKey('delete'))) return;
     const s = botV2Strings(this.lang());
     this.getUIContext().showAlertDialog({
       title: s.deleteWebhookTitle,
@@ -578,23 +598,44 @@ export struct BotWebhookDetailPage {
         value: s.deletePermanently,
         fontColor: this.palette.dangerStrong,
         action: (): void => {
-          void this.store.removeBotWebhook(this.hostId, this.botId, this.webhookId).then((): void => {
-            this.onBack();
-          }).catch(() => {});
+          void this.store.runBotAction(
+            this.actionKey('delete'),
+            botActionFailedLead('webhook_delete', this.lang()),
+            this.lang(),
+            async (): Promise<void> => {
+              await this.store.removeBotWebhook(this.hostId, this.botId, this.webhookId);
+            },
+            (): void => {
+              this.onBack();
+            },
+          );
         },
       },
     });
   }
 
+  private setDefaultProject(project: BotChannelProject | null): void {
+    if (!this.online()) return;
+    void this.store.runBotAction(
+      this.actionKey('project'),
+      botActionFailedLead('webhook_project', this.lang()),
+      this.lang(),
+      async (): Promise<void> => {
+        await this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project });
+      },
+    );
+  }
+
   private projectMenuItems(): ChoiceMenuItem[] {
     const activeProject = this.webhook()?.project;
+    const canEdit = this.online() && !this.store.isBotActionBusy(this.actionKey('project'));
     const items: ChoiceMenuItem[] = [{
       key: 'wp-none',
       label: botV2Strings(this.lang()).noDefaultProject,
       selected: activeProject === undefined,
+      enabled: canEdit,
       action: (): void => {
-        if (!this.online()) return;
-        void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: null }).catch(() => {});
+        this.setDefaultProject(null);
       },
     }];
     const choices = this.allProjectChoices();
@@ -604,9 +645,9 @@ export struct BotWebhookDetailPage {
         key: `wp-${p.hostId ?? 'self'}-${p.path}`,
         label: p.name,
         selected: activeProject?.path === p.path,
+        enabled: canEdit,
         action: (): void => {
-          if (!this.online()) return;
-          void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: p }).catch(() => {});
+          this.setDefaultProject(p);
         },
       });
     }
@@ -664,13 +705,20 @@ export struct BotWebhookDetailPage {
                     .fontColor(this.palette.ink)
                     .layoutWeight(1)
                     .opacity(this.online() ? 1 : 0.45);
-                  Toggle({ type: ToggleType.Switch, isOn: this.webhook()!.enabled })
-                    .selectedColor(this.palette.switchOn)
-                    .enabled(this.online())
-                    .onChange((val: boolean): void => {
-                      if (!this.online() || val === this.webhook()?.enabled) return;
-                      void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }).catch(() => {});
-                    });
+                  SettingSwitch({
+                    on: this.webhook()!.enabled,
+                    usable: this.online() && !this.store.isBotActionBusy(this.actionKey('enabled')),
+                    onColor: this.palette.switchOn,
+                    track: this.palette.track,
+                    onSet: (val: boolean): Promise<boolean> => this.store.runBotAction(
+                      this.actionKey('enabled'),
+                      botActionFailedLead(val ? 'webhook_enable' : 'webhook_disable', this.lang()),
+                      this.lang(),
+                      async (): Promise<void> => {
+                        await this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val });
+                      },
+                    ),
+                  });
                 }
                 .width('100%');
 
@@ -897,8 +945,8 @@ export struct BotWebhookDetailPage {
                 }
                 .width('100%')
                 .padding({ top: 4, bottom: 4 })
-                .enabled(this.online())
-                .opacity(this.online() ? 1 : 0.45)
+                .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey('project')))
+                .opacity(this.online() && !this.store.isBotActionBusy(this.actionKey('project')) ? 1 : 0.45)
                 .bindMenu(this.ProjectMenu);
 
                 Button(botV2Strings(this.lang()).save, { type: ButtonType.Normal })
@@ -1012,7 +1060,7 @@ export struct BotWebhookDetailPage {
                 .fontColor(this.palette.dangerStrong)
                 .backgroundColor(this.palette.dangerTint)
                 .borderRadius(13)
-                .enabled(this.online())
+                .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey('delete')))
                 .onClick((): void => this.confirmDelete());
             }
           }

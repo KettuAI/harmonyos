@@ -9,6 +9,7 @@ import {
 } from '@kettu/kit';
 import type { BotChannelView, BotStatus, BotView, PinMenuModel } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import { pinStrings } from '../theme/PinStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -101,9 +102,9 @@ export struct BotCompactRow {
           ? botStrings(this.strings.language).resumeBot
           : botStrings(this.strings.language).pauseBot,
       })
-        .enabled(this.hostConnected())
+        .enabled(this.hostConnected() && !this.store.isBotActionBusy(botPauseActionKey(this.bot.hostId, this.bot.id)))
         .onClick((): void => {
-          void this.store.setBotPaused(this.bot.hostId, this.bot.id, !this.bot.paused).catch(() => {});
+          void this.store.toggleBotPausedAction(this.bot.hostId, this.bot.id, !this.bot.paused, this.strings.language);
         });
       if (this.showEditActions) {
         MenuItem({ content: botStrings(this.strings.language).managedProjects })

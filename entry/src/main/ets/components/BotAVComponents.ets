@@ -44,6 +44,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { loadStoredStringPref, writeAppearancePref } from '../state/AppearancePrefs';
+import { botActionFailedLead, botPauseActionKey } from '../state/BotActionFeedback';
 import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -401,12 +402,19 @@ export struct BotAVSegmentPreview {
     if (!this.hostOnline() || this.busyProposalId.length > 0) return;
     this.busyProposalId = prop.id;
     try {
-      await this.store.answerBotMemoryProposal(this.hostId, this.bot.id, prop.sessionId, prop.entryId, remember);
-      if (remember) {
-        this.onReloadMemory();
-      }
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.runBotAction(
+        `bot:proposal:${this.hostId}/${this.bot.id}/${prop.id}`,
+        botActionFailedLead('bot_answer_request', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.answerBotMemoryProposal(this.hostId, this.bot.id, prop.sessionId, prop.entryId, remember);
+        },
+        (): void => {
+          if (remember) {
+            this.onReloadMemory();
+          }
+        },
+      );
     } finally {
       this.busyProposalId = '';
     }
@@ -1045,7 +1053,10 @@ export struct BotArchivedChatsView {
         .borderRadius(12)
         .height('100%')
         .padding({ left: 14, right: 14 })
-        .onClick((): void => this.onDeleteChat(chat));
+        .enabled(this.hostOnline())
+        .onClick((): void => {
+          if (this.hostOnline()) this.onDeleteChat(chat);
+        });
     }
     .padding({ left: 8 })
     .height('100%');
@@ -1167,7 +1178,7 @@ export struct BotArchivedChatsView {
                 .border({ width: 0.5, color: this.palette.line });
               }
               .swipeAction({
-                end: { builder: (): void => { this.SwipeDelete(chat); } },
+                end: this.hostOnline() ? { builder: (): void => { this.SwipeDelete(chat); } } : undefined,
               });
             }, (chat: BotChat): string => `arch-${chat.id}-${chat.updatedAt}`);
           }
@@ -1779,9 +1790,12 @@ export struct BotColumnSheet {
               .backgroundColor(this.palette.card)
               .borderRadius(12)
               .border({ width: 0.5, color: this.palette.line })
-              .enabled(this.hostOnline())
+              .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.bot.id)))
+              .opacity(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.bot.id)) ? 1 : 0.45)
               .onClick((): void => {
-                void this.store.setBotPaused(this.hostId, this.bot.id, !this.bot.paused).catch(() => {});
+                if (this.hostOnline()) {
+                  void this.store.toggleBotPausedAction(this.hostId, this.bot.id, !this.bot.paused, this.lang);
+                }
               });
             }
             .width('100%');
