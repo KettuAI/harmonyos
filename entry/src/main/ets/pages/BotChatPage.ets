@@ -34,6 +34,7 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { headerButtonIconOnly, TITLE_CHARS } from '../state/BotHeaderFit';
 import { firstMessageDraftId } from '../state/ComposerDrafts';
 import type { DraftOptions } from '../state/ComposerDrafts';
 import type { AttachmentDraft, DraftTile, UploadData } from '../state/AttachmentDraft';
@@ -69,7 +70,7 @@ import { isFullAccessMode, modeIconOf } from '../components/ModeMenuCard';
 import { TurnDots } from '../components/TurnDots';
 import { SessionDetailPage } from './SessionDetailPage';
 import { SurfacesPage } from './SurfacesPage';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
 
@@ -107,6 +108,10 @@ export struct BotChatPage {
   @State switcherOpen: boolean = false;
   @State archivedOpen: boolean = false;
   @State columnOpen: boolean = false;
+  /** How wide the header is, 0 until it was laid out. */
+  @State headerWidth: number = 0;
+  /** Read when measuring, so a new system text size fits the header again. */
+  @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   /** The session whose terminals are shown over the chat; empty for none. */
   @State terminalOf: string = '';
   @State renameOpen: boolean = false;
@@ -857,6 +862,43 @@ export struct BotChatPage {
     }
   }
 
+  private textWidth(text: string, size: number, weight: FontWeight): number {
+    const ui = this.getUIContext();
+    const measured = ui.getMeasureUtils().measureTextSize({
+      textContent: text,
+      fontSize: scaledFont(size, this.store.textSizeIndex),
+      fontWeight: weight,
+      maxLines: 1,
+    });
+    return Math.ceil(ui.px2vp(Number(measured.width)));
+  }
+
+  /** The words or the count on the button for the Bot's tasks, and the width of the marks beside them. */
+  private headerButtonWidth(bot: BotView): number {
+    const s = botV2Strings(this.lang());
+    const waiting = this.totalWaitingCount(bot);
+    // Insets of 11 and 10, gaps of 5, and one for the border.
+    if (!this.hostConnected()) return 22 + 13 + 5 + this.textWidth(s.statusOffline, 12, FontWeight.Medium);
+    if (bot.paused) return 22 + 12 + 5 + this.textWidth(s.statusPaused, 12, FontWeight.Medium);
+    if (waiting > 0) return 22 + 7 + 5 + this.textWidth(String(waiting), 12.5, FontWeight.Bold) + 5 + 15;
+    if (bot.activeCount > 0) {
+      return 22 + 11 + 5 + this.textWidth(String(bot.activeCount), 12.5, FontWeight.Medium) + 5 + 15;
+    }
+    return 36;
+  }
+
+  private headerButtonIconOnly(bot: BotView): boolean {
+    if (this.headerWidth <= 0 || this.systemFontScale <= 0) return false;
+    return headerButtonIconOnly({
+      header: this.headerWidth,
+      // Insets, the back arrow with its gap, the picture with its gap, the chevron with its, and the gap before the button.
+      taken: 24 + (this.showBackButton ? 46 : 0) + 39 + 15 + 8,
+      title: this.textWidth(this.chatDisplayTitle(bot), 15, FontWeight.Medium),
+      titleRoom: this.textWidth('一'.repeat(TITLE_CHARS), 15, FontWeight.Medium),
+      button: this.headerButtonWidth(bot),
+    });
+  }
+
   @Builder
   private NavBar(bot: BotView) {
     Row({ space: 8 }) {
@@ -907,8 +949,10 @@ export struct BotChatPage {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1);
-            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 }).flexShrink(0);
           }
+          // With a width of its own the row shortens a long title; without, the arrow ends up under the button.
+          .width('100%')
           .alignItems(VerticalAlign.Center);
 
           Text(`${bot.name} · ${this.hostName()}`)
@@ -935,10 +979,12 @@ export struct BotChatPage {
         isDark: this.isDark,
         textSizeIndex: this.store.textSizeIndex,
         reduceMotion: this.store.reduceMotion,
+        iconOnly: this.headerButtonIconOnly(bot),
         onTap: (): void => { this.columnOpen = true; },
       });
     }
     .width('100%')
+    .onAreaChange((_old: Area, next: Area): void => { this.headerWidth = Number(next.width); })
     .padding({ left: 12, right: 12, top: Math.max(8, this.topInset + 4), bottom: 8 })
     .backgroundColor(this.palette.app)
     .border({ width: { bottom: 0.5 }, color: this.palette.lineSubtle })
@@ -1426,6 +1472,9 @@ export struct BotChatPage {
                   showBackButton: false,
                   hideHeader: true,
                   hideComposer: this.shouldShowApprovalDock(),
+                  botWork: this.shouldShowApprovalDock() ? undefined : this.activeWorkRequest(),
+                  botWorkCount: this.activeWorkRequests().length,
+                  onOpenBotWork: (): void => this.openActiveWork(),
                   onWriting: (writing: boolean): void => { this.writing = writing; },
                   isDark: this.isDark,
                   topInset: this.topInset,
@@ -1467,20 +1516,6 @@ export struct BotChatPage {
                   });
                 }
                 .padding({ left: 8, right: 8, bottom: 8 + this.bottomInset });
-              } else if (this.activeWorkRequest() !== undefined) {
-                Column() {
-                  BotLiveWorkStrip({
-                    request: this.activeWorkRequest()!,
-                    palette: this.palette,
-                    lang: this.lang(),
-                    textSizeIndex: this.store.textSizeIndex,
-                    reduceMotion: this.store.reduceMotion,
-                    activeCount: this.activeWorkRequests().length,
-                    onTap: (): void => this.openActiveWork(),
-                  });
-                }
-                .padding({ left: 12, right: 12, bottom: 132 + this.bottomInset })
-                .hitTestBehavior(HitTestMode.Transparent);
               }
             }
             .layoutWeight(1)
