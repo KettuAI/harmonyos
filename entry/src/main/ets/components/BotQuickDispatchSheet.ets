@@ -41,6 +41,8 @@ import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 import { KettuButton } from './KettuControls';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 
 @Component
@@ -319,14 +321,19 @@ export struct BotQuickDispatchSheet {
     }
   }
 
+  private projectPickerMenuItems(): ChoiceMenuItem[] {
+    const activePath = this.selectedProject()?.path;
+    return this.availableProjects().map((p: BotHostProject): ChoiceMenuItem => ({
+      key: `proj-${p.path}`,
+      label: p.name,
+      selected: p.path === activePath,
+      action: (): void => { this.selectedProjectPath = p.path; },
+    }));
+  }
+
   @Builder
   private ProjectPickerMenu() {
-    Menu() {
-      ForEach(this.availableProjects(), (p: BotHostProject) => {
-        MenuItem({ content: (p.path === this.selectedProject()?.path ? '✓ ' : '') + p.name })
-          .onClick((): void => { this.selectedProjectPath = p.path; });
-      }, (p: BotHostProject): string => p.path);
-    }
+    ChoiceMenu({ items: this.projectPickerMenuItems(), lang: this.lang });
   }
 
   @Builder

@@ -33,6 +33,8 @@ import {
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { copyPlainText } from '../components/BotV2Parts';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -591,20 +593,34 @@ export struct BotWebhookDetailPage {
     });
   }
 
+  private projectMenuItems(): ChoiceMenuItem[] {
+    const activeProject = this.webhook()?.project;
+    const items: ChoiceMenuItem[] = [{
+      key: 'wp-none',
+      label: botV2Strings(this.lang()).noDefaultProject,
+      selected: activeProject === undefined,
+      action: (): void => {
+        void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: null }).catch(() => {});
+      },
+    }];
+    const choices = this.allProjectChoices();
+    for (let i = 0; i < choices.length; i++) {
+      const p = choices[i];
+      items.push({
+        key: `wp-${p.hostId ?? 'self'}-${p.path}`,
+        label: p.name,
+        selected: activeProject?.path === p.path,
+        action: (): void => {
+          void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: p }).catch(() => {});
+        },
+      });
+    }
+    return items;
+  }
+
   @Builder
   private ProjectMenu() {
-    Menu() {
-      MenuItem({ content: (this.webhook()?.project === undefined ? '✓ ' : '') + botV2Strings(this.lang()).noDefaultProject })
-        .onClick((): void => {
-          void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: null }).catch(() => {});
-        });
-      ForEach(this.allProjectChoices(), (p: BotChannelProject) => {
-        MenuItem({ content: (this.webhook()?.project?.path === p.path ? '✓ ' : '') + p.name })
-          .onClick((): void => {
-            void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: p }).catch(() => {});
-          });
-      }, (p: BotChannelProject): string => `wp-${p.hostId ?? 'self'}-${p.path}`);
-    }
+    ChoiceMenu({ items: this.projectMenuItems(), lang: this.lang() });
   }
 
   build() {

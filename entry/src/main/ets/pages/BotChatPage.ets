@@ -56,6 +56,8 @@ import {
 import type { BotPanelTab, BotSettingsTab, NewBotPrefill } from '../theme/BotV2Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
+import { ChoiceMenuRows } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { AttachmentTray } from '../components/AttachmentTray';
 import { BotAvatarView } from '../components/BotAvatarView';
 import {
@@ -775,24 +777,46 @@ export struct BotChatPage {
     }
   }
 
+  private firstModeMenuItems(): ChoiceMenuItem[] {
+    const cfg = this.modeConfig();
+    if (cfg === undefined) return [];
+    const active = this.effectiveModeValue();
+    return cfg.choices.map((choice: ConfigChoice): ChoiceMenuItem => {
+      const locked = this.isModeChoiceLocked(choice);
+      return {
+        key: `mode-${choice.value}`,
+        label: choice.name + (locked ? ' 🔒' : ''),
+        selected: active === choice.value,
+        enabled: !locked,
+        action: (): void => {
+          if (!locked) {
+            this.pickedMode = choice.value;
+            this.keepFirstOptions();
+          }
+        },
+      };
+    });
+  }
+
+  private firstEffortMenuItems(): ChoiceMenuItem[] {
+    const cfg = this.effortConfig();
+    if (cfg === undefined) return [];
+    return cfg.choices.map((choice: ConfigChoice): ChoiceMenuItem => ({
+      key: `eff-${choice.value}`,
+      label: choice.name,
+      selected: this.pickedEffort === choice.value || (this.pickedEffort.length === 0 && cfg.value === choice.value),
+      action: (): void => {
+        this.pickedEffort = choice.value;
+        this.keepFirstOptions();
+      },
+    }));
+  }
+
   @Builder
   private FirstModeMenu() {
     Menu() {
       if (this.modeConfig() !== undefined) {
-        ForEach(this.modeConfig()!.choices, (choice: ConfigChoice) => {
-          MenuItem({
-            content: (this.effectiveModeValue() === choice.value ? '✓ ' : '') +
-              choice.name +
-              (this.isModeChoiceLocked(choice) ? ' 🔒' : ''),
-          })
-            .enabled(!this.isModeChoiceLocked(choice))
-            .onClick((): void => {
-              if (!this.isModeChoiceLocked(choice)) {
-                this.pickedMode = choice.value;
-                this.keepFirstOptions();
-              }
-            });
-        }, (c: ConfigChoice): string => `mode-${c.value}`);
+        ChoiceMenuRows({ items: this.firstModeMenuItems(), lang: this.lang() });
       }
       MenuItemGroup() {
         MenuItem({
@@ -844,16 +868,7 @@ export struct BotChatPage {
 
       if (this.effortConfig() !== undefined && this.effortConfig()!.choices.length > 0) {
         MenuItemGroup({ header: botV2Strings(this.lang()).effortLabel }) {
-          ForEach(this.effortConfig()!.choices, (choice: ConfigChoice) => {
-            MenuItem({
-              content: ((this.pickedEffort === choice.value || (this.pickedEffort.length === 0 && this.effortConfig()!.value === choice.value)) ? '✓ ' : '') +
-                choice.name,
-            })
-              .onClick((): void => {
-                this.pickedEffort = choice.value;
-                this.keepFirstOptions();
-              });
-          }, (c: ConfigChoice): string => `eff-${c.value}`);
+          ChoiceMenuRows({ items: this.firstEffortMenuItems(), lang: this.lang() });
         }
       }
     }

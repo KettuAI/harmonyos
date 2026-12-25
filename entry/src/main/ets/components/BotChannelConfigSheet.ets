@@ -24,6 +24,8 @@ import {
 } from '../theme/BotStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { botChannelDotColor, BotPluginIconTile } from './BotBadges';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
@@ -208,29 +210,49 @@ export struct BotChannelConfigSheet {
     void this.bind(botId, { scope: current.concat([trimmed]) });
   }
 
+  private defaultBotMenuItems(): ChoiceMenuItem[] {
+    const curDefault = this.liveChannel().config.defaultBotId;
+    const items: ChoiceMenuItem[] = [{
+      key: 'default-bot-none',
+      label: botStrings(this.lang).none,
+      selected: curDefault === null || curDefault === undefined,
+      action: (): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: null }); },
+    }];
+    const bots = this.hostBots();
+    for (let i = 0; i < bots.length; i++) {
+      const b = bots[i];
+      items.push({
+        key: `default-bot-${b.id}`,
+        label: b.name,
+        selected: curDefault === b.id,
+        action: (): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: b.id }); },
+      });
+    }
+    return items;
+  }
+
   @Builder
   private DefaultBotMenu() {
-    Menu() {
-      MenuItem({ content: (this.liveChannel().config.defaultBotId === null || this.liveChannel().config.defaultBotId === undefined ? '✓ ' : '') + botStrings(this.lang).none })
-        .onClick((): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: null }); });
-      ForEach(this.hostBots(), (b: BotView) => {
-        MenuItem({ content: (this.liveChannel().config.defaultBotId === b.id ? '✓ ' : '') + b.name })
-          .onClick((): void => { void this.configure({ hasDefaultBotId: true, defaultBotId: b.id }); });
-      }, (b: BotView): string => b.id);
-    }
+    ChoiceMenu({ items: this.defaultBotMenuItems(), lang: this.lang });
+  }
+
+  private replyModeMenuItems(): ChoiceMenuItem[] {
+    const modes = this.liveChannel().capabilities.replyModes ?? [];
+    const active = this.currentBinding().replyMode ?? (modes[0] ?? '');
+    return modes.map((mode: string): ChoiceMenuItem => ({
+      key: `reply-mode-${mode}`,
+      label: botReplyModeText(mode, this.lang),
+      selected: active === mode,
+      action: (): void => {
+        const tb = this.targetBot();
+        if (tb !== undefined) void this.bind(tb.id, { replyMode: mode });
+      },
+    }));
   }
 
   @Builder
   private ReplyModeMenu() {
-    Menu() {
-      ForEach(this.liveChannel().capabilities.replyModes ?? [], (mode: string) => {
-        MenuItem({ content: ((this.currentBinding().replyMode ?? (this.liveChannel().capabilities.replyModes?.[0] ?? '')) === mode ? '✓ ' : '') + botReplyModeText(mode, this.lang) })
-          .onClick((): void => {
-            const tb = this.targetBot();
-            if (tb !== undefined) void this.bind(tb.id, { replyMode: mode });
-          });
-      }, (m: string): string => m);
-    }
+    ChoiceMenu({ items: this.replyModeMenuItems(), lang: this.lang });
   }
 
   build() {

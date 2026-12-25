@@ -58,23 +58,11 @@ import {
   reviewItemTone,
 } from '../components/OverviewReviewTypes';
 import type { UnifiedReviewItem } from '../components/OverviewReviewTypes';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem, ChoiceMenuOptions } from '../components/ChoiceMenu';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { TurnDots } from '../components/TurnDots';
 import { OverviewDetailPage } from './OverviewDetailPage';
-
-interface OverviewMenuOptions {
-  items: MenuElement[];
-}
-
-@Builder
-function OverviewActionMenu(options: OverviewMenuOptions) {
-  Menu() {
-    ForEach(options.items, (item: MenuElement) => {
-      MenuItem({ content: item.value })
-        .onClick(() => item.action());
-    });
-  }
-}
 
 // Backdrop blur for floating chrome (docs/architecture.md#liquid-glass-material).
 function glassBlurOptions(dark: boolean, fallback: string): BackgroundBlurStyleOptions {
@@ -367,11 +355,12 @@ export struct OverviewPage {
     const safeCount = this.safeBatchKeys(shown).length;
     const unreadCount = this.store.unreadAgentInboxCount(scope);
     const reportsCount = this.store.archivableAgentInboxReportsCount(scope);
-    const items: MenuElement[] = [];
+    const items: ChoiceMenuItem[] = [];
 
     if (this.activeTab === 'review' && safeCount > 0) {
       items.push({
-        value: s.menuBatchSelect,
+        key: 'batch-select',
+        label: s.menuBatchSelect,
         action: (): void => {
           this.selecting = true;
           this.selectedBatchKeys = this.safeBatchKeys(this.visibleReview());
@@ -380,7 +369,8 @@ export struct OverviewPage {
     }
     if (unreadCount > 0) {
       items.push({
-        value: s.menuMarkAllRead,
+        key: 'mark-all-read',
+        label: s.menuMarkAllRead,
         action: (): void => {
           void this.store.markAllAgentInboxRead(scope).then((): void => {
             this.store.showToast(s.toastMarkedAllRead);
@@ -390,7 +380,8 @@ export struct OverviewPage {
     }
     if (reportsCount > 0) {
       items.push({
-        value: fmtOverviewCount(s.menuArchiveReportsCount, reportsCount),
+        key: 'archive-reports',
+        label: fmtOverviewCount(s.menuArchiveReportsCount, reportsCount),
         action: (): void => {
           void this.store.archiveAgentInboxReports(scope).then((count: number): void => {
             if (count > 0) {
@@ -402,7 +393,8 @@ export struct OverviewPage {
     }
 
     items.push({
-      value: s.menuRefresh,
+      key: 'refresh',
+      label: s.menuRefresh,
       action: (): void => {
         this.store.requestsCameUp();
         void this.store.refreshAgentInbox(scope);
@@ -414,7 +406,9 @@ export struct OverviewPage {
     // Multi-host scope picker
     if (this.store.hosts.length > 1) {
       items.push({
-        value: (scope === null ? '✓ ' : '   ') + s.menuAllComputers,
+        key: 'scope-all',
+        label: s.menuAllComputers,
+        selected: scope === null,
         action: (): void => {
           this.store.selectedHostId = null;
           this.exitSelection();
@@ -423,7 +417,9 @@ export struct OverviewPage {
       for (let i = 0; i < this.store.hosts.length; i++) {
         const host: HostSummary = this.store.hosts[i];
         items.push({
-          value: (scope === host.id ? '✓ ' : '   ') + host.name,
+          key: `scope-${host.id}`,
+          label: host.name,
+          selected: scope === host.id,
           action: (): void => {
             this.store.selectedHostId = host.id;
             this.exitSelection();
@@ -433,7 +429,7 @@ export struct OverviewPage {
     }
 
     const context = this.getUIContext();
-    const menu = new ComponentContent(context, wrapBuilder(OverviewActionMenu), { items } as OverviewMenuOptions);
+    const menu = new ComponentContent(context, wrapBuilder(ChoiceMenu), { items, lang: this.lang() } as ChoiceMenuOptions);
     context.getPromptAction().openMenu(menu, { id: 'ovMoreMenu' }, {
       onDisappear: () => menu.dispose(),
     }).catch((error: Error) => {

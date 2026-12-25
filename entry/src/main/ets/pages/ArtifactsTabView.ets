@@ -30,6 +30,8 @@ import {
 import { ArtifactPreview } from '../components/ArtifactPreview';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
 import { RecentlyDeletedArtifactsPage } from './RecentlyDeletedArtifactsPage';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { ProjectIconMark } from '../components/ProjectIconMark';
 import { TurnDots } from '../components/TurnDots';
@@ -269,10 +271,11 @@ export struct ArtifactsTabView {
       date.toLocaleDateString(this.strings.language, { month: 'short', day: 'numeric' });
   }
 
-  private filterMenu(): MenuElement[] {
+  private filterMenuItems(): ChoiceMenuItem[] {
     const c = this.copy();
-    const items: MenuElement[] = [{
-      value: c.clearFilters,
+    const items: ChoiceMenuItem[] = [{
+      key: 'clear',
+      label: c.clearFilters,
       action: (): void => {
         this.agents = [];
         this.projects = [];
@@ -284,7 +287,9 @@ export struct ArtifactsTabView {
     for (let i = 0; i < agentIds.length; i++) {
       const id = agentIds[i];
       items.push({
-        value: (this.agents.includes(id) ? '✓ ' : '') + id,
+        key: `ag-${id}`,
+        label: id,
+        selected: this.agents.includes(id),
         action: (): void => {
           this.agents = this.agents.includes(id)
             ? this.agents.filter((v: string): boolean => v !== id)
@@ -302,7 +307,9 @@ export struct ArtifactsTabView {
         ? `${this.projectName(a)} · ${a.hostName}`
         : this.projectName(a);
       items.push({
-        value: (this.projects.includes(key) ? '✓ ' : '') + label,
+        key: `pr-${key}`,
+        label,
+        selected: this.projects.includes(key),
         action: (): void => {
           this.projects = this.projects.includes(key)
             ? this.projects.filter((v: string): boolean => v !== key)
@@ -313,27 +320,43 @@ export struct ArtifactsTabView {
     return items;
   }
 
-  private sortMenu(): MenuElement[] {
+  @Builder
+  private FilterMenu() {
+    ChoiceMenu({ items: this.filterMenuItems(), lang: this.strings.language });
+  }
+
+  private sortMenuItems(): ChoiceMenuItem[] {
     const c = this.copy();
     const orders: string[] = ['recent', 'updated', 'name'];
     const labels: string[] = [c.sortRecentlyOpened, c.sortRecentlyUpdated, c.sortName];
-    const items: MenuElement[] = [];
+    const items: ChoiceMenuItem[] = [];
     for (let i = 0; i < orders.length; i++) {
       const order = orders[i];
       items.push({
-        value: (order === this.sortOrder ? '✓ ' : '') + labels[i],
+        key: `ord-${order}`,
+        label: labels[i],
+        selected: order === this.sortOrder,
         action: (): void => { this.sortOrder = order; },
       });
     }
     items.push({
-      value: (!this.grouped ? '✓ ' : '') + c.layoutFlat,
+      key: 'layout-flat',
+      label: c.layoutFlat,
+      selected: !this.grouped,
       action: (): void => { this.grouped = false; },
     });
     items.push({
-      value: (this.grouped ? '✓ ' : '') + c.layoutByProject,
+      key: 'layout-project',
+      label: c.layoutByProject,
+      selected: this.grouped,
       action: (): void => { this.grouped = true; },
     });
     return items;
+  }
+
+  @Builder
+  private SortMenu() {
+    ChoiceMenu({ items: this.sortMenuItems(), lang: this.strings.language });
   }
 
   private open(a: ArtifactSummary, sheet: string = ''): void {
@@ -566,7 +589,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.agents.length > 0 || this.projects.length > 0) ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('筛选', 'Filter'))
-      .bindMenu(this.filterMenu());
+      .bindMenu(this.FilterMenu);
 
       Stack({ alignContent: Alignment.Center }) {
         KettuIcon({
@@ -578,7 +601,7 @@ export struct ArtifactsTabView {
       .width(32).height(32).borderRadius(16)
       .backgroundColor((this.grouped || this.sortOrder !== 'recent') ? this.palette.inkFill : this.palette.subtle)
       .accessibilityText(this.word('排序和布局', 'Sort and layout'))
-      .bindMenu(this.sortMenu());
+      .bindMenu(this.SortMenu);
     }.width('100%').padding({ left: 4 }).margin({ bottom: 14 });
   }
 

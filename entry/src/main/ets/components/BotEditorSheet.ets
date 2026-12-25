@@ -39,6 +39,8 @@ import { botStarterTemplates } from './BotBadges';
 import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 
@@ -271,21 +273,26 @@ export struct BotEditorSheet {
     }
   }
 
+  private hostPickerMenuItems(): ChoiceMenuItem[] {
+    const activeId = this.targetHostId();
+    return this.availableHosts().map((h: HostSummary): ChoiceMenuItem => ({
+      key: `host-${h.id}`,
+      label: h.name,
+      selected: h.id === activeId,
+      action: (): void => {
+        this.selectedHostId = h.id;
+        this.ensurePresetCompatibleWithHost(h.id);
+        this.agentId = this.defaultAgentId(h.id);
+        this.model = '';
+        this.targets = [];
+        void this.store.refreshAgentOptions(h.id);
+      },
+    }));
+  }
+
   @Builder
   private HostPickerMenu() {
-    Menu() {
-      ForEach(this.availableHosts(), (h: HostSummary) => {
-        MenuItem({ content: (h.id === this.targetHostId() ? '✓ ' : '') + h.name })
-          .onClick((): void => {
-            this.selectedHostId = h.id;
-            this.ensurePresetCompatibleWithHost(h.id);
-            this.agentId = this.defaultAgentId(h.id);
-            this.model = '';
-            this.targets = [];
-            void this.store.refreshAgentOptions(h.id);
-          });
-      }, (h: HostSummary): string => h.id);
-    }
+    ChoiceMenu({ items: this.hostPickerMenuItems(), lang: this.lang });
   }
 
   @Builder
