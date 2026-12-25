@@ -27,18 +27,13 @@ import type {
   HostNotificationChoices,
   HostNotificationsPatch,
   HostNotificationsState,
-  HostPairingLinkState,
-  HostRemoteOverview,
   HostSettings,
   HostSettingsPatch,
   HostUpdateStateKind,
   HostUpdateStatus,
   IdleReleaseState,
   InstalledKettuPlugin,
-  OwnRelayCheck,
   OwnRelayConfig,
-  PairedDeviceInfo,
-  PendingPairingRequest,
   PluginContents,
   PluginHeldUpdate,
   PluginItem,
@@ -264,12 +259,12 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
     remote: {
       enabled: bool(rem.enabled, true),
       relay: bool(rem.relay, true),
-      direct: bool(rem.direct, true),
-      directAddresses: strArray(rem.directAddresses),
-      directPort: Math.round(num(rem.directPort, 0)),
-      lan: bool(rem.lan, true),
+      direct: bool(obj(rem.direct)?.enabled ?? rem.direct, true),
+      directAddresses: strArray(obj(rem.direct)?.addresses ?? rem.directAddresses),
+      directPort: Math.round(num(obj(rem.direct)?.port ?? rem.directPort, 0)),
+      lan: bool(obj(rem.direct)?.web ?? rem.lan, false),
       terminal: optBool(rem.terminal),
-      preventSleep: optBool(rem.preventSleep),
+      preventSleep: rem.preventSleep === 'ac' || rem.preventSleep === 'always' ? rem.preventSleep : 'off',
       name: optStr(rem.name),
       discoverable: optBool(rem.discoverable),
       ownRelayEnabled: optBool(rem.ownRelayEnabled),
@@ -347,21 +342,6 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
   }
   if (patch.remote !== undefined) {
     const r: WireObject = {};
-    if (patch.remote.enabled !== undefined) r.enabled = patch.remote.enabled;
-    if (patch.remote.relay !== undefined) r.relay = patch.remote.relay;
-    if (patch.remote.direct !== undefined) r.direct = patch.remote.direct;
-    if (patch.remote.lan !== undefined) r.lan = patch.remote.lan;
-    if (patch.remote.terminal !== undefined) r.terminal = patch.remote.terminal;
-    if (patch.remote.preventSleep !== undefined) r.preventSleep = patch.remote.preventSleep;
-    if (patch.remote.discoverable !== undefined) r.discoverable = patch.remote.discoverable;
-    if (patch.remote.ownRelayEnabled !== undefined) r.ownRelayEnabled = patch.remote.ownRelayEnabled;
-    if (patch.remote.relayMode !== undefined) r.relayMode = patch.remote.relayMode;
-    if (patch.remote.officialRelay !== undefined) r.officialRelay = patch.remote.officialRelay;
-    if (patch.remote.communityRelay !== undefined) r.communityRelay = patch.remote.communityRelay;
-    if (patch.remote.relayOrder !== undefined) r.relayOrder = patch.remote.relayOrder;
-    if (patch.remote.webhookRelayId !== undefined) r.webhookRelayId = patch.remote.webhookRelayId;
-    if (patch.remote.directPort !== undefined) r.directPort = patch.remote.directPort;
-    if (patch.remote.directAddresses !== undefined) r.directAddresses = patch.remote.directAddresses;
     if (patch.remote.name !== undefined) r.name = patch.remote.name;
     if (patch.remote.allowUserForwards !== undefined) r.allowUserForwards = patch.remote.allowUserForwards;
     if (patch.remote.allowLanForwards !== undefined) r.allowLanForwards = patch.remote.allowLanForwards;
@@ -961,93 +941,23 @@ export function parseInstalledPlugins(raw: unknown): InstalledKettuPlugin[] {
 // remote.* (Overview, Pairing, Activity, Relays, Own Relay)
 // ---------------------------------------------------------------------------
 
-export function parseHostRemoteOverview(raw: unknown): HostRemoteOverview {
-  const o = obj(raw) ?? {};
-  const relayObj = obj(o.relay);
-  const directObj = obj(o.direct);
-  const pairingObj = obj(o.pairing);
-
-  const devices: PairedDeviceInfo[] = [];
-  const rawDevices = Array.isArray(o.devices) ? o.devices : [];
-  for (let i = 0; i < rawDevices.length; i++) {
-    const d = obj(rawDevices[i]);
-    if (d === undefined) continue;
-    const id = optStr(d.id);
-    if (id === undefined) continue;
-    devices.push({
-      id,
-      name: str(d.name) || id,
-      model: str(d.model),
-      appVersion: str(d.appVersion),
-      osVersion: str(d.osVersion),
-      pairedAt: num(d.pairedAt, 0),
-      lastSeenAt: num(d.lastSeenAt, 0),
-      online: bool(d.online, false),
-      thisDevice: bool(d.thisDevice, false),
-      via: optStr(d.via),
-    });
-  }
-
-  const pendingRequests: PendingPairingRequest[] = [];
-  const rawPending = Array.isArray(o.pendingRequests) ? o.pendingRequests
-    : (Array.isArray(o.pending) ? o.pending : []);
-  for (let i = 0; i < rawPending.length; i++) {
-    const p = obj(rawPending[i]);
-    if (p === undefined) continue;
-    const id = optStr(p.id);
-    if (id === undefined) continue;
-    pendingRequests.push({
-      id,
-      deviceName: str(p.deviceName) || str(p.name) || id,
-      deviceModel: str(p.deviceModel) || str(p.model),
-      osVersion: str(p.osVersion),
-      appVersion: str(p.appVersion),
-      requestedAt: num(p.requestedAt, 0),
-      code: optStr(p.code),
-    });
-  }
-
-  const pairing: HostPairingLinkState | undefined = pairingObj !== undefined && optStr(pairingObj.url) !== undefined ? {
-    url: str(pairingObj.url),
-    expiresAt: num(pairingObj.expiresAt, 0),
-    code: optStr(pairingObj.code),
-  } : undefined;
-
-  return {
-    enabled: bool(o.enabled, true),
-    relay: typeof o.relay === 'boolean' ? o.relay : bool(relayObj?.enabled, true),
-    direct: typeof o.direct === 'boolean' ? o.direct : bool(directObj?.enabled, true),
-    lan: bool(o.lan, true),
-    relayState: optStr(relayObj?.state) ?? optStr(o.relayState),
-    relayUrl: optStr(relayObj?.url) ?? optStr(o.relayUrl),
-    relayError: optStr(relayObj?.error) ?? optStr(o.relayError),
-    ownRelay: optStr(o.ownRelay) ?? optStr(relayObj?.ownUrl),
-    ownRelayPin: optStr(o.ownRelayPin) ?? optStr(relayObj?.ownPin),
-    ownRelayAccessKeySet: optBool(o.ownRelayAccessKeySet) ?? optBool(relayObj?.ownAccessKeySet),
-    ownRelayInsecure: optBool(o.ownRelayInsecure) ?? optBool(relayObj?.ownInsecure),
-    directAddresses: strArray(o.directAddresses ?? directObj?.addresses),
-    directPort: Math.round(num(o.directPort ?? directObj?.port, 0)),
-    devices,
-    pairing,
-    pendingRequests,
-  };
-}
-
-export function parseDeviceActivityList(raw: unknown): DeviceActivityEntry[] {
-  const list = Array.isArray(raw) ? raw : (Array.isArray(obj(raw)?.entries) ? (obj(raw)!.entries as unknown[]) : []);
+/** The activity of one device, as the computer answers `remote.activity` for it. */
+export function parseDeviceActivityList(raw: unknown, deviceId: string, deviceName: string): DeviceActivityEntry[] {
+  const list = Array.isArray(raw) ? raw : [];
   const out: DeviceActivityEntry[] = [];
   for (let i = 0; i < list.length; i++) {
     const item = obj(list[i]);
-    if (item === undefined) continue;
-    const time = num(item.time ?? item.at, 0);
-    const kind = str(item.kind ?? item.type) || 'event';
+    const kind = str(item?.kind);
+    if (item === undefined || kind.length === 0) continue;
     out.push({
-      id: optStr(item.id) ?? `${time}-${i}`,
-      time,
+      at: num(item.at, 0),
       kind,
-      deviceId: optStr(item.deviceId),
-      deviceName: optStr(item.deviceName),
-      detail: optStr(item.detail) ?? optStr(item.message),
+      deviceId,
+      deviceName,
+      title: str(item.title),
+      projectPath: str(item.projectPath),
+      from: str(item.from),
+      to: str(item.to),
     });
   }
   return out;
@@ -1075,24 +985,6 @@ function parseOwnRelayConfigs(raw: unknown): OwnRelayConfig[] | undefined {
     });
   }
   return out;
-}
-
-export function parseOwnRelayCheck(raw: unknown): OwnRelayCheck {
-  const o = obj(raw) ?? {};
-  const features = strArray(o.features);
-  const problem = optStr(o.problem);
-  return {
-    ok: bool(o.ok, false),
-    id: optStr(o.id),
-    url: optStr(o.url),
-    version: optStr(o.version),
-    pin: optStr(o.pin),
-    tls: optBool(o.tls),
-    features: features.length > 0 ? features : undefined,
-    problem,
-    error: optStr(o.error) ?? optStr(o.message) ?? problem,
-    code: optStr(o.code) ?? problem,
-  };
 }
 
 export function parseRelayRegionSamples(

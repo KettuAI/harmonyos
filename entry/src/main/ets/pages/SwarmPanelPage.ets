@@ -15,7 +15,6 @@ import {
   deriveSwarmBoardMessages,
   deriveSwarmLanes,
   extractSwarmFromHostEvent,
-  registerSwarmFullSnapshot,
 } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -29,6 +28,7 @@ import { BackArrow } from '../components/BackStep';
 
 const DONE_FREEZE_GRACE_MS: number = 2 * 60_000;
 const LIVE_TICK_MS: number = 1_000;
+let swarmPanelSeq: number = 0;
 
 function splitFullSession(fullId: string): [string, string] {
   const idx = fullId.indexOf('/');
@@ -55,18 +55,17 @@ export struct SwarmPanelPage {
   @State private panelWidthVp: number = 360;
   private tickTimer: number = -1;
   private unsub: HostEventUnsubscribe | null = null;
+  private followToken: string = '';
 
   aboutToAppear(): void {
     this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
       const parts = splitFullSession(this.sessionId);
       if (parts[0].length === 0 || hId !== parts[0]) return;
       const coordFull = this.store.swarmCoordinatorIdFor(this.sessionId) ?? this.sessionId;
-      const coordRaw = splitFullSession(coordFull)[1];
-      const extracted = extractSwarmFromHostEvent(ev.type, ev.raw, coordRaw);
-      if (extracted !== null) {
-        registerSwarmFullSnapshot(coordRaw, extracted);
-        registerSwarmFullSnapshot(coordFull, extracted);
+      // The store has taken the swarm in already.
+      if (extractSwarmFromHostEvent(ev.type, ev.raw, splitFullSession(coordFull)[1]) !== null) {
         this.clockMs = this.hostClock();
+        this.syncLiveTicker();
       }
     });
     this.clockMs = this.hostClock();
@@ -77,6 +76,7 @@ export struct SwarmPanelPage {
   aboutToDisappear(): void {
     clearInterval(this.tickTimer);
     this.tickTimer = -1;
+    this.store.unfollowSwarm(this.followToken);
     if (this.unsub !== null) {
       this.unsub();
       this.unsub = null;
@@ -104,8 +104,10 @@ export struct SwarmPanelPage {
     if (this.sessionId.length === 0) return;
     const cached = this.store.swarmSnapshotFor(this.sessionId);
     this.loading = cached === null;
+    this.store.unfollowSwarm(this.followToken);
+    this.followToken = `swarm-panel-${++swarmPanelSeq}`;
     try {
-      await this.store.ensureSwarmSnapshot(this.sessionId, true);
+      await this.store.followSwarm(this.followToken, this.sessionId);
       this.store.refreshSwarmMemberAsks(this.sessionId);
       this.clockMs = this.hostClock();
       this.consumePendingApprovalOpen();
