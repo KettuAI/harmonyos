@@ -93,6 +93,8 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
     let settled = false;
     let next = 0;
     let unsettled = endpoints.length;
+    let nextAttemptId = 0;
+    const pending: Map<number, RelayEndpoint> = new Map();
     const refusals: RecordedRefusal[] = [];
     let staggerTimer: ReturnType<typeof setTimeout> | undefined;
     let deadlineTimer: ReturnType<typeof setTimeout> | undefined;
@@ -177,6 +179,7 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
         if (settled) {
           return;
         }
+        pending.clear();
         settled = true;
         cleanup();
         localCancel.abort();
@@ -198,6 +201,9 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
           }
         : rawEndpoint;
 
+      const attemptId = nextAttemptId++;
+      pending.set(attemptId, endpoint);
+
       let opening: Promise<FrameTransport>;
       try {
         opening = options.open(endpoint, localCancel.signal);
@@ -206,24 +212,26 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
       }
 
       void opening.then((transport: FrameTransport): void => {
-        if (settled || localCancel.signal.aborted) {
+        const wasPending = pending.delete(attemptId);
+        if (settled || localCancel.signal.aborted || !wasPending) {
           transport.close();
           return;
         }
         options.attempted?.(endpoint.origin, 'joined', endpoint);
         finish({ kind: 'joined', transport, relay: endpoint.origin, endpoint });
       }).catch((error: unknown): void => {
+        const wasPending = pending.delete(attemptId);
         if (settled) {
           return;
         }
         const cancelled = localCancel.signal.aborted || error instanceof RelayDialCancelledError;
         if (error instanceof HostClosedError) {
-          if (!cancelled) {
+          if (!cancelled && wasPending) {
             options.attempted?.(endpoint.origin, 'answered', endpoint);
           }
           const rawRefusal: RelayRefusal = isRelayRefusal(error.reason) ? error.reason : 'offline';
           refusals.push({ reason: rawRefusal, sendsToken: endpoint.sendsToken });
-        } else if (!cancelled) {
+        } else if (!cancelled && wasPending) {
           options.attempted?.(endpoint.origin, 'unreachable', endpoint);
         }
         unsettled -= 1;
@@ -236,6 +244,20 @@ export function dialRelays(options: DialRelaysOptions): Promise<RelayDialResult>
     };
 
     deadlineTimer = setTimeout((): void => {
+      if (settled) {
+        return;
+      }
+      if (!options.signal?.aborted) {
+        // Started relays that never answered count as failed this round; an outside cancel does not.
+        const timedOut: RelayEndpoint[] = Array.from(pending.values());
+        pending.clear();
+        for (let i = 0; i < timedOut.length; i++) {
+          const ep = timedOut[i];
+          options.attempted?.(ep.origin, 'unreachable', ep);
+        }
+      } else {
+        pending.clear();
+      }
       finish(verdict());
     }, options.timeoutMs);
 

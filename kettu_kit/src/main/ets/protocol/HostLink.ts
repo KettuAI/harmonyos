@@ -507,7 +507,7 @@ export class HostLink {
       ? Math.min(8, Math.max(baseRelayCount, 3))
       : baseRelayCount;
     const attemptTimeoutMs = 10000 + Math.max(0, relayCount - 1) * 2000;
-    this.attemptTimer = setTimeout((): void => link.disconnect(new Error('Connection attempt timed out')),
+    this.attemptTimer = setTimeout((): void => link.timeoutAttempt(new Error('Connection attempt timed out')),
       attemptTimeoutMs);
     void link.connect(host, key, {
       resume: this.resume, nextUploadStream: this.nextUploadStream, cellularOnly: this.cellularOnly,

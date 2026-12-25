@@ -1377,6 +1377,91 @@ test('dialRelays verdict prefers forbidden > refusal > offline > unreachable and
   assert.equal(cancelled, true);
 });
 
+test('dialRelays counts started silent endpoints as unreachable on timeout, once each, and reports nothing on outside cancel', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const a = { origin: 'https://a.relay.kettu.sh', pin: null, sendsToken: true };
+  const b = { origin: 'https://b.relay.kettu.sh', pin: null, sendsToken: true };
+  const c = { origin: 'https://c.relay.kettu.sh', pin: null, sendsToken: true };
+
+  // 1. One silent endpoint with timeout shorter than stagger: only the started endpoint is reported once.
+  const singleAttempted = [];
+  const single = dialRelays({
+    endpoints: [a, b],
+    timeoutMs: 1000,
+    staggerMs: 2000,
+    open: () => new Promise(() => {}),
+    attempted: (origin, outcome) => singleAttempted.push([origin, outcome]),
+  });
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await single, { kind: 'unreachable' });
+  assert.deepEqual(singleAttempted, [[a.origin, 'unreachable']]);
+
+  // 2. Two started silent endpoints (third never started): both started endpoints reported once on timeout.
+  const twoAttempted = [];
+  const two = dialRelays({
+    endpoints: [a, b, c],
+    timeoutMs: 3000,
+    staggerMs: 2000,
+    open: () => new Promise(() => {}),
+    attempted: (origin, outcome) => twoAttempted.push([origin, outcome]),
+  });
+  t.mock.timers.tick(2000);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(await two, { kind: 'unreachable' });
+  assert.deepEqual(twoAttempted, [[a.origin, 'unreachable'], [b.origin, 'unreachable']]);
+
+  // 3. External CancelController.abort() before timeout reports nothing.
+  const cancelAttempted = [];
+  const controller = new CancelController();
+  const cancelledDial = dialRelays({
+    endpoints: [a, b],
+    timeoutMs: 5000,
+    staggerMs: 2000,
+    signal: controller.signal,
+    open: () => new Promise(() => {}),
+    attempted: (origin, outcome) => cancelAttempted.push([origin, outcome]),
+  });
+  t.mock.timers.tick(2500);
+  controller.abort();
+  await assert.rejects(cancelledDial, error => error instanceof RelayDialCancelledError);
+  assert.deepEqual(cancelAttempted, []);
+
+  // 4. Endpoint failing right before or on the timeout tick is reported at most once.
+  const raceAttempted = [];
+  let rejectA;
+  const race = dialRelays({
+    endpoints: [a, b],
+    timeoutMs: 2500,
+    staggerMs: 2000,
+    open: ep => ep === a ? new Promise((_res, rej) => { rejectA = rej; }) : new Promise(() => {}),
+    attempted: (origin, outcome) => raceAttempted.push([origin, outcome]),
+  });
+  t.mock.timers.tick(2000);
+  rejectA(new Error('reset'));
+  await Promise.resolve();
+  t.mock.timers.tick(500);
+  assert.deepEqual(await race, { kind: 'unreachable' });
+  assert.deepEqual(raceAttempted, [[a.origin, 'unreachable'], [b.origin, 'unreachable']]);
+});
+
+test('rankedEndpoints rotates all-cooling regions by least recent failure sequence', () => {
+  const rA = { id: 'a', name: 'A', names: {}, origin: 'https://a.relay.kettu.sh', pin: null, state: 'active' };
+  const rB = { id: 'b', name: 'B', names: {}, origin: 'https://b.relay.kettu.sh', pin: null, state: 'active' };
+  const rC = { id: 'c', name: 'C', names: {}, origin: 'https://c.relay.kettu.sh', pin: null, state: 'active' };
+  const seq = { [MAIN]: 4, [rA.origin]: 3, [rB.origin]: 1, [rC.origin]: 2 };
+  // rA has a measured host leg (fullScore known), while rB/rC do not; when all are cooling down,
+  // least-recently-failed (rB, then rC, then rA, then MAIN) still goes first so rB/rC are not starved.
+  const order = rankedEndpoints(rankedInput({
+    hostRegions: [{ region: rA, hostRtt: 10 }, { region: rB, hostRtt: null }, { region: rC, hostRtt: null }],
+    hostUrls: [rA.origin, rB.origin, rC.origin],
+    hasRelayToken: true,
+    deviceRtt: origin => origin === rA.origin ? 10 : 40,
+    isCoolingDown: () => true,
+    lastFailureSequence: origin => seq[origin] ?? 0,
+  }));
+  assert.deepEqual(order, [rB.origin, rC.origin, rA.origin, MAIN]);
+});
+
 test('rankedEndpoints prioritizes lastRelay, includes verified cold-start pinned lastRelayRegion, and honors excluding', () => {
   const pinned = { id: 'cn-1', name: 'Shanghai', names: {}, origin: 'https://203.0.113.50:34945', pin: 'AAAA', state: 'active' };
   const withLastDomain = rankedEndpoints(rankedInput({

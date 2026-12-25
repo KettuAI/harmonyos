@@ -101,6 +101,8 @@ export class PathTimes {
   private readonly samples: Map<string, number[]> = new Map();
   private readonly failures: Map<string, number[]> = new Map();
   private readonly repeatedCooldownUntil: Map<string, number> = new Map();
+  private readonly lastFailureSeq: Map<string, number> = new Map();
+  private failureSequenceCounter: number = 0;
   private readonly now: () => number;
 
   constructor(now: () => number = (): number => Date.now()) {
@@ -129,6 +131,8 @@ export class PathTimes {
     const kept = this.retainedFailures(key, now);
     kept.push(now);
     this.failures.set(key, kept);
+    this.failureSequenceCounter += 1;
+    this.lastFailureSeq.set(key, this.failureSequenceCounter);
     let inWindow = 0;
     for (let i = 0; i < kept.length; i++) {
       const age = now - kept[i];
@@ -161,6 +165,11 @@ export class PathTimes {
       return 0;
     }
     return jitterPenalty(kept);
+  }
+
+  /** Monotonic sequence of the latest failure on `key` (0 if never failed), for rotating cooling endpoints. */
+  lastFailureSequence(key: string): number {
+    return this.lastFailureSeq.get(key) ?? 0;
   }
 
   /** Number of failures recorded on `key` within FAILURE_WINDOW_MS (10 min). */
