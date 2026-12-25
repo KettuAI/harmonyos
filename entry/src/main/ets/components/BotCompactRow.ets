@@ -7,7 +7,7 @@ import {
   botSortTimestamp,
   buildPinMenuModel,
 } from '@kettu/kit';
-import type { BotChannelView, BotStatus, BotView, PinMenuModel } from '@kettu/kit';
+import type { BotChannelView, BotContactSubtitle, BotStatus, BotView, PinMenuModel } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { botPauseActionKey } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
@@ -33,6 +33,7 @@ export struct BotCompactRow {
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
   @Prop ownerTab: number = -1;
+  @Prop dayStartMs: number = 0;
   onOpen: () => void = () => {};
   onEdit: () => void = () => {};
   onEditProjects: () => void = () => {};
@@ -60,6 +61,16 @@ export struct BotCompactRow {
 
   private avatarUrl(): string {
     return this.store.botAvatarUrl(this.bot.hostId, this.bot.id);
+  }
+
+  private subtitle(): BotContactSubtitle {
+    const nowMs = this.dayStartMs > 0 ? this.dayStartMs : Date.now();
+    return botContactSubtitle(
+      this.bot,
+      this.store.requestsForBot(this.bot.hostId, this.bot.id),
+      this.strings.language,
+      nowMs,
+    );
   }
 
   private pinMenuModel(): PinMenuModel {
@@ -173,13 +184,12 @@ export struct BotCompactRow {
         // Line 2: Status subtitle + approval red badge or working indicator
         Row({ space: 8 }) {
           Text() {
-            if (botContactSubtitle(this.bot, this.store.requestsForBot(this.bot.hostId, this.bot.id), this.strings.language).prefix !== null) {
-              Span(`[${botContactSubtitle(this.bot, this.store.requestsForBot(this.bot.hostId, this.bot.id), this.strings.language).prefix}] `)
+            if (this.subtitle().prefix !== null) {
+              Span(`[${this.subtitle().prefix}] `)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(botContactSubtitle(this.bot, this.store.requestsForBot(this.bot.hostId, this.bot.id), this.strings.language).attention
-                  ? this.palette.att : this.palette.ink2);
+                .fontColor(this.subtitle().attention ? this.palette.att : this.palette.ink2);
             }
-            Span(botContactSubtitle(this.bot, this.store.requestsForBot(this.bot.hostId, this.bot.id), this.strings.language).text)
+            Span(this.subtitle().text)
               .fontColor(this.palette.ink3);
           }
           .fontSize(scaledFont(13.5, this.store.textSizeIndex))

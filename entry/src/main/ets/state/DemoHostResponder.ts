@@ -231,14 +231,15 @@ export class DemoHostResponder {
         return { regions: this.relayRegionsList() };
       case 'forwards.status':
         return this.forwardsStatus();
+      case 'forwards.disconnectAll':
+        return { enabled: true, activeTunnels: [] };
+      case 'forwards.listPorts':
       case 'forwards.discover':
-        return {
-          ports: [
-            { port: 3000, host: '127.0.0.1', label: 'Next.js Dev Server' },
-            { port: 5173, host: '127.0.0.1', label: 'Vite Preview' },
-            { port: 8080, host: '127.0.0.1', label: 'Relay Gateway' },
-          ],
-        };
+        return [
+          { host: '127.0.0.1', port: 3000, process: 'node' },
+          { host: '127.0.0.1', port: 5173, process: 'vite' },
+          { host: '127.0.0.1', port: 8080, process: 'kettu-relay' },
+        ];
       case 'host.load.get':
       case 'host.load.watch':
         return this.hostLoad();
@@ -744,10 +745,18 @@ export class DemoHostResponder {
 
   private forwardsStatus(): JsonObj {
     return {
-      allowUserForwards: true,
-      allowLanForwards: false,
-      active: [
-        { tunnelId: 'tun-3000', peerId: 'demo-harmony-phone', deviceName: 'HUAWEI Mate 90 Pro', targetHost: '127.0.0.1', targetPort: 3000, openedAt: this.baseNow - 300000, bytesIn: 482100, bytesOut: 91200 },
+      enabled: true,
+      activeTunnels: [
+        {
+          id: 'tun-3000',
+          deviceId: 'demo-harmony-phone',
+          deviceName: 'HUAWEI Mate 90 Pro',
+          host: '127.0.0.1',
+          port: 3000,
+          via: 'direct',
+          relayLabel: null,
+          openedAt: this.baseNow - 300000,
+        },
       ],
     };
   }

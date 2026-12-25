@@ -356,11 +356,11 @@ export struct RemoteAccessPage {
   }
 
   private allowsForwards(): boolean {
-    return this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.allowUserForwards ?? true;
+    return this.remoteSettingsFull()?.allowUserForwards ?? this.forwardsStatus?.enabled ?? false;
   }
 
   private allowsLanForwards(): boolean {
-    return this.remoteSettingsFull()?.allowLanForwards ?? this.forwardsStatus?.allowLanForwards ?? false;
+    return this.remoteSettingsFull()?.allowLanForwards ?? false;
   }
 
   private confirmsInbox(): boolean {
@@ -1149,7 +1149,7 @@ export struct RemoteAccessPage {
                   .backgroundColor(this.palette.primaryBg)
                   .onClick(() => { void this.scanLoopbackPorts(); });
 
-                  if ((this.forwardsStatus?.active.length ?? 0) > 0) {
+                  if ((this.forwardsStatus?.activeTunnels.length ?? 0) > 0) {
                     Button(providersThemesStrings(this.strings.language).remoteDisconnectAll)
                       .height(34)
                       .padding({ left: 12, right: 12 })
@@ -1165,7 +1165,7 @@ export struct RemoteAccessPage {
                 if (this.scannedPorts.length > 0) {
                   Flex({ wrap: FlexWrap.Wrap }) {
                     ForEach(this.scannedPorts, (p: DiscoveredLoopbackPort) => {
-                      Text(`${p.host}:${p.port}${p.label !== undefined ? ` (${p.label})` : ''}`)
+                      Text(`${p.host}:${p.port}${p.process !== undefined ? ` (${p.process})` : ''}`)
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontFamily(MONO_FONT_FAMILY)
                         .fontColor(this.palette.ink2)

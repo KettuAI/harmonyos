@@ -1150,7 +1150,8 @@ export struct HomeSessionsTab {
 
   private pinnedBotKey(entry: HomePinnedBotItem, showHostSecondLine: boolean): string {
     const b = entry.bot;
-    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
+    const sub = botContactSubtitle(b, this.store.requestsForBot(b.hostId, b.id), this.lang());
+    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${sub.prefix ?? ''}:${sub.attention ? 1 : 0}:${sub.text}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
   }
 
   private pinnedNodeKey(node: HomeNode, scope: string, showHostSecondLine: boolean): string {
