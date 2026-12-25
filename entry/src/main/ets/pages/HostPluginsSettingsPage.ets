@@ -21,6 +21,8 @@ import type {
   PluginSettingOption,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -88,8 +90,14 @@ export struct HostPluginsSettingsPage {
     try {
       await this.store.checkHostPluginUpdates(this.hostId);
       showAppToast(hostAdminStrings(this.strings.language).done, '', undefined, 'check-circle');
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_check_plugin_updates', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.checking = false;
     }

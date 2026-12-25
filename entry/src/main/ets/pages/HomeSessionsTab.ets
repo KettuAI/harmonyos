@@ -72,6 +72,9 @@ import type {
 import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
 import { botPauseActionKey } from '../state/BotActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { ActionResult } from '../state/ActionFeedback';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
@@ -178,10 +181,6 @@ interface ArchiveProjectTarget {
   hostId: string;
   projectPath: string;
   projectName: string;
-}
-
-interface ProjectPinnedOrderWireParams {
-  order: string[];
 }
 
 interface ProjectArchiveWireParams {
@@ -758,16 +757,35 @@ export struct HomeSessionsTab {
     );
     if (action.kind === 'noop') return;
     if (action.kind === 'pinned_order') {
-      if (!this.store.isHostConnected(action.hostId)) return;
-      const params: ProjectPinnedOrderWireParams = { order: action.order };
-      void this.store.requestHost(action.hostId, 'projects.setPinnedOrder', params)
-        .then((): Promise<void> => this.store.refreshHostProjects(action.hostId))
-        .catch((): void => {});
+      void this.store.setPinnedProjectOrderResult(action.hostId, action.order)
+        .then((res: ActionResult): void => {
+          if (!res.ok) {
+            this.tick++;
+            this.store.showToast(
+              formatAppActionFailure('project_reorder', res.error, this.lang()),
+              '',
+              undefined,
+              'alert',
+              4.5,
+            );
+          }
+        });
       return;
     }
     if (action.kind === 'host_move') {
-      if (!this.store.isHostConnected(action.hostId)) return;
-      void this.store.moveProject(action.hostId, action.projectPath, action.beforePath);
+      void this.store.moveProjectResult(action.hostId, action.projectPath, action.beforePath)
+        .then((res: ActionResult): void => {
+          if (!res.ok) {
+            this.tick++;
+            this.store.showToast(
+              formatAppActionFailure('project_reorder', res.error, this.lang()),
+              '',
+              undefined,
+              'alert',
+              4.5,
+            );
+          }
+        });
       return;
     }
     // flat_move: keep phone-local custom order synced via store.moveFlatProjects
@@ -944,10 +962,18 @@ export struct HomeSessionsTab {
     const params: ProjectArchiveWireParams = { path: target.projectPath };
     try {
       await this.store.requestHost(target.hostId, 'projects.archive', params);
-      await this.store.refreshHostProjects(target.hostId);
+      await this.store.refreshHostProjects(target.hostId).catch((): void => {});
+      this.archiveProjectTarget = null;
+    } catch (error) {
+      this.store.showToast(
+        formatAppActionFailure('project_archive', error as BotActionError, this.lang()),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.archivingProject = false;
-      this.archiveProjectTarget = null;
     }
   }
 
@@ -1499,7 +1525,7 @@ export struct HomeSessionsTab {
             })
               .onClick((): void => {
                 const muted = this.store.isSessionMuted(node.session!.id);
-                void this.store.setSessionMuted(node.session!.id, !muted);
+                void this.store.toggleSessionMutedAction(node.session!.id, !muted, this.lang());
               });
           }
         }

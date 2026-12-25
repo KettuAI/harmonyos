@@ -15,6 +15,8 @@ import type {
   Routine,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import { usageLimitsClosest } from '../state/UsageLimitsModel';
 import type { UsageLimitsClosest, UsageLimitsPool } from '../state/UsageLimitsModel';
 import { usageLimitsPoolSubject, usageLimitsUsedUpText } from '../state/UsageLimitsFormat';
@@ -220,11 +222,27 @@ export struct OverviewPanoramaView {
       } else if (job.kind === 'routine' && job.routineRunId !== undefined) {
         await this.store.cancelRoutineRun(job.hostId, job.routineRunId);
       } else if (job.sessionId !== undefined) {
-        await this.store.sessionAction(job.sessionId, 'cancel');
+        const res = await this.store.sessionActionResult(job.sessionId, 'cancel');
+        if (!res.ok) {
+          this.store.showToast(
+            formatAppActionFailure('overview_stop_job', res.error, this.lang),
+            '',
+            undefined,
+            'alert',
+            4.5,
+          );
+          return;
+        }
       }
       this.store.showToast(overviewStrings(this.lang).toastStopped.replace('{name}', job.title));
-    } catch {
-      // Ignore transient offline errors; host state stays truthful.
+    } catch (error) {
+      this.store.showToast(
+        formatAppActionFailure('overview_stop_job', error as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.stoppingJobId = '';
     }
@@ -236,8 +254,14 @@ export struct OverviewPanoramaView {
     try {
       await this.store.runRoutineNow(routine.hostId, routine.id);
       this.store.showToast(overviewStrings(this.lang).toastRoutineStarted.replace('{name}', routine.name || routine.id));
-    } catch {
-      // Surface failure via standard toast.
+    } catch (error) {
+      this.store.showToast(
+        formatAppActionFailure('overview_run_routine', error as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.runningRoutineId = '';
     }

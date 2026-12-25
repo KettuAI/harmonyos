@@ -12,6 +12,8 @@ import type {
   RemotePairedDevice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -141,8 +143,14 @@ export struct HostRemoteActivityPage {
     this.probing = true;
     try {
       await this.store.measureHostRemoteRelays(this.hostId);
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_measure_relays', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.probing = false;
     }

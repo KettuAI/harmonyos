@@ -8,6 +8,14 @@ import { common } from '@kit.AbilityKit';
 import { ARTIFACT_TITLE_MAX_CHARS } from '@kettu/kit';
 import type { ArtifactExportFormat, ArtifactSummary, HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import {
+  artifactDeleteBatchLeads,
+  artifactRestoreBatchLeads,
+  formatAppActionFailure,
+  runArtifactBatch,
+} from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { sessionStrings } from '../theme/SessionStrings';
 import type { PublishedArtifactMark } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -217,23 +225,36 @@ export struct ArtifactsTabView {
     if (targets.length === 0 || this.deletingBatch) return;
     this.deletingBatch = true;
     this.confirmingBatchDelete = false;
-    const deleted: ArtifactSummary[] = [];
+    const lang = this.strings.language;
+    const undoLabel = this.copy().undo;
+    const store = this.store;
     try {
-      for (let i = 0; i < targets.length; i++) {
-        try {
-          await this.store.changeArtifact(targets[i], 'delete');
-          deleted.push(targets[i]);
-        } catch {
-          // Continue deleting remaining selected artifacts.
-        }
+      const outcome = await runArtifactBatch<ArtifactSummary>(
+        targets,
+        async (item: ArtifactSummary): Promise<void> => {
+          await store.changeArtifact(item, 'delete');
+        },
+        artifactDeleteBatchLeads(lang),
+        lang,
+      );
+      if (outcome.succeeded.length > 0) {
+        this.exitSelection();
       }
-      this.exitSelection();
-      if (deleted.length > 0) {
-        const msg = deleted.length === 1
-          ? artifactMovedToTrashMessage(deleted[0].title, this.strings.language)
-          : artifactMovedManyToTrashMessage(deleted.length, this.strings.language);
-        const toRestore = deleted.slice();
-        this.store.showToast(msg, this.copy().undo, (): void => {
+      if (outcome.failed.length > 0) {
+        const toRestore = outcome.succeeded.slice();
+        store.showToast(
+          outcome.failureMessage,
+          toRestore.length > 0 ? undoLabel : '',
+          toRestore.length > 0 ? (): void => { void this.restoreBatch(toRestore); } : undefined,
+          'alert',
+          4.5,
+        );
+      } else if (outcome.succeeded.length > 0) {
+        const msg = outcome.succeeded.length === 1
+          ? artifactMovedToTrashMessage(outcome.succeeded[0].title, lang)
+          : artifactMovedManyToTrashMessage(outcome.succeeded.length, lang);
+        const toRestore = outcome.succeeded.slice();
+        store.showToast(msg, undoLabel, (): void => {
           void this.restoreBatch(toRestore);
         });
       }
@@ -243,9 +264,30 @@ export struct ArtifactsTabView {
   }
 
   private async restoreBatch(items: ArtifactSummary[]): Promise<void> {
-    for (let i = 0; i < items.length; i++) {
-      try { await this.store.changeArtifact(items[i], 'undelete'); } catch { /* ignore */ }
-    }
+    const lang = this.strings.language;
+    const retryLabel = sessionStrings(lang).retryAction;
+    const store = this.store;
+    const runRestore = async (pending: ArtifactSummary[]): Promise<void> => {
+      const outcome = await runArtifactBatch<ArtifactSummary>(
+        pending,
+        async (item: ArtifactSummary): Promise<void> => {
+          await store.changeArtifact(item, 'undelete');
+        },
+        artifactRestoreBatchLeads(lang),
+        lang,
+      );
+      if (outcome.failed.length > 0) {
+        const remaining = outcome.failed.slice();
+        store.showToast(
+          outcome.failureMessage,
+          retryLabel,
+          (): void => { void runRestore(remaining); },
+          'alert',
+          5,
+        );
+      }
+    };
+    await runRestore(items);
   }
 
   private sharedIcon(a: ArtifactSummary): string {
@@ -378,17 +420,33 @@ export struct ArtifactsTabView {
   }
 
   private async change(a: ArtifactSummary, method: 'rename' | 'delete' | 'undelete', title?: string): Promise<void> {
+    const lang = this.strings.language;
+    const store = this.store;
     try {
-      await this.store.changeArtifact(a, method, title);
+      await store.changeArtifact(a, method, title);
       if (method === 'delete') {
-        this.store.showToast(
-          artifactMovedToTrashMessage(a.title, this.strings.language),
+        store.showToast(
+          artifactMovedToTrashMessage(a.title, lang),
           this.copy().undo,
           (): void => { void this.change(a, 'undelete'); },
         );
       }
-    } catch {
-      this.store.showToast(this.copy().couldNotCompleteChange);
+    } catch (error) {
+      const kind = method === 'delete'
+        ? 'artifact_delete'
+        : (method === 'rename' ? 'artifact_rename' : 'artifact_restore');
+      const msg = formatAppActionFailure(kind, error as BotActionError, lang);
+      if (method === 'undelete') {
+        store.showToast(
+          msg,
+          sessionStrings(lang).retryAction,
+          (): void => { void this.change(a, 'undelete'); },
+          'alert',
+          5,
+        );
+      } else {
+        store.showToast(msg, '', undefined, 'alert', 4.5);
+      }
     }
   }
 

@@ -15,6 +15,8 @@ import {
 } from '@kettu/kit';
 import type { MarkdownBlock, MarkdownSpan, MediaItem } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatMediaSaveFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import { linkIconCacheRoot } from '../state/DeviceCacheStore';
 import {
   decodeFlexibleBase64,
@@ -25,7 +27,8 @@ import type { HostFileContent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
-import { saveMediaBytesToDevice } from './ThreadMediaCards';
+import { saveMediaBytesToDeviceResult } from './ThreadMediaCards';
+import { ToastOverlay } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
 const VIEWER_BG: string = '#000000';
@@ -457,6 +460,7 @@ export struct MediaViewerSheet {
     if (item === undefined || this.savingMedia) return;
     const state = this.slotStateOf(item.sourceKey);
     if (state.status !== 'ready') return;
+    const lang = this.zh ? 'zh-CN' : 'en';
     this.savingMedia = true;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
@@ -477,12 +481,37 @@ export struct MediaViewerSheet {
           bytes = decodeFlexibleBase64(state.dataUrl.substring(comma + 1));
         }
       }
-      if (bytes !== null && bytes.byteLength > 0) {
-        const fallbackName = item.mediaKind === 'video' ? 'video.mp4' : 'image.png';
-        const name = item.name.length > 0 ? item.name : fallbackName;
-        await saveMediaBytesToDevice(ctx, name, bytes, this.zh ? 'zh-CN' : 'en');
+      if (bytes === null || bytes.byteLength === 0) {
+        this.store.showToast(
+          formatMediaSaveFailure(item.mediaKind, new Error('empty_media'), lang),
+          '',
+          undefined,
+          'alert',
+          4.5,
+        );
+        return;
       }
-    } catch { /* Ignore save failures. */ } finally {
+      const fallbackName = item.mediaKind === 'video' ? 'video.mp4' : 'image.png';
+      const name = item.name.length > 0 ? item.name : fallbackName;
+      const res = await saveMediaBytesToDeviceResult(ctx, name, bytes, lang);
+      if (res.status === 'failed') {
+        this.store.showToast(
+          formatMediaSaveFailure(item.mediaKind, res.error, lang),
+          '',
+          undefined,
+          'alert',
+          4.5,
+        );
+      }
+    } catch (error) {
+      this.store.showToast(
+        formatMediaSaveFailure(item.mediaKind, error as BotActionError, lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+    } finally {
       this.savingMedia = false;
     }
   }
@@ -888,6 +917,20 @@ export struct MediaViewerSheet {
       .alignItems(HorizontalAlign.Center)
       .padding({ bottom: 28 })
       .position({ x: 0, y: '84%' });
+
+      Column() {
+        ToastOverlay({
+          palette: this.palette,
+          textSizeIndex: this.store.textSizeIndex,
+          bottomOffset: 24,
+          language: this.zh ? 'zh-CN' : 'en',
+        });
+      }
+      .width('100%')
+      .height('100%')
+      .justifyContent(FlexAlign.End)
+      .alignItems(HorizontalAlign.Center)
+      .hitTestBehavior(HitTestMode.None);
     }
     .width('100%')
     .height('100%')

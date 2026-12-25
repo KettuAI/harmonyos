@@ -29,6 +29,8 @@ import {
   sanitizeOfficialRegionLabel,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure, runSheetSubmit } from '../state/ActionFeedback';
+import { SettingSwitch } from '../components/SettingSwitch';
 import {
   emptyRelaySnapshot,
   RELAY_REGION_STATE_KEY,
@@ -1208,17 +1210,28 @@ export struct HostsView {
                 }
                 .alignItems(HorizontalAlign.Start)
                 .layoutWeight(1);
-                Toggle({
-                  type: ToggleType.Switch,
-                  isOn: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
-                })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((on: boolean) => {
+                SettingSwitch({
+                  on: this.store.hostPromptSuggestionsEnabled(this.inspectedHost()!.id),
+                  usable: this.store.isHostConnected(this.inspectedHost()!.id),
+                  onColor: this.palette.switchOn,
+                  language: this.strings.language,
+                  onSet: async (on: boolean): Promise<boolean> => {
                     const target = this.inspectedHost();
-                    if (target !== undefined) {
-                      void this.store.setHostPromptSuggestions(target.id, on);
+                    if (target === undefined) return false;
+                    const res = await this.store.setHostPromptSuggestionsResult(target.id, on);
+                    if (!res.ok) {
+                      this.store.showToast(
+                        formatAppActionFailure('prompt_suggestions', res.error, this.strings.language),
+                        '',
+                        undefined,
+                        'alert',
+                        4.5,
+                      );
+                      return false;
                     }
-                  });
+                    return true;
+                  },
+                });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 12, bottom: 12 });
@@ -1777,17 +1790,30 @@ export struct HostAddedSetupSheet {
   @State notifyTurnEnded: boolean = true;
   @State notifyErrors: boolean = true;
   @State saving: boolean = false;
+  @State errorText: string = '';
 
   private async finish(): Promise<void> {
     if (this.saving) return;
     this.saving = true;
+    this.errorText = '';
     try {
-      await this.store.updateHostNotifications(this.hostId, {
-        permission: this.notifyPermission,
-        turnEnded: this.notifyTurnEnded,
-        errors: this.notifyErrors,
-      }).catch((): void => {});
-      this.onDismiss();
+      const outcome = await runSheetSubmit(
+        async (): Promise<void> => {
+          await this.store.updateHostNotifications(this.hostId, {
+            permission: this.notifyPermission,
+            turnEnded: this.notifyTurnEnded,
+            errors: this.notifyErrors,
+          });
+        },
+        'host_notifications',
+        this.strings.language,
+      );
+      if (outcome.dismiss) {
+        this.onDismiss();
+      } else {
+        this.errorText = outcome.errorMessage;
+        this.store.showToast(outcome.errorMessage, '', undefined, 'alert', 4.5);
+      }
     } finally {
       this.saving = false;
     }
@@ -1863,6 +1889,13 @@ export struct HostAddedSetupSheet {
       }
       .alignItems(HorizontalAlign.Start)
       .width('100%');
+
+      if (this.errorText.length > 0) {
+        Text(this.errorText)
+          .fontSize(scaledFont(13, this.store.textSizeIndex))
+          .fontColor(this.palette.dangerStrong)
+          .width('100%');
+      }
 
       Button(this.saving
         ? providersThemesStrings(this.strings.language).loading
