@@ -13,6 +13,7 @@ import {
   requestTakes,
   SecondTap,
   sendAnswer,
+  taskNeedKey,
 } from '@kettu/kit';
 import type {
   AnswerCheck,
@@ -36,7 +37,7 @@ import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { DecisionCompareSheet } from './DecisionCards';
@@ -72,6 +73,7 @@ export struct RequestSheet {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   @Prop initialItemId: string = '';
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
@@ -82,7 +84,7 @@ export struct RequestSheet {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.current();
-    if (waits && item !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && item !== undefined) {
       const summary = needItemSummary(item, this.askStateFor(item), this.taskViewFor(item), this.lang);
       showSwitchedTitle(this.getUIContext(), `${item.title}, ${summary}`, this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
@@ -116,6 +118,7 @@ export struct RequestSheet {
     }
     this.shownId = this.current()?.id ?? '';
     this.secondTap.choose(this.shownAnswerId());
+    this.pause.setActive(this.hostForeground);
     this.pauseIfMoved();
     this.ensureJustSaidLoaded();
   }
@@ -137,6 +140,10 @@ export struct RequestSheet {
     this.pause.dispose();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   private pauseIfMoved(): void {
     const item = this.current();
     this.pause.show(item === undefined ? undefined : this.askedOf(item));
@@ -145,6 +152,13 @@ export struct RequestSheet {
   private askedOf(item: NeedItem): AskedRequest {
     const req = this.activeRequestOf(item);
     if (req !== undefined) return askedRequestOf(item.sessionId ?? item.id, req);
+    if (item.task !== undefined) {
+      const view = this.taskViewFor(item);
+      const need = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+      if (need !== undefined) {
+        return { key: `${item.id}\n${taskNeedKey(need)}`, answers: [], loading: false };
+      }
+    }
     return { key: item.id, answers: [], loading: true };
   }
 

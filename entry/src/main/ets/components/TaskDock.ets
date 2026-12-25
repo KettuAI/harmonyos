@@ -3,8 +3,10 @@
 // Handles review, person, asking, blocked, stuck, and end_merge TaskNeedSummary
 // items with multi-item paging.
 
-import { shownTaskNeedIndex, taskNeedKey, workflowStepDisplayName } from '@kettu/kit';
+import { AnswerPause, shownTaskNeedIndex, taskNeedKey, workflowStepDisplayName } from '@kettu/kit';
 import type {
+  AskedRequest,
+  DockEntry,
   HandedDocument,
   RoundView,
   TaskNeedSummary,
@@ -12,12 +14,15 @@ import type {
   WorkflowOutcome,
   WorkflowStep,
 } from '@kettu/kit';
+import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
+import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
   blockedReasonText,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
@@ -30,6 +35,8 @@ export struct TaskDock {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  /** How these needs came to stand here; read once, when the dock comes up. */
+  arrival: DockEntry = 'asked';
   onReview?: (roundId: string, approve: boolean, note?: string) => void;
   onAnswer?: (roundId: string, outcome: string, note?: string) => void;
   onRetryStep?: (stepId: string, note?: string) => void;
@@ -40,13 +47,62 @@ export struct TaskDock {
   /** Key of the need on screen, kept until that need no longer waits. */
   @State shownKey: string = '';
   @State noteText: string = '';
+  /** Newly shown or switched task dock buttons wait a moment before taking taps; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
+  private lastTaskId: string = '';
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+  });
 
   aboutToAppear(): void {
+    this.lastTaskId = `${this.hostId}/${this.taskView.summary.id}`;
+    this.pause.setActive(this.hostForeground);
+    this.pause.comeUp(this.arrival, this.keyboardUp);
     this.onTaskViewChange();
   }
 
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) this.pause.keyboardGone();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   onTaskViewChange(): void {
+    const taskKey = `${this.hostId}/${this.taskView.summary.id}`;
+    if (this.lastTaskId.length > 0 && taskKey !== this.lastTaskId) {
+      this.lastTaskId = taskKey;
+      this.pause.leave();
+    }
     this.showAt(this.shownIndex());
+    this.pauseIfMoved();
+  }
+
+  private askedNow(): AskedRequest | undefined {
+    const list = this.items();
+    if (list.length === 0) return undefined;
+    const item = list[this.shownIndex()];
+    // Answering one step on a task page never skips the pause for the next step.
+    return { key: `${this.hostId}/${this.taskView.summary.id}\n${taskNeedKey(item)}`, answers: [] };
+  }
+
+  private pauseIfMoved(): void {
+    this.pause.show(this.askedNow());
+  }
+
+  private stepByHand(delta: number): void {
+    const list = this.items();
+    if (list.length <= 1 || this.pause.comesUp) return;
+    this.pause.choose();
+    this.showAt((this.shownIndex() + delta + list.length) % list.length);
+    this.pauseIfMoved();
   }
 
   private showAt(index: number): void {
@@ -184,7 +240,7 @@ export struct TaskDock {
             .borderRadius(12)
             .backgroundColor(this.palette.subtle)
             .onClick((): void => {
-              this.showAt((this.shownIndex() - 1 + this.items().length) % this.items().length);
+              this.stepByHand(-1);
             });
 
             Text(`${this.shownIndex() + 1}/${this.items().length}`)
@@ -200,7 +256,7 @@ export struct TaskDock {
             .borderRadius(12)
             .backgroundColor(this.palette.subtle)
             .onClick((): void => {
-              this.showAt((this.shownIndex() + 1) % this.items().length);
+              this.stepByHand(1);
             });
           }
           .alignItems(VerticalAlign.Center);
@@ -283,8 +339,9 @@ export struct TaskDock {
           .layoutWeight(1)
           .borderRadius(11)
           .backgroundColor(this.palette.subtle)
-          .enabled(this.hostOnline && !this.busy && item.roundId !== undefined)
+          .enabled(this.hostOnline && !this.busy && !this.answersWait && item.roundId !== undefined)
           .onClick((): void => {
+            if (this.answersWait) return;
             if (this.onReview !== undefined && item.roundId !== undefined) {
               this.onReview(item.roundId, false, this.clearNote());
             }
@@ -307,14 +364,17 @@ export struct TaskDock {
           .layoutWeight(1.3)
           .borderRadius(11)
           .backgroundColor(this.palette.control)
-          .enabled(this.hostOnline && !this.busy && item.roundId !== undefined)
+          .enabled(this.hostOnline && !this.busy && !this.answersWait && item.roundId !== undefined)
           .onClick((): void => {
+            if (this.answersWait) return;
             if (this.onReview !== undefined && item.roundId !== undefined) {
               this.onReview(item.roundId, true, this.clearNote());
             }
           });
         }
-        .width('100%');
+        .width('100%')
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+        .onAreaChange((): void => this.pause.buttonsMoved());
       } else if (item.kind === 'person') {
         if ((this.stepOf(item.stepId)?.prompt ?? '').length > 0) {
           Text(this.stepOf(item.stepId)!.prompt)
@@ -350,8 +410,9 @@ export struct TaskDock {
                 .margin({ right: 8, bottom: 6 })
                 .borderRadius(10)
                 .backgroundColor(idx === 0 ? this.palette.control : this.palette.subtle)
-                .enabled(this.hostOnline && !this.busy && item.roundId !== undefined)
+                .enabled(this.hostOnline && !this.busy && !this.answersWait && item.roundId !== undefined)
                 .onClick((): void => {
+                  if (this.answersWait) return;
                   if (this.onAnswer !== undefined && item.roundId !== undefined) {
                     this.onAnswer(item.roundId, oc.name, this.clearNote());
                   }
@@ -360,7 +421,9 @@ export struct TaskDock {
               (oc: WorkflowOutcome): string => oc.name,
             );
           }
-          .width('100%');
+          .width('100%')
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+          .onAreaChange((): void => this.pause.buttonsMoved());
         } else {
           Button({ type: ButtonType.Normal }) {
             Text(workflowCopy(this.lang).personRespond)
@@ -372,8 +435,11 @@ export struct TaskDock {
           .width('100%')
           .borderRadius(11)
           .backgroundColor(this.palette.control)
-          .enabled(this.hostOnline && !this.busy && item.roundId !== undefined)
+          .enabled(this.hostOnline && !this.busy && !this.answersWait && item.roundId !== undefined)
+          .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+          .onAreaChange((): void => this.pause.buttonsMoved())
           .onClick((): void => {
+            if (this.answersWait) return;
             if (this.onAnswer !== undefined && item.roundId !== undefined) {
               this.onAnswer(item.roundId, 'done', this.clearNote());
             }
@@ -432,8 +498,11 @@ export struct TaskDock {
         .width('100%')
         .borderRadius(11)
         .backgroundColor(this.palette.control)
-        .enabled(this.hostOnline && !this.busy && item.stepId !== undefined)
+        .enabled(this.hostOnline && !this.busy && !this.answersWait && item.stepId !== undefined)
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+        .onAreaChange((): void => this.pause.buttonsMoved())
         .onClick((): void => {
+          if (this.answersWait) return;
           if (this.onRetryStep !== undefined && item.stepId !== undefined) {
             this.onRetryStep(item.stepId, this.clearNote());
           }
@@ -453,8 +522,9 @@ export struct TaskDock {
           .layoutWeight(1)
           .borderRadius(11)
           .backgroundColor(this.palette.dangerTint)
-          .enabled(this.hostOnline && !this.busy)
+          .enabled(this.hostOnline && !this.busy && !this.answersWait)
           .onClick((): void => {
+            if (this.answersWait) return;
             if (this.onCancelTask !== undefined) this.onCancelTask();
           });
 
@@ -468,14 +538,17 @@ export struct TaskDock {
           .layoutWeight(1.3)
           .borderRadius(11)
           .backgroundColor(this.palette.control)
-          .enabled(this.hostOnline && !this.busy && item.stepId !== undefined)
+          .enabled(this.hostOnline && !this.busy && !this.answersWait && item.stepId !== undefined)
           .onClick((): void => {
+            if (this.answersWait) return;
             if (this.onRetryStep !== undefined && item.stepId !== undefined) {
               this.onRetryStep(item.stepId, this.clearNote());
             }
           });
         }
-        .width('100%');
+        .width('100%')
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
+        .onAreaChange((): void => this.pause.buttonsMoved());
       } else {
         Text(item.error ?? workflowCopy(this.lang).endMergeDetail)
           .fontSize(12.5)

@@ -2295,12 +2295,16 @@ export class AppStore {
     const requests = answered !== undefined && answered.length > 0
       ? read.requests.filter((r: OpenRequest): boolean => !answered.includes(r.id))
       : read.requests;
+    const answeredReqs = answered !== undefined && answered.length > 0
+      ? read.requests.filter((r: OpenRequest): boolean => answered.includes(r.id))
+      : undefined;
     const answeredHere = read.requests.length > 0 && requests.length === 0;
     if (live !== undefined && !live.loading && live.failure === undefined && live.answeredHere === answeredHere &&
       live.askedAt === read.askedAt && sameOpenRequests(live.requests, requests) &&
       JSON.stringify(live.askedAtByEntry) === JSON.stringify(read.askedAtByEntry)) {
       live.readKey = readKey;
       live.answeredRequestIds = answered;
+      live.answeredRequests = answeredReqs !== undefined && answeredReqs.length > 0 ? answeredReqs : live.answeredRequests;
       return;
     }
     this.setPendingAskState(fullId, {
@@ -2309,6 +2313,7 @@ export class AppStore {
       askedAtByEntry: read.askedAtByEntry,
       answeredHere,
       answeredRequestIds: answered,
+      answeredRequests: answeredReqs !== undefined && answeredReqs.length > 0 ? answeredReqs : undefined,
       loading: false,
       readKey,
     });
@@ -2319,16 +2324,30 @@ export class AppStore {
     this.pendingAskAnswers.set(fullSessionId, (this.pendingAskAnswers.get(fullSessionId) ?? 0) + 1);
     const prev = this.pendingAsksBySession[fullSessionId];
     let nextReqs: OpenRequest[];
+    const newlyAnswered: OpenRequest[] = [];
     if (prev === undefined) {
       nextReqs = [];
     } else if (openRequestId !== undefined && openRequestId.length > 0) {
-      nextReqs = prev.requests.filter((r: OpenRequest): boolean => r.id !== openRequestId);
+      nextReqs = [];
+      for (let i = 0; i < prev.requests.length; i++) {
+        const req = prev.requests[i];
+        if (req.id === openRequestId) newlyAnswered.push(req);
+        else nextReqs.push(req);
+      }
     } else {
+      if (prev.requests.length > 0) newlyAnswered.push(prev.requests[0]);
       nextReqs = prev.requests.length > 1 ? prev.requests.slice(1) : [];
     }
     const nextAnsweredIds: string[] = prev?.answeredRequestIds !== undefined ? prev.answeredRequestIds.slice() : [];
     if (openRequestId !== undefined && openRequestId.length > 0 && !nextAnsweredIds.includes(openRequestId)) {
       nextAnsweredIds.push(openRequestId);
+    }
+    const nextAnsweredReqs: OpenRequest[] = prev?.answeredRequests !== undefined ? prev.answeredRequests.slice() : [];
+    for (let i = 0; i < newlyAnswered.length; i++) {
+      const req = newlyAnswered[i];
+      if (!nextAnsweredReqs.some((r: OpenRequest): boolean => r.id === req.id)) {
+        nextAnsweredReqs.push(req);
+      }
     }
     this.setPendingAskState(fullSessionId, {
       requests: nextReqs,
@@ -2336,6 +2355,7 @@ export class AppStore {
       askedAtByEntry: prev?.askedAtByEntry,
       answeredHere: nextReqs.length === 0,
       answeredRequestIds: nextAnsweredIds,
+      answeredRequests: nextAnsweredReqs.length > 0 ? nextAnsweredReqs : undefined,
       loading: false,
       readKey: prev?.readKey ?? '',
     });

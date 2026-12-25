@@ -62,6 +62,7 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
@@ -214,6 +215,7 @@ export struct SessionDetailPage {
   @State suppressedDockSignature: string = '';
   /** A card was handled elsewhere and folded a moment ago, so the ones near it moved; see `AnswerPause`. */
   @State cardsWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   /** Tells a request that came up by itself while the composer stood there from one the user opened. */
   private dockPlace: DockPlace = new DockPlace();
   private writing: boolean = false;
@@ -301,6 +303,7 @@ export struct SessionDetailPage {
   }
 
   aboutToAppear(): void {
+    this.cardsPause.setActive(this.hostForeground);
     this.threadRefs.onOpen = (target: ThreadRefTarget): void => this.openThreadRef(target);
     this.threadRefs.onDetails = (target: ThreadRefTarget): void => {
       if (this.threadRefs.find(target) === null) return;
@@ -314,6 +317,10 @@ export struct SessionDetailPage {
       const above = this.store.sessionAboveSubagent(this.sessionId);
       if (above.length > 0) this.store.ensureParentModelMenus(above);
     }
+  }
+
+  onForegroundChanged(): void {
+    this.cardsPause.setActive(this.hostForeground);
   }
 
   onStoreChanged(): void {
@@ -370,7 +377,7 @@ export struct SessionDetailPage {
   }
 
   resetScroll(): void {
-    this.cardsPause.choose();
+    this.cardsPause.leave();
     this.syncThreadRefs();
     this.expandedKeys = [];
     this.barMenu = 'none';
