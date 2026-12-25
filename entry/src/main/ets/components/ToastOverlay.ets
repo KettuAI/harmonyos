@@ -33,6 +33,10 @@ export function setAppToastLanguage(language: string): void {
   activeToastLanguage = language;
 }
 
+export function currentAppToastLanguage(): string {
+  return activeToastLanguage;
+}
+
 export function emptyAppToast(): AppToastPayload {
   return EMPTY_TOAST;
 }

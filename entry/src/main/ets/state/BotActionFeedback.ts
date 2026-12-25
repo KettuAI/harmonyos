@@ -2,7 +2,7 @@
 // Pure TypeScript so Node unit tests and ArkTS strict mode share the exact same implementation.
 
 import { formatCount } from './CountWords';
-import { friendlyErrorWords } from './ErrorWords';
+import { classifyHostErrorDelivery, friendlyErrorWords } from './ErrorWords';
 
 const EMPTY_ERROR_SENTINEL: string = '__kettu_bot_action_empty_error__';
 
@@ -99,19 +99,19 @@ export function botActionFailedLead(
     case 'pair_code':
       return zh ? '未能生成配对码。' : 'Could not generate a pairing code.';
     case 'group_decline':
-      return zh ? '未能拒绝该群组请求。' : 'Group request was not declined.';
+      return zh ? '未能拒绝该群聊请求。' : 'Group request was not declined.';
     case 'group_join':
-      return zh ? 'Bot 未能加入该群组。' : 'Bot did not join the group.';
+      return zh ? 'Bot 未能加入该群聊。' : 'Bot did not join the group.';
     case 'group_remove':
-      return zh ? '未能移除该群组，目前仍保持加入状态。' : 'Group was not removed; it is still joined.';
+      return zh ? '未能移除该群聊，目前仍保持加入状态。' : 'Group was not removed; it is still joined.';
     case 'channel_enable':
-      return zh ? '频道仍保持关闭。' : 'Channel is still off.';
+      return zh ? '渠道仍保持关闭。' : 'Channel is still off.';
     case 'channel_disable':
-      return zh ? '频道仍保持开启。' : 'Channel is still on.';
+      return zh ? '渠道仍保持开启。' : 'Channel is still on.';
     case 'channel_disconnect':
-      return zh ? '频道仍保持连接。' : 'Channel is still connected.';
+      return zh ? '渠道仍保持连接。' : 'Channel is still connected.';
     case 'channel_setting':
-      return zh ? '频道设置未能保存。' : 'Channel setting did not save.';
+      return zh ? '渠道设置未能保存。' : 'Channel setting did not save.';
     case 'webhook_enable':
       return zh ? 'Webhook 仍保持关闭。' : 'Webhook is still off.';
     case 'webhook_disable':
@@ -169,9 +169,22 @@ export function botActionFailedLead(
 /**
  * Formats a localized failure message combining what did not happen with the localized error sentence
  * from `friendlyErrorWords` (never exposing raw error tokens).
+ * When the failure is a timeout or a mid-flight disconnect, avoids asserting that the old state still
+ * holds because the computer may have already applied the change.
  */
 export function formatBotActionFailure(lead: string, error: BotActionError, language: string): string {
   const zh = isZhLanguage(language);
+  const delivery = classifyHostErrorDelivery(error);
+  if (delivery === 'uncertain_timeout') {
+    return zh
+      ? '未收到电脑确认（等待回应超时），这次操作可能已经生效。请先查看当前状态，再决定是否重试。'
+      : 'No confirmation arrived from this computer (timed out). This action may have already taken effect. Check the current state before trying again.';
+  }
+  if (delivery === 'uncertain_disconnected') {
+    return zh
+      ? '未收到电脑确认（等待回应时连接中断），这次操作可能已经生效。请先查看当前状态，再决定是否重试。'
+      : 'No confirmation arrived from this computer (connection dropped while waiting). This action may have already taken effect. Check the current state before trying again.';
+  }
   const cleanLead = lead.trim();
   const reason = friendlyErrorWords(error, language, EMPTY_ERROR_SENTINEL).trim();
   if (cleanLead.length === 0) {
@@ -228,6 +241,7 @@ export function idleBotsKeepBatchLeads(language: string): [string, string] {
  */
 export class ActionInFlightGate {
   private readonly active: Set<string> = new Set();
+  private readonly queues: Map<string, Promise<void>> = new Map();
 
   isBusy(key: string): boolean {
     return this.active.has(key);
@@ -264,6 +278,49 @@ export class ActionInFlightGate {
       this.finish(key);
       onChange?.();
     }
+  }
+
+  /**
+   * Serializes distinct mutations sharing `queueKey` one after another while still deduplicating
+   * repeated taps on the same `actionKey`. `work` runs only when its turn arrives, so it can build
+   * its payload from the latest state after earlier queued updates finish. A failure in an earlier
+   * queued item reports its error without blocking later queued items.
+   */
+  async runQueued(
+    queueKey: string,
+    actionKey: string,
+    work: () => Promise<void>,
+    onError: (error: BotActionError) => void,
+    onChange?: () => void,
+  ): Promise<BotActionRunResult> {
+    if (!this.tryStart(actionKey)) {
+      return { status: 'skipped' };
+    }
+    onChange?.();
+    const prev = this.queues.get(queueKey);
+    let result: BotActionRunResult = { status: 'ok' };
+    const exec = async (): Promise<void> => {
+      try {
+        await work();
+        result = { status: 'ok' };
+      } catch (error) {
+        const captured: BotActionError = error as BotActionError;
+        onError(captured);
+        result = { status: 'failed', error: captured };
+      } finally {
+        this.finish(actionKey);
+        onChange?.();
+      }
+    };
+    const next: Promise<void> = prev !== undefined
+      ? prev.catch((): void => {}).then(exec)
+      : exec();
+    this.queues.set(queueKey, next);
+    await next;
+    if (this.queues.get(queueKey) === next) {
+      this.queues.delete(queueKey);
+    }
+    return result;
   }
 
   async runBatch<T>(

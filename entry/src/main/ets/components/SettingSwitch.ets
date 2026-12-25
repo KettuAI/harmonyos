@@ -1,8 +1,9 @@
 // A switch whose flip is saved by its owner. The flip shows at once; when saving it fails, it goes back to what is
 // really on and the reason is shown. Moving with the data never counts as a flip.
 
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { SwitchHold } from '../state/SwitchHold';
-import { showAppToast } from './ToastOverlay';
+import { currentAppToastLanguage, showAppToast } from './ToastOverlay';
 
 /** What saving a flip gives back: nothing when it is done or asked about elsewhere, `false` when it failed. */
 export type SwitchSaving = void | Promise<boolean> | Promise<Object | undefined | void>;
@@ -19,6 +20,7 @@ export struct SettingSwitch {
   @Prop usable: boolean = true;
   @Prop onColor: string = '';
   @Prop track: string = '';
+  @Prop language: string = '';
   /** Saves a flip. A rejected promise is shown to the person here. */
   onSet: (next: boolean) => SwitchSaving = (): void => {};
   @State private shown: boolean = false;
@@ -57,7 +59,8 @@ export struct SettingSwitch {
       const failed = saved === false;
       this.letGo(round, failed ? ASIDE_MS : FOLLOW_MS, failed);
     }).catch((error: Error): void => {
-      showAppToast(error.message, '', undefined, 'alert');
+      const lang = this.language.length > 0 ? this.language : currentAppToastLanguage();
+      showAppToast(friendlyErrorWords(error, lang), '', undefined, 'alert');
       this.letGo(round, ASIDE_MS, true);
     });
   }

@@ -297,17 +297,29 @@ export struct BotSettingsPage {
     this.roleDraft = b.roleMarkdown;
   }
 
+  private settingQueueKey(): string {
+    return `bot:settingsQueue:${this.hostId}/${this.botId}`;
+  }
+
   private settingActionKey(suffix: string): string {
     return `bot:settings:${this.hostId}/${this.botId}:${suffix}`;
   }
 
-  private patchBot(changes: BotChanges, keySuffix: string = 'patch'): Promise<boolean> {
+  private queueBotPatch(
+    keySuffix: string,
+    buildChanges: (bot: BotView) => BotChanges | undefined,
+  ): Promise<boolean> {
     if (!this.online()) return Promise.resolve(false);
-    return this.store.runBotAction(
+    return this.store.runQueuedBotAction(
+      this.settingQueueKey(),
       this.settingActionKey(keySuffix),
       botActionFailedLead('bot_setting', this.lang()),
       this.lang(),
       async (): Promise<void> => {
+        const latest = this.bot();
+        if (latest === undefined) return;
+        const changes = buildChanges(latest);
+        if (changes === undefined) return;
         await this.store.updateBot(this.hostId, this.botId, changes);
       },
     );
@@ -593,12 +605,12 @@ export struct BotSettingsPage {
 
   private updateGrantLevelById(grantId: string, nextLevel: BotGrantLevel): void {
     const apply = (): void => {
-      const bot = this.bot();
-      if (bot === undefined) return;
-      const all = this.grants(bot);
-      const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
-        botGrantId(g) === grantId ? botGrantWithLevel(g, nextLevel) : g);
-      void this.patchBot({ grants: preservingMcpToolGrants(edited, all) });
+      void this.queueBotPatch(`grant:level:${grantId}:${nextLevel}`, (bot: BotView): BotChanges => {
+        const all = this.grants(bot);
+        const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
+          botGrantId(g) === grantId ? botGrantWithLevel(g, nextLevel) : g);
+        return { grants: preservingMcpToolGrants(edited, all) };
+      });
     };
     if (nextLevel === 'full') {
       const s = botV2Strings(this.lang());
@@ -618,35 +630,36 @@ export struct BotSettingsPage {
   }
 
   private updateGrantSshLevelById(grantId: string, nextLevel: BotSshGrantLevel): void {
-    const bot = this.bot();
-    if (bot === undefined) return;
-    const all = this.grants(bot);
-    const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
-      botGrantId(g) === grantId ? botGrantWithSshLevel(g, nextLevel) : g);
-    void this.patchBot({ grants: preservingMcpToolGrants(edited, all) });
+    void this.queueBotPatch(`grant:sshLevel:${grantId}:${nextLevel}`, (bot: BotView): BotChanges => {
+      const all = this.grants(bot);
+      const edited = this.placeAndSshGrants(bot).map((g: BotGrant): BotGrant =>
+        botGrantId(g) === grantId ? botGrantWithSshLevel(g, nextLevel) : g);
+      return { grants: preservingMcpToolGrants(edited, all) };
+    });
   }
 
   private removeGrantById(grantId: string): void {
-    const bot = this.bot();
-    if (bot === undefined) return;
-    const all = this.grants(bot);
-    const edited = this.placeAndSshGrants(bot).filter((g: BotGrant): boolean => botGrantId(g) !== grantId);
-    void this.patchBot({ grants: preservingMcpToolGrants(edited, all) });
+    void this.queueBotPatch(`grant:remove:${grantId}`, (bot: BotView): BotChanges => {
+      const all = this.grants(bot);
+      const edited = this.placeAndSshGrants(bot).filter((g: BotGrant): boolean => botGrantId(g) !== grantId);
+      return { grants: preservingMcpToolGrants(edited, all) };
+    });
   }
 
   private addGrants(added: BotGrant[]): void {
-    const bot = this.bot();
-    if (bot === undefined) return;
-    const all = this.grants(bot);
-    const merged = mergeBotGrants(this.placeAndSshGrants(bot), added);
-    void this.patchBot({ grants: preservingMcpToolGrants(merged, all) });
+    const key = added.map((g: BotGrant): string => botGrantId(g)).sort().join(',');
+    void this.queueBotPatch(`grant:add:${key}`, (bot: BotView): BotChanges => {
+      const all = this.grants(bot);
+      const merged = mergeBotGrants(this.placeAndSshGrants(bot), added);
+      return { grants: preservingMcpToolGrants(merged, all) };
+    });
   }
 
   private revokeMcpToolGrant(server: string, tool: string): void {
-    const bot = this.bot();
-    if (bot === undefined || !this.online()) return;
-    const next = removeBotMcpToolGrant(this.grants(bot), server, tool);
-    void this.patchBot({ grants: next });
+    if (!this.online()) return;
+    void this.queueBotPatch(`grant:revokeMcp:${server}:${tool}`, (bot: BotView): BotChanges => ({
+      grants: removeBotMcpToolGrant(this.grants(bot), server, tool),
+    }));
   }
 
   private collab(bot: BotView): BotCollab {
@@ -658,35 +671,42 @@ export struct BotSettingsPage {
   }
 
   private updateCollab(patchAccept?: boolean, patchPrivate?: boolean, patchExceptions?: string[], keySuffix: string = 'collab'): Promise<boolean> {
-    const bot = this.bot();
-    if (bot === undefined) return Promise.resolve(false);
-    const cur = this.collab(bot);
-    const next: BotCollab = {
-      acceptHandoffs: patchAccept !== undefined ? patchAccept : cur.acceptHandoffs,
-      isPrivate: patchPrivate !== undefined ? patchPrivate : cur.isPrivate,
-      exceptions: patchExceptions !== undefined ? patchExceptions : cur.exceptions.slice(),
-    };
-    return this.patchBot({ collab: next }, keySuffix);
+    return this.queueBotPatch(keySuffix, (bot: BotView): BotChanges => {
+      const cur = this.collab(bot);
+      const next: BotCollab = {
+        acceptHandoffs: patchAccept !== undefined ? patchAccept : cur.acceptHandoffs,
+        isPrivate: patchPrivate !== undefined ? patchPrivate : cur.isPrivate,
+        exceptions: patchExceptions !== undefined ? patchExceptions : cur.exceptions.slice(),
+      };
+      return { collab: next };
+    });
   }
 
   private toggleCollabException(otherBotId: string): void {
-    const cur = this.currentCollab().exceptions;
-    const next = cur.includes(otherBotId)
-      ? cur.filter((id: string): boolean => id !== otherBotId)
-      : cur.concat([otherBotId]);
-    void this.updateCollab(undefined, undefined, next, `collab-ex:${otherBotId}`);
+    void this.queueBotPatch(`collab-ex:${otherBotId}`, (bot: BotView): BotChanges => {
+      const cur = this.collab(bot);
+      const nextExceptions = cur.exceptions.includes(otherBotId)
+        ? cur.exceptions.filter((id: string): boolean => id !== otherBotId)
+        : cur.exceptions.concat([otherBotId]);
+      const next: BotCollab = {
+        acceptHandoffs: cur.acceptHandoffs,
+        isPrivate: cur.isPrivate,
+        exceptions: nextExceptions,
+      };
+      return { collab: next };
+    });
   }
 
   private updateNotify(waiting?: boolean, done?: boolean, failed?: boolean, keySuffix: string = 'notify'): Promise<boolean> {
-    const bot = this.bot();
-    if (bot === undefined) return Promise.resolve(false);
-    const cur = this.notify(bot);
-    const next: BotNotify = {
-      waiting: waiting !== undefined ? waiting : cur.waiting,
-      done: done !== undefined ? done : cur.done,
-      failed: failed !== undefined ? failed : cur.failed,
-    };
-    return this.patchBot({ notify: next }, keySuffix);
+    return this.queueBotPatch(keySuffix, (bot: BotView): BotChanges => {
+      const cur = this.notify(bot);
+      const next: BotNotify = {
+        waiting: waiting !== undefined ? waiting : cur.waiting,
+        done: done !== undefined ? done : cur.done,
+        failed: failed !== undefined ? failed : cur.failed,
+      };
+      return { notify: next };
+    });
   }
 
   private toggleBotPaused(): void {
@@ -754,16 +774,17 @@ export struct BotSettingsPage {
   }
 
   private setLimit(field: BotLimitField, value: number | null): void {
-    const bot = this.bot();
-    if (bot === undefined) return;
-    const cur = bot.limits;
-    const next: BotLimits = {
-      maxConcurrent: field === 'concurrent' ? value : cur.maxConcurrent,
-      maxDaily: field === 'daily' ? value : cur.maxDaily,
-      timeLimitMinutes: field === 'time' ? value : cur.timeLimitMinutes,
-      maxUnattendedRounds: field === 'rounds' ? value : cur.maxUnattendedRounds,
-    };
-    void this.patchBot({ limits: next });
+    const keyVal = value === null ? 'unlimited' : String(value);
+    void this.queueBotPatch(`limit:${field}:${keyVal}`, (bot: BotView): BotChanges => {
+      const cur = bot.limits;
+      const next: BotLimits = {
+        maxConcurrent: field === 'concurrent' ? value : cur.maxConcurrent,
+        maxDaily: field === 'daily' ? value : cur.maxDaily,
+        timeLimitMinutes: field === 'time' ? value : cur.timeLimitMinutes,
+        maxUnattendedRounds: field === 'rounds' ? value : cur.maxUnattendedRounds,
+      };
+      return { limits: next };
+    });
   }
 
   private otherOnlineHosts(): HostSummary[] {
@@ -882,7 +903,11 @@ export struct BotSettingsPage {
       label: agent.name,
       selected: activeId === agent.id,
       action: (): void => {
-        void this.patchBot({ agentId: agent.id, clearModel: true, clearEffort: true });
+        void this.queueBotPatch(`agent:${agent.id}`, (): BotChanges => ({
+          agentId: agent.id,
+          clearModel: true,
+          clearEffort: true,
+        }));
       },
     }));
   }
@@ -897,14 +922,21 @@ export struct BotSettingsPage {
     Menu() {
       MenuItem(ModelMenuItem('', modelNameOnly(botV2Strings(this.lang()).agentDefault),
         this.currentModelId().length === 0, this.palette))
-        .onClick((): void => { void this.patchBot({ clearModel: true, clearEffort: true }); });
+        .onClick((): void => {
+          void this.queueBotPatch('model:__default__', (): BotChanges => ({
+            clearModel: true,
+            clearEffort: true,
+          }));
+        });
       ForEach(this.modelMenuChoices(), (choice: NamedModelChoice) => {
         MenuItem(ModelMenuItem('', choice.words, this.currentModelId() === choice.value, this.palette))
           .onClick((): void => {
-            const hidesEffort = this.agentOptionsFor(this.currentAgentId())?.noLevels?.includes(choice.value) === true;
-            void this.patchBot({
-              model: choice.value,
-              clearEffort: hidesEffort ? true : undefined,
+            void this.queueBotPatch(`model:${choice.value}`, (bot: BotView): BotChanges => {
+              const hidesEffort = this.agentOptionsFor(bot.agentId)?.noLevels?.includes(choice.value) === true;
+              return {
+                model: choice.value,
+                clearEffort: hidesEffort ? true : undefined,
+              };
             });
           });
       }, (c: NamedModelChoice): string =>
@@ -918,7 +950,9 @@ export struct BotSettingsPage {
       key: 'se-default',
       label: botV2Strings(this.lang()).agentDefault,
       selected: active.length === 0,
-      action: (): void => { void this.patchBot({ clearEffort: true }); },
+      action: (): void => {
+        void this.queueBotPatch('effort:__default__', (): BotChanges => ({ clearEffort: true }));
+      },
     }];
     const choices = this.effortChoices();
     for (let i = 0; i < choices.length; i++) {
@@ -927,7 +961,9 @@ export struct BotSettingsPage {
         key: `se-${choice.value}`,
         label: choice.name,
         selected: active === choice.value,
-        action: (): void => { void this.patchBot({ effort: choice.value }); },
+        action: (): void => {
+          void this.queueBotPatch(`effort:${choice.value}`, (): BotChanges => ({ effort: choice.value }));
+        },
       });
     }
     return items;
@@ -1723,11 +1759,13 @@ export struct BotSettingsPage {
                   secondaryButton: {
                     value: s.grantFullAccessAction,
                     fontColor: this.palette.dangerStrong,
-                    action: (): void => { void this.patchBot({ chatLevel: lvl }); },
+                    action: (): void => {
+                      void this.queueBotPatch(`chatLevel:${lvl}`, (): BotChanges => ({ chatLevel: lvl }));
+                    },
                   },
                 });
               } else {
-                void this.patchBot({ chatLevel: lvl });
+                void this.queueBotPatch(`chatLevel:${lvl}`, (): BotChanges => ({ chatLevel: lvl }));
               }
             },
           });
@@ -2767,7 +2805,10 @@ export struct BotSettingsPage {
           lang: this.lang(),
           isDark: this.isDark,
           onDismiss: (): void => { this.avatarPickerOpen = false; },
-          onPickAvatar: (avatar: BotAvatar): void => { void this.patchBot({ avatar }); },
+          onPickAvatar: (avatar: BotAvatar): void => {
+            const avatarKey = `${avatar.kind}:${avatar.preset ?? ''}:${avatar.text ?? ''}:${avatar.palette ?? ''}:${avatar.file ?? ''}:${avatar.packId ?? ''}:${avatar.avatarId ?? ''}`;
+            void this.queueBotPatch(`avatar:${avatarKey}`, (): BotChanges => ({ avatar }));
+          },
           onPhotoUploaded: (): void => {},
         });
       }

@@ -866,7 +866,7 @@ interface SnapshotRequestParams {
 }
 
 /** How an answer went: nothing is set when the computer took it. */
-interface AnswerOutcome {
+export interface AnswerOutcome {
   /** The request was answered on another device or withdrawn before the answer came. */
   gone?: boolean;
   failure?: string;
@@ -1596,6 +1596,38 @@ export class AppStore {
   ): Promise<boolean> {
     const result = await this.ensureBotActionGate().run(
       key,
+      work,
+      (error: BotActionError): void => {
+        const message = formatBotActionFailure(failureLead, error, language);
+        this.showToast(message, '', undefined, 'alert', 4.5);
+      },
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (result.status === 'ok') {
+      onSuccess?.();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Serializes distinct Bot setting mutations sharing `queueKey` while still deduplicating
+   * repeated taps on the same `actionKey`. `work` runs only when its turn arrives, so callers
+   * read the latest `BotView` after earlier queued updates finish.
+   */
+  async runQueuedBotAction(
+    queueKey: string,
+    actionKey: string,
+    failureLead: string,
+    language: string,
+    work: () => Promise<void>,
+    onSuccess?: () => void,
+  ): Promise<boolean> {
+    const result = await this.ensureBotActionGate().runQueued(
+      queueKey,
+      actionKey,
       work,
       (error: BotActionError): void => {
         const message = formatBotActionFailure(failureLead, error, language);
@@ -6395,22 +6427,32 @@ export class AppStore {
     }
   }
 
-  /** `answers` is false for a call that takes back what was allowed: that is no request that waits. */
-  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
-    answers: boolean = true): Promise<boolean> {
+  private async callSessionRequestOutcome(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
+    answers: boolean = true): Promise<AnswerOutcome> {
     this.clearIssue(sessionId);
     try {
       await target.client.call(request);
-      return true;
+      return {};
     } catch (error) {
       const code = (error as HostCallError)?.code;
       if (code === 'not_found') {
         if (answers) this.requestWasGone(sessionId);
-        return true;
+        return { gone: true };
       }
       this.issue(sessionId, 'action');
-      return false;
+      const msg = (error as Error)?.message;
+      const raw = (msg !== undefined && msg.length > 0)
+        ? msg
+        : (code !== undefined && code.length > 0 ? code : 'Request failed');
+      return { failure: raw };
     }
+  }
+
+  /** `answers` is false for a call that takes back what was allowed: that is no request that waits. */
+  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
+    answers: boolean = true): Promise<boolean> {
+    const outcome = await this.callSessionRequestOutcome(sessionId, target, request, answers);
+    return outcome.failure === undefined;
   }
 
   isBotWorkDirectRestricted(fullSessionId: string): boolean {
@@ -6533,7 +6575,10 @@ export class AppStore {
               refused?.(fallbackErr as Error);
               this.issue(sessionId, 'action');
               const fbMsg = (fallbackErr as Error)?.message;
-              return { failure: fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed' };
+              const fbRaw = (fbMsg !== undefined && fbMsg.length > 0)
+                ? fbMsg
+                : (fbCode !== undefined && fbCode.length > 0 ? fbCode : 'Request failed');
+              return { failure: fbRaw };
             }
           }
         }
@@ -6542,12 +6587,15 @@ export class AppStore {
       refused?.(error as Error);
       this.issue(sessionId, 'action');
       const msg = (error as Error)?.message;
-      return { failure: msg !== undefined && msg.length > 0 ? msg : 'Request failed' };
+      const raw = (msg !== undefined && msg.length > 0)
+        ? msg
+        : (code !== undefined && code.length > 0 ? code : 'Request failed');
+      return { failure: raw };
     }
   }
 
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string,
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
@@ -6556,6 +6604,7 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
   /**
@@ -6868,7 +6917,7 @@ export class AppStore {
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[],
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'questions',
@@ -6877,6 +6926,7 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
   /**
@@ -6904,7 +6954,7 @@ export class AppStore {
   }
 
   async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>,
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'mcp_ask',
@@ -6913,6 +6963,7 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
   async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
@@ -7170,19 +7221,17 @@ export class AppStore {
     label?: string,
     summary?: string,
     payload?: GenUiStateMap,
-  ): Promise<void> {
+  ): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(
-        sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
-    }
+    if (target === undefined) return { failure: 'Computer is offline' };
+    return this.callSessionRequestOutcome(
+      sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
   }
 
-  async genUiDismiss(sessionId: string, entryId: string): Promise<void> {
+  async genUiDismiss(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
   }
 
   async genUiPromote(sessionId: string, entryId: string): Promise<string | undefined> {

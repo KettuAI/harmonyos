@@ -220,17 +220,22 @@ export struct BotChannelEntryPage {
     }
   }
 
+  private bindingQueueKey(): string {
+    return `bot:channelBindQueue:${this.hostId}/${this.botId}/${this.channelKey}`;
+  }
+
   private actionKey(suffix: string): string {
     return `bot:channel:${this.hostId}/${this.botId}/${this.channelKey}:${suffix}`;
   }
 
   private patchBinding(
     patch: BotChannelBindingPatch,
+    keySuffix: string,
     lead: string = botActionFailedLead('channel_setting', this.lang()),
-    keySuffix: string = 'binding',
   ): Promise<boolean> {
     if (!this.online()) return Promise.resolve(false);
-    return this.store.runBotAction(
+    return this.store.runQueuedBotAction(
+      this.bindingQueueKey(),
       this.actionKey(keySuffix),
       lead,
       this.lang(),
@@ -376,7 +381,11 @@ export struct BotChannelEntryPage {
       enabled: canEdit,
       action: (): void => {
         if (this.online()) {
-          void this.patchBinding({ hasProject: true, project: null }, botActionFailedLead('webhook_project', this.lang()), 'project');
+          void this.patchBinding(
+            { hasProject: true, project: null },
+            'project:__none__',
+            botActionFailedLead('webhook_project', this.lang()),
+          );
         }
       },
     }];
@@ -390,7 +399,11 @@ export struct BotChannelEntryPage {
         enabled: canEdit,
         action: (): void => {
           if (this.online()) {
-            void this.patchBinding({ hasProject: true, project: proj }, botActionFailedLead('webhook_project', this.lang()), 'project');
+            void this.patchBinding(
+              { hasProject: true, project: proj },
+              `project:${proj.hostId ?? ''}:${proj.path}`,
+              botActionFailedLead('webhook_project', this.lang()),
+            );
           }
         },
       });
@@ -924,8 +937,8 @@ export struct BotChannelEntryPage {
                   track: this.palette.track,
                   onSet: (val: boolean): Promise<boolean> => this.patchBinding(
                     { enabled: val },
-                    botActionFailedLead(val ? 'channel_enable' : 'channel_disable', this.lang()),
                     'enabled',
+                    botActionFailedLead(val ? 'channel_enable' : 'channel_disable', this.lang()),
                   ),
                 });
               }
@@ -952,7 +965,9 @@ export struct BotChannelEntryPage {
                   hPadding: 6,
                   useFullTitle: true,
                   disabled: !this.online(),
-                  onSelect: (lvl: BotGrantLevel): void => { void this.patchBinding({ maxLevel: lvl }); },
+                  onSelect: (lvl: BotGrantLevel): void => {
+                    void this.patchBinding({ maxLevel: lvl }, `maxLevel:${lvl}`);
+                  },
                 });
               }
               .width('100%')
@@ -978,7 +993,9 @@ export struct BotChannelEntryPage {
                   vPadding: 6,
                   hPadding: 6,
                   disabled: !this.online(),
-                  onSelect: (mode: string): void => { void this.patchBinding({ replyMode: mode }); },
+                  onSelect: (mode: string): void => {
+                    void this.patchBinding({ replyMode: mode }, `replyMode:${mode}`);
+                  },
                 });
               }
               .width('100%')
@@ -1004,7 +1021,9 @@ export struct BotChannelEntryPage {
                   vPadding: 6,
                   hPadding: 6,
                   disabled: !this.online(),
-                  onSelect: (len: string): void => { void this.patchBinding({ replyLength: len }); },
+                  onSelect: (len: string): void => {
+                    void this.patchBinding({ replyLength: len }, `replyLength:${len}`);
+                  },
                 });
               }
               .width('100%')
@@ -1029,8 +1048,8 @@ export struct BotChannelEntryPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
-              .enabled(this.online() && !this.store.isBotActionBusy(this.actionKey('project')))
-              .opacity(this.online() && !this.store.isBotActionBusy(this.actionKey('project')) ? 1 : 0.45)
+              .enabled(this.online())
+              .opacity(this.online() ? 1 : 0.45)
               .bindMenu(this.ProjectPickerMenu);
             }
             .width('100%')

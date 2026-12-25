@@ -32,10 +32,17 @@ test('botActionFailedLead explains the real remaining state in English and Chine
   assert.match(resumeZh, /暂停/);
 
   assert.match(botActionFailedLead('group_remove', 'en'), /still joined/i);
+  assert.match(botActionFailedLead('group_decline', 'zh-CN'), /群聊/);
+  assert.match(botActionFailedLead('group_join', 'zh-CN'), /群聊/);
+  assert.match(botActionFailedLead('group_remove', 'zh-CN'), /群聊/);
+  assert.ok(!botActionFailedLead('group_remove', 'zh-CN').includes('群组'));
   assert.match(botActionFailedLead('webhook_enable', 'en'), /still off/i);
   assert.match(botActionFailedLead('webhook_disable', 'en'), /still on/i);
-  assert.match(botActionFailedLead('channel_enable', 'zh-CN'), /关闭/);
-  assert.match(botActionFailedLead('channel_disable', 'zh-CN'), /开启/);
+  assert.match(botActionFailedLead('channel_enable', 'zh-CN'), /渠道.*关闭/);
+  assert.match(botActionFailedLead('channel_disable', 'zh-CN'), /渠道.*开启/);
+  assert.match(botActionFailedLead('channel_disconnect', 'zh-CN'), /渠道.*连接/);
+  assert.match(botActionFailedLead('channel_setting', 'zh-CN'), /渠道/);
+  assert.ok(!botActionFailedLead('channel_enable', 'zh-CN').includes('频道'));
   assert.match(botActionFailedLead('bot_restore_chat', 'en'), /still archived/i);
   assert.equal(botActionFailedLead('bot_unarchive_tasks', 'en', '', 1), 'Task is still dismissed.');
   assert.equal(botActionFailedLead('bot_unarchive_tasks', 'en', '', 3), '3 tasks are still dismissed.');
@@ -44,12 +51,10 @@ test('botActionFailedLead explains the real remaining state in English and Chine
   assert.equal(botActionFailedLead('bot_reveal_file', 'zh-CN', 'Studio Mac'), '无法在 Studio Mac 上显示该文件。');
 });
 
-test('formatBotActionFailure maps raw error tokens through friendlyErrorWords without leaking raw codes', () => {
-  const tokens = [
+test('formatBotActionFailure maps definite errors with assertive leads and uses uncertain wording on timeout or mid-flight disconnect', () => {
+  const definiteTokens = [
     'offline',
     'Host is offline',
-    'host_restarted',
-    'timeout',
     'unavailable',
     'unknown_method',
     'unauthorized',
@@ -59,7 +64,7 @@ test('formatBotActionFailure maps raw error tokens through friendlyErrorWords wi
     'request_failed',
   ];
 
-  for (const token of tokens) {
+  for (const token of definiteTokens) {
     const en = formatBotActionFailure(botActionFailedLead('unbind_owner', 'en'), new Error(token), 'en');
     const zh = formatBotActionFailure(botActionFailedLead('unbind_owner', 'zh-CN'), new Error(token), 'zh-CN');
     assert.match(en, /still paired/i);
@@ -69,10 +74,45 @@ test('formatBotActionFailure maps raw error tokens through friendlyErrorWords wi
     assert.ok(!zh.toLowerCase().includes(token.toLowerCase()), `ZH leaked raw token for ${token}: ${zh}`);
   }
 
-  // Coded error with empty message still maps cleanly.
-  const coded = Object.assign(new Error(''), { code: 'host_restarted' });
+  // Timeout errors must not assert the old state still holds.
+  const timeoutErrors = [
+    new Error('Host response timed out'),
+    new Error('timeout'),
+    new Error('timeout: 15000ms'),
+    Object.assign(new Error(''), { code: 'timeout' }),
+  ];
+  for (const err of timeoutErrors) {
+    const en = formatBotActionFailure(botActionFailedLead('bot_delete', 'en'), err, 'en');
+    const zh = formatBotActionFailure(botActionFailedLead('bot_delete', 'zh-CN'), err, 'zh-CN');
+    assert.ok(!/was not deleted/i.test(en), `EN asserted state on timeout: ${en}`);
+    assert.match(en, /may have already taken effect/i);
+    assert.match(en, /timed out/i);
+    assert.ok(!zh.includes('未被删除'), `ZH asserted state on timeout: ${zh}`);
+    assert.match(zh, /可能已经生效/);
+    assert.match(zh, /超时/);
+  }
+
+  // Mid-flight disconnects must not assert the old state still holds.
+  const disconnectErrors = [
+    new Error('host_restarted'),
+    new Error('connection_lost'),
+    Object.assign(new Error(''), { code: 'host_restarted' }),
+  ];
+  for (const err of disconnectErrors) {
+    const en = formatBotActionFailure(botActionFailedLead('bot_pause', 'en'), err, 'en');
+    const zh = formatBotActionFailure(botActionFailedLead('bot_pause', 'zh-CN'), err, 'zh-CN');
+    assert.ok(!/still running/i.test(en), `EN asserted state on disconnect: ${en}`);
+    assert.match(en, /may have already taken effect/i);
+    assert.match(en, /connection dropped/i);
+    assert.ok(!zh.includes('仍在运行'), `ZH asserted state on disconnect: ${zh}`);
+    assert.match(zh, /可能已经生效/);
+    assert.match(zh, /连接中断/);
+  }
+
+  // Coded definite error with empty message keeps assertive lead + localized reason.
+  const coded = Object.assign(new Error(''), { code: 'unavailable' });
   const enCoded = formatBotActionFailure(botActionFailedLead('bot_pause', 'en'), coded, 'en');
-  assert.match(enCoded, /Bot is still running\..*connection.*broke/i);
+  assert.match(enCoded, /Bot is still running\..*temporarily unavailable/i);
 
   // Human-readable server reason passes through alongside the lead.
   const custom = formatBotActionFailure(
@@ -97,22 +137,30 @@ test('formatBotBatchFailure produces one counted message for partial or full bat
   const [oneEn, manyEn] = idleBotsDeleteBatchLeads('en');
   const [oneZh, manyZh] = idleBotsDeleteBatchLeads('zh-CN');
 
-  assert.equal(formatBotBatchFailure(0, oneEn, manyEn, new Error('timeout'), 'en'), '');
+  assert.equal(formatBotBatchFailure(0, oneEn, manyEn, new Error('unavailable'), 'en'), '');
   assert.equal(
-    formatBotBatchFailure(1, oneEn, manyEn, new Error('timeout'), 'en'),
-    '1 idle Bot could not be deleted. This computer took too long to answer. Try again.',
+    formatBotBatchFailure(1, oneEn, manyEn, new Error('unavailable'), 'en'),
+    '1 idle Bot could not be deleted. This computer is temporarily unavailable. Try again in a moment.',
   );
   assert.equal(
     formatBotBatchFailure(3, oneEn, manyEn, new Error('Host is offline'), 'en'),
     '3 idle Bots could not be deleted. This computer is not connected. Try again once it is back online.',
   );
   assert.equal(
-    formatBotBatchFailure(2, oneZh, manyZh, new Error('host_restarted'), 'zh-CN'),
-    '2 个闲置 Bot 未能删除。等待回应时与这台电脑的连接中断了，请重试。',
+    formatBotBatchFailure(2, oneZh, manyZh, new Error('unavailable'), 'zh-CN'),
+    '2 个闲置 Bot 未能删除。这台电脑暂时无法处理这个请求，请稍后再试。',
   );
 
+  // Batch timeout uses uncertain wording rather than claiming items were not deleted.
+  const batchTimeoutZh = formatBotBatchFailure(2, oneZh, manyZh, new Error('Host response timed out'), 'zh-CN');
+  assert.ok(!batchTimeoutZh.includes('未能删除'));
+  assert.match(batchTimeoutZh, /可能已经生效/);
+
   const [keepOneEn, keepManyEn] = idleBotsKeepBatchLeads('en');
-  assert.match(formatBotBatchFailure(2, keepOneEn, keepManyEn, new Error('timeout'), 'en'), /^2 idle Bot reminders could not be dismissed\./);
+  assert.match(
+    formatBotBatchFailure(2, keepOneEn, keepManyEn, new Error('unavailable'), 'en'),
+    /^2 idle Bot reminders could not be dismissed\./,
+  );
 });
 
 test('ActionInFlightGate blocks duplicate taps while an action is running and releases afterwards', async () => {
@@ -178,7 +226,7 @@ test('ActionInFlightGate.runBatch aggregates partial failures into one counted o
   const gate = new ActionInFlightGate();
   const bots = [
     { id: 'b1', fail: false },
-    { id: 'b2', fail: true, err: new Error('timeout') },
+    { id: 'b2', fail: true, err: new Error('unavailable') },
     { id: 'b3', fail: true, err: new Error('offline') },
   ];
 
@@ -197,7 +245,7 @@ test('ActionInFlightGate.runBatch aggregates partial failures into one counted o
   const [oneEn, manyEn] = idleBotsDeleteBatchLeads('en');
   assert.equal(
     formatBotBatchFailure(outcome.failed, oneEn, manyEn, outcome.firstError, 'en'),
-    '2 idle Bots could not be deleted. This computer took too long to answer. Try again.',
+    '2 idle Bots could not be deleted. This computer is temporarily unavailable. Try again in a moment.',
   );
 
   // Weighted batch counts bots per host when dismissing idle bots across hosts.
@@ -232,4 +280,108 @@ test('SwitchHold rolls a failed switch flip back to its old state without trigge
 
   // ArkUI fires onChange(true) when moving back -> treated as no flip (0).
   assert.equal(hold.flip(true, true), 0);
+});
+
+test('ActionInFlightGate.runQueued serializes distinct settings with fresh state, continues after failure, and deduplicates repeat taps', async () => {
+  const gate = new ActionInFlightGate();
+  const queueKey = 'bot:settingsQueue:h1/b1';
+  let botNotify = { waiting: true, done: true, failed: true };
+  const sent = [];
+  let releaseFirst = () => {};
+
+  // First setting starts and stays in flight.
+  const firstPromise = gate.runQueued(
+    queueKey,
+    'notify-waiting',
+    async () => {
+      const payload = { ...botNotify, waiting: false };
+      sent.push({ kind: 'waiting', payload });
+      await new Promise((resolve) => { releaseFirst = resolve; });
+      botNotify = payload;
+    },
+    () => {},
+  );
+
+  // Wait one microtask so the first action has entered its work().
+  await Promise.resolve();
+  assert.equal(sent.length, 1);
+  assert.equal(gate.isBusy('notify-waiting'), true);
+
+  // Double-tap on the same setting is deduplicated.
+  const dupFirst = await gate.runQueued(
+    queueKey,
+    'notify-waiting',
+    async () => {
+      sent.push({ kind: 'waiting-dup', payload: { ...botNotify, waiting: false } });
+    },
+    () => {},
+  );
+  assert.equal(dupFirst.status, 'skipped');
+  assert.equal(sent.length, 1);
+
+  // Second distinct setting submitted while first is still in flight is queued, NOT dropped.
+  const secondPromise = gate.runQueued(
+    queueKey,
+    'notify-done',
+    async () => {
+      const payload = { ...botNotify, done: false };
+      sent.push({ kind: 'done', payload });
+      botNotify = payload;
+    },
+    () => {},
+  );
+  assert.equal(gate.isBusy('notify-done'), true);
+
+  // Double-tap on the queued second setting is also deduplicated.
+  const dupSecond = await gate.runQueued(
+    queueKey,
+    'notify-done',
+    async () => {
+      sent.push({ kind: 'done-dup', payload: { ...botNotify, done: false } });
+    },
+    () => {},
+  );
+  assert.equal(dupSecond.status, 'skipped');
+  assert.equal(sent.length, 1, 'second setting waits until first finishes so it reads fresh state');
+
+  releaseFirst();
+  const [r1, r2] = await Promise.all([firstPromise, secondPromise]);
+  assert.equal(r1.status, 'ok');
+  assert.equal(r2.status, 'ok');
+  assert.equal(sent.length, 2);
+  assert.deepEqual(sent[0].payload, { waiting: false, done: true, failed: true });
+  assert.deepEqual(sent[1].payload, { waiting: false, done: false, failed: true });
+  assert.deepEqual(botNotify, { waiting: false, done: false, failed: true });
+
+  // When the first queued setting fails, its error is reported and the second still runs cleanly.
+  const errors = [];
+  const afterFailSent = [];
+  let releaseFail = () => {};
+  const failFirst = gate.runQueued(
+    queueKey,
+    'limit-concurrent-2',
+    async () => {
+      afterFailSent.push('first');
+      await new Promise((resolve) => { releaseFail = resolve; });
+      throw new Error('unavailable');
+    },
+    (err) => { errors.push(err); },
+  );
+  const runSecond = gate.runQueued(
+    queueKey,
+    'limit-daily-10',
+    async () => {
+      afterFailSent.push('second');
+    },
+    (err) => { errors.push(err); },
+  );
+  await Promise.resolve();
+  releaseFail();
+  const [f1, f2] = await Promise.all([failFirst, runSecond]);
+  assert.equal(f1.status, 'failed');
+  assert.equal(f2.status, 'ok');
+  assert.deepEqual(afterFailSent, ['first', 'second']);
+  assert.equal(errors.length, 1);
+  assert.equal(gate.isBusy('limit-concurrent-2'), false);
+  assert.equal(gate.isBusy('limit-daily-10'), false);
 });

@@ -63,7 +63,9 @@ import type {
   QuestionAnswer,
   ReviewView,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import { botActionFailedLead, formatBotActionFailure } from '../state/BotActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem } from '../state/RequestStore';
@@ -295,12 +297,29 @@ export struct OverviewDetailPage {
   }
 
   /** Sends an answer given on a card of the page, then moves on. */
-  private async answerOnCard(item: UnifiedReviewItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
+  private acceptCardAnswer(outcome: AnswerOutcome): boolean {
+    if (outcome.gone === true) return false;
+    if (outcome.failure !== undefined && outcome.failure.length > 0) {
+      this.store.showToast(
+        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), outcome.failure, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+      return false;
+    }
+    return true;
+  }
+
+  private async answerOnCard(item: UnifiedReviewItem, send: (check: AnswerCheck) => Promise<boolean>): Promise<void> {
     if (this.submitting || !this.mayAnswer(item)) return;
     this.submitting = true;
     try {
-      await send(this.checkFor(item));
-      this.advanceAfterResolve(item.key);
+      const ok = await send(this.checkFor(item));
+      if (ok) {
+        this.advanceAfterResolve(item.key);
+      }
     } catch (err) {
       if (!(err instanceof AnswerNotShown)) throw err as Error;
     } finally {
@@ -462,7 +481,10 @@ export struct OverviewDetailPage {
         this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
-        this.store.showToast(err);
+        const message = err === this.store.requestsGoneText()
+          ? err
+          : formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err, this.lang);
+        this.store.showToast(message, '', undefined, 'alert', 4.5);
         return;
       }
       this.store.markRequestAnsweredOptimistically(need.sessionId, need.request?.id);
@@ -539,7 +561,10 @@ export struct OverviewDetailPage {
         this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
-        this.store.showToast(err);
+        const message = err === this.store.requestsGoneText()
+          ? err
+          : formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err, this.lang);
+        this.store.showToast(message, '', undefined, 'alert', 4.5);
         return;
       }
       this.store.markRequestAnsweredOptimistically(need.sessionId, need.request?.id);
@@ -608,8 +633,13 @@ export struct OverviewDetailPage {
       this.finishBotDelivery(item, req, action, overviewStrings(this.lang).toastBotDeliveryDone);
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      const msg = (err as Error)?.message ?? 'Request failed';
-      this.store.showToast(msg);
+      this.store.showToast(
+        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.endSubmitting();
     }
@@ -676,8 +706,13 @@ export struct OverviewDetailPage {
       this.advanceAfterResolve(item.key);
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      const errMsg = (err as Error)?.message ?? 'Request failed';
-      this.store.showToast(errMsg);
+      this.store.showToast(
+        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.endSubmitting();
     }
@@ -1227,9 +1262,11 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.submitQuestion(need.sessionId!, requestId, answers, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.submitQuestion(need.sessionId!, requestId, answers, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
       });
     } else if (req !== undefined && req.kind === 'mcp_ask' && req.entry?.permission !== undefined && need.sessionId !== undefined) {
@@ -1241,14 +1278,18 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.submitElicitationForm(need.sessionId!, requestId, values, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.submitElicitationForm(need.sessionId!, requestId, values, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
         onRespondOption: (requestId: string, optionId: string): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.resolvePermission(need.sessionId!, requestId, optionId, undefined, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.resolvePermission(need.sessionId!, requestId, optionId, undefined, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
       });
     } else if (req !== undefined && req.kind === 'bot_channel_reply' && req.entry?.botChannelReply !== undefined) {
@@ -1289,12 +1330,15 @@ export struct OverviewDetailPage {
           state: GenUiStateMap,
           label?: string,
           summary?: string,
-        ): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-          await sendAnswer(entryId, check, (): Promise<void> =>
+        ): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+          const outcome = await sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
             this.store.genUiSubmit(need.sessionId!, entryId, action, state, label, summary));
+          return this.acceptCardAnswer(outcome);
         }),
-        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-          await sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(need.sessionId!, entryId));
+        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+          const outcome = await sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
+            this.store.genUiDismiss(need.sessionId!, entryId));
+          return this.acceptCardAnswer(outcome);
         }),
         onPromote: (entryId: string): Promise<string | undefined> =>
           this.store.genUiPromote(need.sessionId!, entryId),

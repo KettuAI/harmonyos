@@ -141,7 +141,7 @@ export struct BotNeedsApprovalCard {
     this.busy = true;
     try {
       await this.store.runBotAction(
-        `bot:approvalCard:${ask.fullSessionId}/${ask.requestId}`,
+        `bot:approval:${ask.fullSessionId}/${ask.requestId}`,
         botActionFailedLead('bot_answer_request', this.lang),
         this.lang,
         async (): Promise<void> => {
@@ -495,7 +495,7 @@ export struct BotWorkApprovalDock {
     this.busy = true;
     try {
       await this.store.runBotAction(
-        `bot:approvalDock:${ask.fullSessionId}/${ask.requestId}`,
+        `bot:approval:${ask.fullSessionId}/${ask.requestId}`,
         botActionFailedLead('bot_answer_request', this.lang),
         this.lang,
         async (): Promise<void> => {
