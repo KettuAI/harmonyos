@@ -143,7 +143,7 @@ export interface ProvidersThemesCopy {
   sshServerDetailTitle: string;
   sshProbeVerify: string;
   sshProbing: string;
-  sshAliasLabel: string;
+  sshNameLabel: string;
   sshHostLabel: string;
   sshPortLabel: string;
   sshUsernameLabel: string;
@@ -180,6 +180,27 @@ export interface ProvidersThemesCopy {
   sshAuditExported: string;
   sshAuditEmpty: string;
   sshAuditFilterAll: string;
+  sshLoadFailed: string;
+  sshPortInvalid: string;
+  sshConfigSignIn: string;
+  sshCheckSignInFailed: string;
+  sshCheckGitOnly: string;
+  sshCheckUnreachable: string;
+  sshCheckFailed: string;
+  sshCheckEmpty: string;
+  sshCredKeyFile: string;
+  sshCredKeyFilePath: string;
+  sshCredPasswordPlaceholder: string;
+  sshCredSocketPath: string;
+  sshAgentSystem: string;
+  sshAgentCustom: string;
+  sshAuditGrant: string;
+  sshAuditRevoke: string;
+  sshAuditReadFile: string;
+  sshAuditExec: string;
+  sshAuditListPorts: string;
+  sshAuditPortForward: string;
+  sshAuditBlocked: string;
 
   // Cloud Sync
   syncTitle: string;
@@ -464,7 +485,7 @@ const EN: ProvidersThemesCopy = {
   sshServerDetailTitle: 'SSH Server',
   sshProbeVerify: 'Probe & verify host key',
   sshProbing: 'Probing…',
-  sshAliasLabel: 'Alias',
+  sshNameLabel: 'Name',
   sshHostLabel: 'Host',
   sshPortLabel: 'Port',
   sshUsernameLabel: 'Username',
@@ -492,15 +513,36 @@ const EN: ProvidersThemesCopy = {
   sshCredPassword: 'Password',
   sshCredKey: 'Private key',
   sshCredAgent: 'SSH agent',
-  sshCredSecretPlaceholder: 'Paste private key or password…',
+  sshCredSecretPlaceholder: 'Paste private key…',
   sshCredPassphrasePlaceholder: 'Key passphrase (optional)',
   sshCredRotateHint: 'Leave secret empty to keep the existing encrypted credential.',
   sshAuditTitle: 'SSH Audit Log',
   sshAuditSearchPlaceholder: 'Filter by server, command, or agent…',
-  sshAuditExport: 'Copy JSONL',
+  sshAuditExport: 'Copy whole log',
   sshAuditExported: 'Copied audit log JSONL',
   sshAuditEmpty: 'No SSH audit records match this filter.',
   sshAuditFilterAll: 'All',
+  sshLoadFailed: 'Couldn’t read this computer’s SSH servers',
+  sshPortInvalid: 'The port has to be a number from 1 to 65535.',
+  sshConfigSignIn: 'The computer’s SSH config',
+  sshCheckSignInFailed: 'Sign-in failed',
+  sshCheckGitOnly: 'Git only',
+  sshCheckUnreachable: 'Unreachable',
+  sshCheckFailed: 'Check failed',
+  sshCheckEmpty: 'The computer checked nothing. Refresh the list and try again.',
+  sshCredKeyFile: 'Key file',
+  sshCredKeyFilePath: 'Path of the key on the computer, like ~/.ssh/id_ed25519',
+  sshCredPasswordPlaceholder: 'Password',
+  sshCredSocketPath: 'Agent socket path on the computer',
+  sshAgentSystem: 'System',
+  sshAgentCustom: 'Custom',
+  sshAuditGrant: 'Access given',
+  sshAuditRevoke: 'Access taken back',
+  sshAuditReadFile: 'File read',
+  sshAuditExec: 'Command',
+  sshAuditListPorts: 'Ports listed',
+  sshAuditPortForward: 'Port forward',
+  sshAuditBlocked: 'Blocked',
 
   syncTitle: 'Cloud Sync',
   syncStatusCardTitle: 'End-to-End Encrypted Sync',
@@ -780,7 +822,7 @@ const ZH: ProvidersThemesCopy = {
   sshServerDetailTitle: 'SSH 服务器',
   sshProbeVerify: '探测并验证主机指纹',
   sshProbing: '探测中…',
-  sshAliasLabel: '别名',
+  sshNameLabel: '名称',
   sshHostLabel: '主机地址',
   sshPortLabel: '端口',
   sshUsernameLabel: '用户名',
@@ -808,15 +850,36 @@ const ZH: ProvidersThemesCopy = {
   sshCredPassword: '密码',
   sshCredKey: '私钥',
   sshCredAgent: 'SSH Agent',
-  sshCredSecretPlaceholder: '粘贴私钥内容或密码…',
+  sshCredSecretPlaceholder: '粘贴私钥内容…',
   sshCredPassphrasePlaceholder: '私钥口令（可选）',
   sshCredRotateHint: '留空则保留现有加密凭据不变。',
   sshAuditTitle: 'SSH 审计日志',
   sshAuditSearchPlaceholder: '按服务器、命令或智能体筛选…',
-  sshAuditExport: '复制 JSONL',
+  sshAuditExport: '复制全部日志',
   sshAuditExported: '已复制审计日志 JSONL',
   sshAuditEmpty: '没有符合筛选条件的 SSH 审计记录。',
   sshAuditFilterAll: '全部',
+  sshLoadFailed: '读不到这台电脑的 SSH 服务器',
+  sshPortInvalid: '端口要填 1 到 65535 之间的数字。',
+  sshConfigSignIn: '用电脑的 SSH 配置',
+  sshCheckSignInFailed: '登录失败',
+  sshCheckGitOnly: '仅限 Git',
+  sshCheckUnreachable: '连不上',
+  sshCheckFailed: '检查失败',
+  sshCheckEmpty: '电脑没有检查任何服务器，请刷新列表后再试。',
+  sshCredKeyFile: '密钥文件',
+  sshCredKeyFilePath: '密钥在电脑上的路径，如 ~/.ssh/id_ed25519',
+  sshCredPasswordPlaceholder: '密码',
+  sshCredSocketPath: '代理套接字在电脑上的路径',
+  sshAgentSystem: '系统',
+  sshAgentCustom: '自定义',
+  sshAuditGrant: '授予访问',
+  sshAuditRevoke: '收回访问',
+  sshAuditReadFile: '读取文件',
+  sshAuditExec: '运行命令',
+  sshAuditListPorts: '查看端口',
+  sshAuditPortForward: '端口转发',
+  sshAuditBlocked: '已拦截',
 
   syncTitle: '云同步',
   syncStatusCardTitle: '端到端加密同步',
