@@ -18,7 +18,7 @@ import type {
 } from '@kettu/kit';
 import { pasteboard } from '@kit.BasicServicesKit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import { friendlyErrorWords } from '../state/ErrorWords';
+import { friendlyErrorWords, friendlyServiceErrorWords } from '../state/ErrorWords';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { parseMarketWireEvent } from '../state/McpProtocol';
 import { mcpStrings, McpStrings } from '../theme/McpStrings';
@@ -864,7 +864,7 @@ export struct McpConnectSheet {
         this.onConnected();
       }
     } catch (err) {
-      this.errorText = friendlyErrorWords(err, this.lang);
+      this.errorText = friendlyServiceErrorWords(err, this.lang, 'mcp');
     } finally {
       this.loading = false;
     }

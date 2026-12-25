@@ -152,7 +152,7 @@ export struct HarnessLogSheet {
       .width('100%');
 
       if (this.task.message !== undefined && this.task.message.length > 0) {
-        Text(friendlyErrorWords(this.task.message, this.language))
+        Text(this.task.message)
           .fontSize(scaledFont(13, this.textSizeIndex))
           .fontColor(this.task.status === 'failed' ? this.palette.dangerStrong : this.palette.ink2)
           .width('100%');

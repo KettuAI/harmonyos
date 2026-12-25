@@ -86,7 +86,11 @@ test('#343-2 to #343-6: layout fixes at largest text size and sheet heights', ()
   assert.ok(verifyBlock.includes('.layoutWeight(1)'), 'VerifyHostKeysSheet Scroll should use layoutWeight(1)');
 });
 
-test('#337-4 & #343-1: ToastOverlay routes messages through friendlyErrorWords', () => {
+test('#337-4 & #343-1: ToastOverlay routes messages through case-sensitive friendlyToastErrorWords and HarnessLogSheet preserves installer output', () => {
   const toast = read('entry/src/main/ets/components/ToastOverlay.ets');
-  assert.match(toast, /friendlyErrorWords\(/);
+  assert.match(toast, /friendlyToastErrorWords\(/);
+  assert.ok(!toast.includes('friendlyErrorWords('), 'ToastOverlay must not use broad friendlyErrorWords');
+
+  const harness = read('entry/src/main/ets/components/AgentKeySheet.ets');
+  assert.match(harness, /Text\(this\.task\.message\)/);
 });

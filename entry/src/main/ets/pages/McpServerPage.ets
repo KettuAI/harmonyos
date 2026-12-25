@@ -44,7 +44,7 @@ import { McpTerminalSheet, McpTerminalSheetMode } from '../components/McpTermina
 import { McpToolReviewSheet } from '../components/McpToolReviewSheet';
 import { TurnDots } from '../components/TurnDots';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import { friendlyErrorWords } from '../state/ErrorWords';
+import { friendlyServiceErrorWords } from '../state/ErrorWords';
 import type { HostWireEvent, LiveAgent } from '../state/LiveSessions';
 import { buildMcpStopInstanceParams, parseMarketWireEvent } from '../state/McpProtocol';
 import { MarketplaceStrings, marketplaceStrings } from '../theme/MarketplaceStrings';
@@ -279,7 +279,7 @@ export struct McpServerPage {
       }
       this.lastCallAt = latest;
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.loading = false;
     }
@@ -323,7 +323,7 @@ export struct McpServerPage {
       if (res !== null) this.check = res;
       await this.refreshInsights();
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.checking = false;
     }
@@ -339,7 +339,7 @@ export struct McpServerPage {
       const list = await this.store.fetchMcpCalls(this.hostId, this.serverId, this.callsFailedOnly, since, this.callsQuery);
       if (this.alive) this.calls = list;
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.callsLoading = false;
     }
@@ -355,7 +355,7 @@ export struct McpServerPage {
         this.selectedLogInstance = list[0].instance;
       }
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.logsLoading = false;
     }
@@ -371,7 +371,7 @@ export struct McpServerPage {
       this.server = updated;
       if (toastMsg !== undefined && toastMsg.length > 0) this.store.showToast(toastMsg);
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.saving = false;
     }
@@ -435,7 +435,7 @@ export struct McpServerPage {
             if (this.alive) {
               this.errorText = isUnsupportedTerminalSettingError(msg)
                 ? this.mks().installedTerminalUnsupportedHost.replace('{host}', this.hostName())
-                : friendlyErrorWords(err, this.strings.language);
+                : friendlyServiceErrorWords(err, this.strings.language, 'mcp');
             }
           } finally {
             if (this.alive) this.saving = false;
@@ -463,7 +463,7 @@ export struct McpServerPage {
           this.errorText = hint;
           this.store.showToast(hint, '', undefined, 'alert');
         } else {
-          this.errorText = friendlyErrorWords(err, this.strings.language);
+          this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
         }
         // 保存失败时回弹开关视觉状态，不污染服务器配置
         this.terminalToggleRevision++;
@@ -543,7 +543,7 @@ export struct McpServerPage {
       const list = await this.store.fetchMcpInstances(this.hostId, this.serverId);
       if (this.alive) this.instances = list;
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     }
   }
 
@@ -553,7 +553,7 @@ export struct McpServerPage {
       const map = await this.store.fetchMcpConnections(this.hostId);
       if (this.alive) this.connection = map[this.serverId];
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     }
   }
 
@@ -565,7 +565,7 @@ export struct McpServerPage {
       this.store.showToast(this.ms().serverRemoved);
       this.onBack();
     } catch (err) {
-      if (this.alive) this.errorText = friendlyErrorWords(err, this.strings.language);
+      if (this.alive) this.errorText = friendlyServiceErrorWords(err, this.strings.language, 'mcp');
     } finally {
       if (this.alive) this.saving = false;
     }
