@@ -246,6 +246,11 @@ export struct SessionDetailPage {
   @State focusedFieldId: string = '';
   private viewportHeight: number = 0;
   private fieldScrolledAway: boolean = false;
+  private touchActive: boolean = false;
+  private touchDragging: boolean = false;
+  private touchStartY: number = 0;
+  private userScrollGesture: boolean = false;
+  private revealingFocusedField: boolean = false;
   private searchTimer: number = -1;
   private findTimer: number = -1;
   private toastTimer: number = -1;
@@ -417,6 +422,10 @@ export struct SessionDetailPage {
     this.continueCancelledLocally = false;
     this.focusedFieldId = '';
     this.fieldScrolledAway = false;
+    this.touchActive = false;
+    this.touchDragging = false;
+    this.userScrollGesture = false;
+    this.revealingFocusedField = false;
     clearTimeout(this.revealTimer);
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
@@ -589,10 +598,53 @@ export struct SessionDetailPage {
     this.cancelSearch();
     this.focusedFieldId = '';
     this.fieldScrolledAway = false;
+    this.userScrollGesture = false;
     clearTimeout(this.revealTimer);
     this.followReplies = true;
     this.hasNewBelow = false;
     this.toBottom();
+  }
+
+  private onTranscriptTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.cancelSearch();
+      this.touchActive = true;
+      this.touchDragging = false;
+      this.touchStartY = event.touches.length > 0 ? event.touches[0].y : 0;
+    } else if (event.type === TouchType.Move) {
+      if (this.touchActive && !this.touchDragging && event.touches.length > 0) {
+        if (Math.abs(event.touches[0].y - this.touchStartY) >= 8) {
+          this.touchDragging = true;
+          this.userScrollGesture = true;
+        }
+      }
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.touchActive = false;
+      this.touchDragging = false;
+    }
+  }
+
+  private willScroll(y: number, state: ScrollState, source: ScrollSource): void | OffsetResult {
+    if (this.searching || this.revealingFocusedField) return;
+    if (!this.focusedFieldId || this.focusedFieldId.length === 0 || this.fieldScrolledAway) return;
+    if (source === ScrollSource.DRAG || source === ScrollSource.OTHER_USER_INPUT ||
+      source === ScrollSource.SCROLL_BAR || source === ScrollSource.SCROLL_BAR_FLING) {
+      this.userScrollGesture = true;
+      return;
+    }
+    if (source === ScrollSource.FLING && this.userScrollGesture) return;
+    // Block system keyboard-resize auto-scrolling while keeping a focused thread input visible.
+    if (y !== 0 && state !== ScrollState.Idle) {
+      return { xOffset: 0, yOffset: 0 };
+    }
+  }
+
+  private onScrollStopped(): void {
+    if (!this.touchActive) this.userScrollGesture = false;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0 &&
+      !this.fieldScrolledAway && this.keyboardUp && !this.revealingFocusedField) {
+      this.keepFocusedFieldVisible();
+    }
   }
 
   /**
@@ -600,11 +652,29 @@ export struct SessionDetailPage {
    * when the keyboard closes, and shorter when a part of it folds.
    */
   private didScroll(y: number, state: ScrollState): void {
-    if (this.searching || state === ScrollState.Idle) return;
-    this.cancelSearch();
+    if (this.searching || state === ScrollState.Idle) {
+      if (state === ScrollState.Idle && !this.touchActive) this.userScrollGesture = false;
+      if (state === ScrollState.Idle && this.focusedFieldId && this.focusedFieldId.length > 0 &&
+        !this.fieldScrolledAway && this.keyboardUp && !this.revealingFocusedField) {
+        this.keepFocusedFieldVisible();
+      }
+      return;
+    }
     if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (!this.userScrollGesture) {
+        // Non-user scroll (such as ArkUI's keyboard-resize avoidance animation or our own reveal
+        // scroll): never treat it as the user scrolling away or turn off followReplies.
+        if (!this.fieldScrolledAway && !this.revealingFocusedField) {
+          this.keepFocusedFieldVisible();
+          this.scheduleKeepFocusedFieldVisible();
+        }
+        return;
+      }
+      this.cancelSearch();
       this.fieldScrolledAway = true;
       clearTimeout(this.revealTimer);
+    } else {
+      this.cancelSearch();
     }
     if (this.scroller.isAtEnd()) {
       this.followReplies = true;
@@ -620,6 +690,7 @@ export struct SessionDetailPage {
     if (fieldId.length === 0) return;
     this.focusedFieldId = fieldId;
     this.fieldScrolledAway = false;
+    this.userScrollGesture = false;
     clearTimeout(this.scrollTimer);
     this.scheduleKeepFocusedFieldVisible();
   }
@@ -632,9 +703,15 @@ export struct SessionDetailPage {
   }
 
   onKeyboardChanged(): void {
-    if (!this.keyboardUp) return;
+    if (!this.keyboardUp) {
+      if (this.followReplies && (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+        this.toBottom();
+      }
+      return;
+    }
     if (this.focusedFieldId && this.focusedFieldId.length > 0) {
       this.fieldScrolledAway = false;
+      this.userScrollGesture = false;
       this.scheduleKeepFocusedFieldVisible();
     } else if (this.followReplies) {
       this.toBottom();
@@ -646,7 +723,10 @@ export struct SessionDetailPage {
     this.viewportHeight = nextHeight;
     if (prevHeight <= 0 || Math.abs(nextHeight - prevHeight) <= 1) return;
     if (this.focusedFieldId && this.focusedFieldId.length > 0) {
-      if (nextHeight < prevHeight) this.fieldScrolledAway = false;
+      if (nextHeight < prevHeight) {
+        this.fieldScrolledAway = false;
+        this.userScrollGesture = false;
+      }
       if (!this.fieldScrolledAway) this.scheduleKeepFocusedFieldVisible();
     } else if (nextHeight < prevHeight && this.followReplies) {
       this.toBottom();
@@ -690,7 +770,12 @@ export struct SessionDetailPage {
       context.px2vp(target.size.height),
     );
     if (nextY !== null) {
-      this.scroller.scrollTo({ xOffset: 0, yOffset: nextY });
+      this.revealingFocusedField = true;
+      try {
+        this.scroller.scrollTo({ xOffset: 0, yOffset: nextY });
+      } finally {
+        this.revealingFocusedField = false;
+      }
     }
   }
 
@@ -2059,10 +2144,11 @@ export struct SessionDetailPage {
               .onAreaChange((_old: Area, next: Area): void => this.onContentAreaChanged(Number(next.height)));
           }.id(`transcript:${encodeURIComponent(this.sessionId)}`).width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
             .onAreaChange((_old: Area, next: Area): void => this.onViewportAreaChanged(Number(next.height)))
-            .onTouch((event: TouchEvent): void => {
-              if (event.type === TouchType.Down) this.cancelSearch();
-            })
-            .onDidScroll((_x: number, y: number, state: ScrollState): void => this.didScroll(y, state));
+            .onTouch((event: TouchEvent): void => this.onTranscriptTouch(event))
+            .onWillScroll((_x: number, y: number, state: ScrollState, source: ScrollSource): void | OffsetResult =>
+              this.willScroll(y, state, source))
+            .onDidScroll((_x: number, y: number, state: ScrollState): void => this.didScroll(y, state))
+            .onScrollStop((): void => this.onScrollStopped());
           Column().width('100%').height(18)
             .linearGradient({ angle: 180, colors: [[this.palette.app, 0], ['#00' + this.palette.app.substring(1), 1]] })
             .hitTestBehavior(HitTestMode.None);

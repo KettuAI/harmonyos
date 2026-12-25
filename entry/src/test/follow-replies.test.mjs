@@ -5,6 +5,17 @@ import { stripTypeScriptTypes } from 'node:module';
 
 const text = readFileSync(new URL('../main/ets/pages/SessionDetailPage.ets', import.meta.url), 'utf8');
 const ScrollState = { Idle: 0, Scroll: 1, Fling: 2 };
+const ScrollSource = {
+  DRAG: 0,
+  FLING: 1,
+  EDGE_EFFECT: 2,
+  OTHER_USER_INPUT: 3,
+  SCROLL_BAR: 4,
+  SCROLL_BAR_FLING: 5,
+  SCROLLER: 6,
+  SCROLLER_ANIMATION: 7,
+};
+const TouchType = { Down: 0, Up: 1, Move: 2, Cancel: 3 };
 
 /** The text from `start` to the brace that closes the first one opened after it. */
 function block(start) {
@@ -25,6 +36,9 @@ function conversation(options = {}) {
     'toBottom',
     'followToEnd',
     'didScroll',
+    'willScroll',
+    'onTranscriptTouch',
+    'onScrollStopped',
     'compactNow',
     'handleSwitchAgentSend',
     'onThreadFieldFocus',
@@ -45,16 +59,17 @@ function conversation(options = {}) {
     ? stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/ThreadFieldScroll.ts', import.meta.url), 'utf8'))
         .replace(/^export /gm, '')
     : '';
-  const page = new Function('ScrollState', 'Edge',
+  const page = new Function('ScrollState', 'ScrollSource', 'TouchType', 'Edge',
     `${scrollOffsetSrc}\n${stripTypeScriptTypes(`class Page { ${methods.join('\n')}\n composerSend() { return ${onSend}; } }`)}\nreturn new Page();`,
-  )(ScrollState, { Bottom: 'bottom' });
+  )(ScrollState, ScrollSource, TouchType, { Bottom: 'bottom' });
   const list = { height: options.height ?? 2000, view: options.view ?? 400, y: options.y ?? 1600 };
   const fields = options.fields ?? {};
   const end = () => Math.max(0, list.height - list.view);
   Object.assign(page, {
     list, sessionId: 's1', searching: false, searchRowId: '', scrollGeneration: 0, scrollTimer: -1, searchTimer: -1,
     revealTimer: -1, focusedFieldId: '', viewportHeight: list.view, contentHeight: list.height, keyboardUp: false,
-    fieldScrolledAway: false,
+    fieldScrolledAway: false, touchActive: false, touchDragging: false, touchStartY: 0, userScrollGesture: false,
+    revealingFocusedField: false,
     followReplies: true, hasNewBelow: false, switchingToAgentId: 'codex', switchSummarize: false, sent: [],
     chooseSwitchAgent() {},
     getUIContext() {
@@ -215,4 +230,79 @@ test('after blurring the thread field, incoming replies are followed again', asy
   page.keyboardUp = false;
   page.resize(700);
   assert.equal(await page.reply(200), 0);
+});
+
+test('system keyboard-resize scrolling does not push a focused question field off the top or break post-dismiss follow', async () => {
+  // Reproduces #342: question field sits at y=900..944 with later bot events down to y=1400.
+  // List starts pinned to the bottom (y=700, view=700, followReplies=true).
+  const fieldId = 'transcript:s1:q1:q-input';
+  const page = conversation({
+    height: 1400,
+    view: 700,
+    y: 700,
+    fields: { [fieldId]: { top: 900, height: 44 } },
+  });
+
+  // Tap field (no drag), focus arrives, keyboard opens and viewport shrinks by 314vp (1099px).
+  if (typeof page.onTranscriptTouch === 'function') {
+    page.onTranscriptTouch({ type: TouchType.Down, touches: [{ y: 300 }] });
+    page.onTranscriptTouch({ type: TouchType.Up, touches: [{ y: 300 }] });
+  }
+  page.onThreadFieldFocus(fieldId);
+  page.keyboardUp = true;
+  page.onKeyboardChanged();
+  page.list.view = 386;
+  page.onViewportAreaChanged(386);
+
+  // ArkUI's keyboard-resize spring animation pushes the scroll down frame-by-frame without user drag.
+  for (const step of [33, 61, 72, 60, 48, 40]) {
+    if (typeof page.willScroll === 'function') {
+      const veto = page.willScroll(step, ScrollState.Scroll, ScrollSource.SCROLLER_ANIMATION);
+      if (veto && veto.yOffset === 0) continue;
+    }
+    page.scrollBy(step, ScrollState.Scroll);
+  }
+  page.scrollBy(0, ScrollState.Idle);
+  await new Promise((done) => setTimeout(done, 30));
+
+  const relTop = 900 - page.list.y;
+  const relBottom = relTop + 44;
+  assert.equal(page.fieldScrolledAway, false, 'non-user keyboard animation must not mark fieldScrolledAway');
+  assert.ok(relTop >= 0, `question field pushed above top edge (relTop=${relTop}, y=${page.list.y})`);
+  assert.ok(relBottom <= 386, `question field covered by keyboard (relBottom=${relBottom}, y=${page.list.y})`);
+  assert.equal(page.followReplies, true, 'revealing the field must not disable followReplies after keyboard closes');
+
+  // Also verify recovery if system scroll bypasses onWillScroll and reaches didScroll directly.
+  for (const step of [80, 120, 114]) {
+    page.scrollBy(step, ScrollState.Scroll);
+  }
+  page.scrollBy(0, ScrollState.Idle);
+  await new Promise((done) => setTimeout(done, 30));
+  const relTop2 = 900 - page.list.y;
+  const relBottom2 = relTop2 + 44;
+  assert.equal(page.fieldScrolledAway, false, 'bypassed non-user scroll must still not mark fieldScrolledAway');
+  assert.ok(relTop2 >= 0 && relBottom2 <= 386, `field must recover into [0, 386] (got ${relTop2}..${relBottom2})`);
+  assert.equal(page.followReplies, true, 'recovery scroll must preserve followReplies');
+
+  // Dismiss keyboard (onBlur + keyboard hide) and verify follow-to-bottom still works on 2nd tap too.
+  page.onThreadFieldBlur(fieldId);
+  page.keyboardUp = false;
+  page.onKeyboardChanged();
+  page.resize(700);
+  assert.equal(await page.reply(100), 0, 'after dismissing keyboard, list must keep following new replies');
+
+  // Explicit user drag while focused must still stop auto-pulling back to the field.
+  page.onThreadFieldFocus(fieldId);
+  page.keyboardUp = true;
+  page.onKeyboardChanged();
+  page.list.view = 386;
+  page.onViewportAreaChanged(386);
+  await new Promise((done) => setTimeout(done, 30));
+  if (typeof page.onTranscriptTouch === 'function') {
+    page.onTranscriptTouch({ type: TouchType.Down, touches: [{ y: 200 }] });
+    page.onTranscriptTouch({ type: TouchType.Move, touches: [{ y: 260 }] });
+    page.onTranscriptTouch({ type: TouchType.Up, touches: [{ y: 260 }] });
+  }
+  page.scrollBy(-200, ScrollState.Scroll);
+  assert.equal(page.fieldScrolledAway, true, 'explicit user drag must mark fieldScrolledAway');
 });
