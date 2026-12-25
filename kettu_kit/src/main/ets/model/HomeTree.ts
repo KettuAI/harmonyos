@@ -5,7 +5,7 @@
 import type { SessionSummary } from './DomainModels';
 import type { PinScope } from './PinModels';
 import type { TaskStepSummary, TaskSummary } from './WorkflowModels';
-import { startedTaskSteps } from './WorkflowModels';
+import { hasOwnBlockingTaskNeed, startedTaskSteps } from './WorkflowModels';
 
 export type HomeGroupKind = 'needs_you' | 'running' | 'recent';
 
@@ -409,26 +409,27 @@ function buildHostTree(
       }
     }
     annotatePlaces(children);
-    const ownWaits = task.status === 'running' && task.needsYou;
+    const stepSessionWaits = children.some((c: HomeChild): boolean => c.kind === 'step' && c.waits);
+    const needsYouSteps = task.steps.filter((s: TaskStepSummary): boolean => s.state === 'needs_you');
+    let hasUnloadedNeedsYouStep = false;
+    if (needsYouSteps.length === 0) {
+      hasUnloadedNeedsYouStep = !children.some((c: HomeChild): boolean => c.kind === 'step' && c.session !== undefined);
+    } else {
+      hasUnloadedNeedsYouStep = needsYouSteps.some((step: TaskStepSummary): boolean =>
+        !children.some((c: HomeChild): boolean =>
+          c.kind === 'step' && c.step?.id === step.id && c.session !== undefined));
+    }
+    const ownWaits = hasOwnBlockingTaskNeed(task, stepSessionWaits, hasUnloadedNeedsYouStep);
     const ownRuns = task.status === 'running' && task.running;
     const needsYou = ownWaits || children.some((c: HomeChild): boolean => c.waits);
     const running = ownRuns || children.some((c: HomeChild): boolean => c.running);
-    let requests = 0;
+    let requests = ownWaits ? 1 : 0;
     for (let j = 0; j < children.length; j++) {
       const child = children[j];
-      if (child.kind === 'step') {
-        const ownSessionWaits = child.session !== undefined && sessionWaits(child.session);
-        if (!ownSessionWaits && child.waits) requests += 1;
-      } else if (child.waits) {
-        requests += 1;
+      if (child.session !== undefined && sessionWaits(child.session)) requests += 1;
+      for (let k = 0; k < child.subagents.length; k++) {
+        if (sessionWaits(child.subagents[k])) requests += 1;
       }
-    }
-    if (ownWaits) {
-      let stepNeedsCount = 0;
-      for (let j = 0; j < task.steps.length; j++) {
-        if (task.steps[j].state === 'needs_you') stepNeedsCount += 1;
-      }
-      requests += Math.max(1, stepNeedsCount);
     }
     const group: HomeGroupKind = needsYou ? 'needs_you' : (running || task.status === 'running') ? 'running' : 'recent';
     nodes.push({
