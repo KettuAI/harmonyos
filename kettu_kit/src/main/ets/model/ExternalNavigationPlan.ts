@@ -598,6 +598,7 @@ export interface AdaptiveLayoutMetrics {
   isSplit: boolean;
   canDockSidebar: boolean;
   canDockThreeColumns: boolean;
+  canToggleFullscreen: boolean;
   isCompactHeight: boolean;
   sidebarWidthVp: number;
   youSidebarWidthVp: number;
@@ -605,16 +606,37 @@ export interface AdaptiveLayoutMetrics {
   detailMinWidthVp: number;
 }
 
+export interface SidebarWidthBounds {
+  minVp: number;
+  maxVp: number;
+  defaultVp: number;
+  effectiveVp: number;
+  canResize: boolean;
+}
+
+export interface SidebarResizeInput {
+  viewportWidthVp: number;
+  viewportHeightVp?: number;
+  preferredWidthVp?: number | null;
+  showingYou?: boolean;
+  dockedWorkbenchOpen?: boolean;
+  railWidthVp?: number;
+}
+
 export const COMPACT_SPLIT_MIN_VP: number = 600;
 export const MEDIUM_SPLIT_MIN_VP: number = 820;
 export const WIDE_THREE_COL_MIN_VP: number = 1100;
 export const COMPACT_HEIGHT_MAX_VP: number = 680;
+export const SIDEBAR_MIN_WIDTH_VP: number = 252;
+export const SIDEBAR_MAX_WIDTH_VP: number = 560;
+export const SIDEBAR_MAX_RATIO: number = 0.52;
 
 /** Computes deterministic shell layout metrics from viewport width & height in vp. */
 export function resolveAdaptiveLayout(widthVp: number, heightVp: number = 840): AdaptiveLayoutMetrics {
   const safeW = Number.isFinite(widthVp) && widthVp > 0 ? widthVp : 390;
   const safeH = Number.isFinite(heightVp) && heightVp > 0 ? heightVp : 840;
   const isCompactHeight = safeH < COMPACT_HEIGHT_MAX_VP;
+  const isLandscapeSplit = safeW > safeH;
 
   if (safeW >= WIDE_THREE_COL_MIN_VP) {
     return {
@@ -622,6 +644,7 @@ export function resolveAdaptiveLayout(widthVp: number, heightVp: number = 840): 
       isSplit: true,
       canDockSidebar: true,
       canDockThreeColumns: true,
+      canToggleFullscreen: isLandscapeSplit,
       isCompactHeight,
       sidebarWidthVp: 320,
       youSidebarWidthVp: 360,
@@ -635,6 +658,7 @@ export function resolveAdaptiveLayout(widthVp: number, heightVp: number = 840): 
       isSplit: true,
       canDockSidebar: true,
       canDockThreeColumns: false,
+      canToggleFullscreen: isLandscapeSplit,
       isCompactHeight,
       sidebarWidthVp: 296,
       youSidebarWidthVp: 336,
@@ -648,6 +672,7 @@ export function resolveAdaptiveLayout(widthVp: number, heightVp: number = 840): 
       isSplit: true,
       canDockSidebar: false,
       canDockThreeColumns: false,
+      canToggleFullscreen: false,
       isCompactHeight,
       sidebarWidthVp: Math.min(320, Math.max(280, Math.round(safeW - 64))),
       youSidebarWidthVp: Math.min(340, Math.max(280, Math.round(safeW - 64))),
@@ -660,12 +685,84 @@ export function resolveAdaptiveLayout(widthVp: number, heightVp: number = 840): 
     isSplit: false,
     canDockSidebar: false,
     canDockThreeColumns: false,
+    canToggleFullscreen: false,
     isCompactHeight,
     sidebarWidthVp: 0,
     youSidebarWidthVp: 0,
     workbenchWidthVp: 0,
     detailMinWidthVp: safeW,
   };
+}
+
+/** Clamps a candidate sidebar width in vp into the inclusive `[minVp, maxVp]` range. */
+export function clampSidebarWidth(widthVp: number, minVp: number, maxVp: number): number {
+  const safeMin = Number.isFinite(minVp) && minVp > 0 ? minVp : SIDEBAR_MIN_WIDTH_VP;
+  const safeMax = Number.isFinite(maxVp) && maxVp >= safeMin ? maxVp : safeMin;
+  if (!Number.isFinite(widthVp)) {
+    return Math.round(safeMin);
+  }
+  return Math.round(Math.min(safeMax, Math.max(safeMin, widthVp)));
+}
+
+/**
+ * Computes safe drag bounds and effective sidebar width for docked tablet/foldable split views,
+ * preserving full usability of both the sidebar chrome and the detail pane at either extreme.
+ */
+export function resolveSidebarWidthBounds(input: SidebarResizeInput): SidebarWidthBounds {
+  const safeW = Number.isFinite(input.viewportWidthVp) && input.viewportWidthVp > 0 ? input.viewportWidthVp : 390;
+  const safeH = input.viewportHeightVp !== undefined && Number.isFinite(input.viewportHeightVp) && input.viewportHeightVp > 0
+    ? input.viewportHeightVp
+    : 840;
+  const metrics = resolveAdaptiveLayout(safeW, safeH);
+  const defaultVp = input.showingYou === true ? metrics.youSidebarWidthVp : metrics.sidebarWidthVp;
+
+  if (!metrics.canDockSidebar) {
+    return {
+      minVp: defaultVp,
+      maxVp: defaultVp,
+      defaultVp,
+      effectiveVp: defaultVp,
+      canResize: false,
+    };
+  }
+
+  const railVp = input.railWidthVp !== undefined && Number.isFinite(input.railWidthVp) && input.railWidthVp > 0
+    ? input.railWidthVp
+    : 0;
+  const workbenchVp = input.dockedWorkbenchOpen === true && metrics.canDockThreeColumns
+    ? metrics.workbenchWidthVp
+    : 0;
+  const availableVp = Math.max(0, safeW - railVp - workbenchVp);
+  const maxByDetail = availableVp - metrics.detailMinWidthVp;
+  const maxByRatio = Math.floor(availableVp * SIDEBAR_MAX_RATIO);
+  const minVp = Math.min(SIDEBAR_MIN_WIDTH_VP, defaultVp);
+  const rawMax = Math.min(SIDEBAR_MAX_WIDTH_VP, maxByDetail, maxByRatio);
+  const maxVp = Math.max(minVp, Math.floor(rawMax));
+  const preferred = input.preferredWidthVp;
+  const candidate = preferred !== undefined && preferred !== null && Number.isFinite(preferred) && preferred > 0
+    ? preferred
+    : defaultVp;
+
+  return {
+    minVp,
+    maxVp,
+    defaultVp,
+    effectiveVp: clampSidebarWidth(candidate, minVp, maxVp),
+    canResize: maxVp > minVp + 4,
+  };
+}
+
+/** Returns whether tablet landscape fullscreen (hidden system status bar) should currently be active. */
+export function resolveTabletFullscreenActive(
+  widthVp: number,
+  heightVp: number,
+  preferredFullscreen: boolean,
+  blocked: boolean = false,
+): boolean {
+  if (!preferredFullscreen || blocked) {
+    return false;
+  }
+  return resolveAdaptiveLayout(widthVp, heightVp).canToggleFullscreen;
 }
 
 export interface TierTransitionInput {

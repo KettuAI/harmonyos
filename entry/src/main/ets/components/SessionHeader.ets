@@ -33,6 +33,8 @@ export struct SessionHeader {
   @Prop isDark: boolean = false;
   @Prop showBack: boolean = true;
   @Prop showPanelButton: boolean = true;
+  @Prop leadingReservedWidth: number = 40;
+  @Prop extraLeadingSpace: number = 0;
   @Prop displayTitle: string = '';
   @Prop isSubAgent: boolean = false;
   @Prop parentTitle: string = '';
@@ -193,8 +195,11 @@ export struct SessionHeader {
           .height(40)
           .accessibilityText(this.strings.back)
           .onClick((): void => this.onBack());
+          if (this.extraLeadingSpace > 0) {
+            Blank().width(this.extraLeadingSpace);
+          }
         } else {
-          Blank().width(40);
+          Blank().width(this.leadingReservedWidth);
         }
         Column({ space: 2 }) {
           if (this.renaming) {

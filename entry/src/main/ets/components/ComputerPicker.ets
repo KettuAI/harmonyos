@@ -107,6 +107,7 @@ export struct ComputerScopeCapsule {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop compact: boolean = false;
   onOpenSheet: () => void = () => {};
   onAddComputer: () => void = () => {};
   onManageComputers: () => void = () => {};
@@ -169,14 +170,16 @@ export struct ComputerScopeCapsule {
   }
 
   build() {
-    Row({ space: 6 }) {
+    Row({ space: this.compact ? 4 : 6 }) {
       if (this.selectedHost() === undefined) {
         KettuIcon({ icon: 'layers', iconSize: 14, tint: this.palette.ink2 });
         Text(projectStrings(this.lang).all)
           .fontSize(scaledFont(13.5, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.ink)
-          .maxLines(1);
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .flexShrink(1);
       } else {
         // A theme change draws these again without checking the `if` first, so the computer may be gone.
         HostIcon({
@@ -190,7 +193,8 @@ export struct ComputerScopeCapsule {
           .fontColor(this.palette.ink)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 132 });
+          .flexShrink(1)
+          .constraintSize({ maxWidth: this.compact ? 116 : 132 });
         ComputerDot({
           host: this.selectedHost()!,
           palette: this.palette,
@@ -199,8 +203,9 @@ export struct ComputerScopeCapsule {
       }
       KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
     }
-    .padding({ left: 11, right: 10 })
-    .height(34)
+    .constraintSize({ maxWidth: '100%' })
+    .padding(this.compact ? { left: 8, right: 7 } : { left: 11, right: 10 })
+    .height(this.compact ? 32 : 34)
     .alignItems(VerticalAlign.Center)
     .borderRadius(999)
     .clip(true)

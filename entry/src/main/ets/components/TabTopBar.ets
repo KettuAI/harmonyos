@@ -197,7 +197,7 @@ export struct TabTopBar {
   }
 
   build() {
-    Row({ space: this.compact ? 8 : 11 }) {
+    Row({ space: this.compact ? 6 : 11 }) {
       if (this.showSidebarToggle) {
         this.RoundGlassButton(
           'sidebar',
@@ -231,20 +231,24 @@ export struct TabTopBar {
       .accessibilityText(systemTabletStrings(this.lang).shellYou)
       .onClick((): void => this.onOpenSettings());
 
-      // Computer Scope Capsule beside Account avatar
-      ComputerScopeCapsule({
-        store: this.store,
-        palette: this.palette,
-        lang: this.lang,
-        textSizeIndex: this.textSizeIndex,
-        isDark: this.isDark,
-        onOpenSheet: (): void => this.onOpenComputerSheet(),
-        onPickHost: (id: string | null): void => this.onPickHost(id),
-        onAddComputer: (): void => this.onAddComputer(),
-        onManageComputers: (): void => this.onManageComputers(),
-      });
-
-      Blank();
+      // Computer Scope Capsule beside Account avatar; weighted wrapper keeps trailing chrome reachable in narrow sidebars.
+      Row() {
+        ComputerScopeCapsule({
+          store: this.store,
+          palette: this.palette,
+          lang: this.lang,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          compact: this.compact,
+          onOpenSheet: (): void => this.onOpenComputerSheet(),
+          onPickHost: (id: string | null): void => this.onPickHost(id),
+          onAddComputer: (): void => this.onAddComputer(),
+          onManageComputers: (): void => this.onManageComputers(),
+        });
+      }
+      .layoutWeight(1)
+      .justifyContent(FlexAlign.Start)
+      .alignItems(VerticalAlign.Center);
 
       // Tab-specific trailing glass action buttons (0: Sessions, 1: Artifacts, 2: Routines, 3: Usage)
       if (this.currentTab === 0) {
@@ -308,8 +312,8 @@ export struct TabTopBar {
     }
     .width('100%')
     .padding({
-      left: this.compact ? 12 : 16,
-      right: this.compact ? 12 : 16,
+      left: this.compact ? 10 : 16,
+      right: this.compact ? 10 : 16,
       top: Math.max(0, this.topInset) + (this.compact ? 6 : 8),
       bottom: this.compact ? 8 : 10,
     })

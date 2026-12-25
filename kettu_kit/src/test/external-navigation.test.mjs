@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {
   backfillExternalSession,
   buildNotificationDeepLinkUri,
+  clampSidebarWidth,
   homeProjectFoldKey,
   needsHostScopedPush,
   parseExternalDeepLink,
@@ -16,6 +17,10 @@ import {
   planTierNavigationTransition,
   projectFoldKeyToExpand,
   resolveAdaptiveLayout,
+  resolveSidebarWidthBounds,
+  resolveTabletFullscreenActive,
+  SIDEBAR_MAX_WIDTH_VP,
+  SIDEBAR_MIN_WIDTH_VP,
   unifiedWaitingCount,
   waitingPermissionCountElsewhere,
 } from '../main/ets/index.ts';
@@ -231,4 +236,85 @@ test('resolveAdaptiveLayout and planTierNavigationTransition cover phone, foldab
   });
   assert.equal(foldPlan.pushSelectionOntoCompactStack, true);
   assert.equal(foldPlan.targetTab, 'sessions');
+});
+
+test('resolveSidebarWidthBounds clamps drag range to preserve both columns in 2-col and 3-col modes', () => {
+  // MatePad Pro landscape 2-column: generous drag range while preserving >= 440 vp detail width
+  const wide2Col = resolveSidebarWidthBounds({
+    viewportWidthVp: 1280,
+    viewportHeightVp: 800,
+    preferredWidthVp: null,
+    showingYou: false,
+    dockedWorkbenchOpen: false,
+  });
+  assert.equal(wide2Col.canResize, true);
+  assert.equal(wide2Col.minVp, SIDEBAR_MIN_WIDTH_VP);
+  assert.equal(wide2Col.maxVp, SIDEBAR_MAX_WIDTH_VP);
+  assert.equal(wide2Col.defaultVp, 320);
+  assert.equal(wide2Col.effectiveVp, 320);
+  assert.ok(1280 - wide2Col.maxVp >= 440);
+
+  // Dragging below min or above max clamps safely
+  const clampedLow = resolveSidebarWidthBounds({
+    viewportWidthVp: 1280,
+    viewportHeightVp: 800,
+    preferredWidthVp: 120,
+  });
+  assert.equal(clampedLow.effectiveVp, SIDEBAR_MIN_WIDTH_VP);
+
+  const clampedHigh = resolveSidebarWidthBounds({
+    viewportWidthVp: 1280,
+    viewportHeightVp: 800,
+    preferredWidthVp: 900,
+  });
+  assert.equal(clampedHigh.effectiveVp, SIDEBAR_MAX_WIDTH_VP);
+
+  // MatePad Pro landscape 3-column (Workbench open = 402 vp): max shrinks to protect 440 vp detail pane
+  const wide3Col = resolveSidebarWidthBounds({
+    viewportWidthVp: 1280,
+    viewportHeightVp: 800,
+    preferredWidthVp: 520,
+    dockedWorkbenchOpen: true,
+  });
+  assert.equal(wide3Col.canResize, true);
+  assert.equal(wide3Col.maxVp, 438);
+  assert.equal(wide3Col.effectiveVp, 438);
+  assert.ok(1280 - 402 - wide3Col.effectiveVp >= 440);
+
+  // Medium split (Mate X8 landscape 960x640): both extremes stay usable
+  const medium = resolveSidebarWidthBounds({
+    viewportWidthVp: 960,
+    viewportHeightVp: 640,
+    preferredWidthVp: 600,
+  });
+  assert.equal(medium.canResize, true);
+  assert.equal(medium.minVp, SIDEBAR_MIN_WIDTH_VP);
+  assert.equal(medium.maxVp, 499);
+  assert.equal(medium.effectiveVp, 499);
+  assert.ok(960 - medium.maxVp >= 440);
+
+  // Compact phone and compact split drawer do not expose docked divider resize
+  const phone = resolveSidebarWidthBounds({ viewportWidthVp: 390, viewportHeightVp: 844, preferredWidthVp: 300 });
+  assert.equal(phone.canResize, false);
+  const drawer = resolveSidebarWidthBounds({ viewportWidthVp: 700, viewportHeightVp: 820, preferredWidthVp: 400 });
+  assert.equal(drawer.canResize, false);
+
+  assert.equal(clampSidebarWidth(Number.NaN, 252, 560), 252);
+  assert.equal(clampSidebarWidth(345.6, 252, 560), 346);
+});
+
+test('tablet landscape fullscreen eligibility activates on docked landscape split viewports only', () => {
+  // Tablet and docked landscape split (MatePad Pro, MatePad 11, unfolded/wide landscape)
+  assert.equal(resolveAdaptiveLayout(1280, 800).canToggleFullscreen, true);
+  assert.equal(resolveAdaptiveLayout(960, 640).canToggleFullscreen, true);
+  assert.equal(resolveAdaptiveLayout(871, 394).canToggleFullscreen, true);
+  assert.equal(resolveTabletFullscreenActive(1280, 800, true, false), true);
+  assert.equal(resolveTabletFullscreenActive(1280, 800, false, false), false);
+  assert.equal(resolveTabletFullscreenActive(1280, 800, true, true), false);
+
+  // Portrait viewports (phone, foldable, tablet portrait) and narrow compact split are ineligible
+  assert.equal(resolveAdaptiveLayout(800, 1280).canToggleFullscreen, false);
+  assert.equal(resolveTabletFullscreenActive(800, 1280, true, false), false);
+  assert.equal(resolveAdaptiveLayout(390, 844).canToggleFullscreen, false);
+  assert.equal(resolveAdaptiveLayout(700, 500).canToggleFullscreen, false);
 });

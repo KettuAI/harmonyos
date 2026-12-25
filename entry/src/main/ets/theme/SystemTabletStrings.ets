@@ -172,6 +172,9 @@ export interface SystemTabletStrings {
 
   // Adaptive Tablet & Foldable Shell (g14-tablet)
   shellToggleSidebar: string;
+  shellEnterFullscreen: string;
+  shellExitFullscreen: string;
+  shellResizeSidebar: string;
   shellOpenWorkbench: string;
   shellCloseWorkbench: string;
   shellWorkbenchTitle: string;
@@ -212,6 +215,7 @@ export interface SystemTabletStrings {
   shortcutSearch: string;
   shortcutYou: string;
   shortcutToggleSidebar: string;
+  shortcutToggleFullscreen: string;
   shortcutBack: string;
   shortcutThisList: string;
   shortcutCloseOrLeave: string;
@@ -397,6 +401,9 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   linkCancelAction: 'Cancel',
 
   shellToggleSidebar: 'Toggle sidebar',
+  shellEnterFullscreen: 'Enter full screen',
+  shellExitFullscreen: 'Exit full screen',
+  shellResizeSidebar: 'Drag to resize sidebar',
   shellOpenWorkbench: 'Open Workbench',
   shellCloseWorkbench: 'Close Workbench',
   shellWorkbenchTitle: 'Workbench',
@@ -436,6 +443,7 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   shortcutSearch: 'Search',
   shortcutYou: 'You',
   shortcutToggleSidebar: 'Toggle sidebar',
+  shortcutToggleFullscreen: 'Toggle full screen',
   shortcutBack: 'Back',
   shortcutThisList: 'This list',
   shortcutCloseOrLeave: 'Close tab or leave session',
@@ -620,6 +628,9 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   linkCancelAction: '取消',
 
   shellToggleSidebar: '切换侧边栏',
+  shellEnterFullscreen: '进入全屏模式',
+  shellExitFullscreen: '退出全屏模式',
+  shellResizeSidebar: '拖动调整侧边栏宽度',
   shellOpenWorkbench: '打开工作台',
   shellCloseWorkbench: '收起工作台',
   shellWorkbenchTitle: '工作台',
@@ -659,6 +670,7 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   shortcutSearch: '全局搜索',
   shortcutYou: '设置与账号（你）',
   shortcutToggleSidebar: '切换侧边栏',
+  shortcutToggleFullscreen: '切换全屏模式',
   shortcutBack: '返回上一页',
   shortcutThisList: '快捷键列表',
   shortcutCloseOrLeave: '关闭面板或离开会话',

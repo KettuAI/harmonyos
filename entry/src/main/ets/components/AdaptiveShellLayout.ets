@@ -11,7 +11,10 @@
 import { KeyCode } from '@kit.InputKit';
 import {
   AdaptiveLayoutMetrics,
+  clampSidebarWidth,
   resolveAdaptiveLayout,
+  resolveSidebarWidthBounds,
+  SidebarWidthBounds,
 } from '@kettu/kit';
 import {
   BOTTOM_INSET_KEY,
@@ -45,6 +48,7 @@ export interface HardwareShortcutHandlers {
   onSearch?: () => void;
   onOpenYou?: () => void;
   onToggleSidebar?: () => void;
+  onToggleFullscreen?: () => void;
   onGoBack?: () => void;
   onToggleHelp?: () => void;
   onCloseOrLeave?: () => void;
@@ -176,6 +180,15 @@ export function dispatchHardwareKeyShortcut(event: KeyEvent, handlers: HardwareS
       handlers.onNewTerminal();
       return true;
     }
+    if (code === KeyCode.KEYCODE_F && handlers.onToggleFullscreen !== undefined) {
+      handlers.onToggleFullscreen();
+      return true;
+    }
+  }
+
+  if (!ctrl && !shift && !alt && code === KeyCode.KEYCODE_F11 && handlers.onToggleFullscreen !== undefined) {
+    handlers.onToggleFullscreen();
+    return true;
   }
 
   if (alt && !ctrl && !shift && code === KeyCode.KEYCODE_DPAD_LEFT && handlers.onGoBack !== undefined) {
@@ -231,6 +244,56 @@ export struct TabletSidebarToggleButton {
     .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
     .shadow({ radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
     .accessibilityText(systemTabletStrings(this.lang).shellToggleSidebar)
+    .onClick((): void => this.onToggle());
+  }
+}
+
+/** Liquid Glass circular full-screen toggle button for hiding/restoring the system status bar in tablet landscape. */
+@Component
+export struct TabletFullscreenToggleButton {
+  @Prop palette: ThemePalette;
+  @Prop isDark: boolean = false;
+  @Prop lang: AppLanguage = 'en';
+  @Prop isFullscreen: boolean = false;
+  onToggle: () => void = () => {};
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column()
+        .width(36)
+        .height(36)
+        .borderRadius(18)
+        .clip(true)
+        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+          inactiveColor: this.palette.card,
+        });
+
+      if (this.isFullscreen) {
+        Column()
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(this.palette.controlTint);
+      }
+
+      KettuIcon({
+        icon: this.isFullscreen ? 'fullscreen-exit' : 'fit',
+        iconSize: 16,
+        tint: this.isFullscreen ? this.palette.control : this.palette.ink2,
+      });
+    }
+    .width(36)
+    .height(36)
+    .borderRadius(18)
+    .border({ width: 0.5, color: this.isDark ? '#30FFFFFF' : this.palette.line })
+    .shadow({ radius: 8, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
+    .accessibilityText(
+      this.isFullscreen
+        ? systemTabletStrings(this.lang).shellExitFullscreen
+        : systemTabletStrings(this.lang).shellEnterFullscreen,
+    )
     .onClick((): void => this.onToggle());
   }
 }
@@ -782,6 +845,7 @@ export struct KeyboardShortcutsSheet {
       { id: 'gen-search', label: s.shortcutSearch, keys: ['Ctrl', 'K'] },
       { id: 'gen-you', label: s.shortcutYou, keys: ['Ctrl', ','] },
       { id: 'gen-sidebar', label: s.shortcutToggleSidebar, keys: ['Ctrl', 'B'] },
+      { id: 'gen-fullscreen', label: s.shortcutToggleFullscreen, keys: ['Ctrl', 'Shift', 'F'] },
       { id: 'gen-back', label: s.shortcutBack, keys: ['Alt', '←'] },
       { id: 'gen-help', label: s.shortcutThisList, keys: ['Ctrl', '/'] },
       { id: 'gen-close', label: s.shortcutCloseOrLeave, keys: ['Ctrl', 'W'] },
@@ -979,6 +1043,10 @@ export struct AdaptiveShellLayout {
   @Prop artifactFullScreen: boolean = false;
   @Prop showNavigationRail: boolean = false;
   @Prop showDetailSidebarToggle: boolean = true;
+  @Prop customSidebarWidthVp: number = 0;
+  @Prop canToggleFullscreen: boolean = false;
+  @Prop fullscreenActive: boolean = false;
+  @Prop showPushedSessionFullscreenToggle: boolean = false;
   @Prop currentTab: number = 0;
   @Prop bottomInset: number = 0;
   @Prop palette: ThemePalette;
@@ -988,6 +1056,11 @@ export struct AdaptiveShellLayout {
   @Prop reduceMotion: boolean = false;
   @Prop showingShortcuts: boolean = false;
 
+  @State private isDraggingDivider: boolean = false;
+  @State private dragSidebarWidthVp: number = 0;
+  private dragStartWidthVp: number = 0;
+  private dragStartGlobalX: number | null = null;
+
   @BuilderParam compactContent: () => void = this.emptySlot;
   @BuilderParam sidebarContent: () => void = this.emptySlot;
   @BuilderParam detailContent: () => void = this.emptySlot;
@@ -995,6 +1068,9 @@ export struct AdaptiveShellLayout {
 
   onToggleSidebar: () => void = () => {};
   onDismissDrawerSidebar: () => void = () => {};
+  onCommitSidebarWidth: (widthVp: number) => void = () => {};
+  onResetSidebarWidth: () => void = () => {};
+  onToggleFullscreen: () => void = () => {};
   onToggleWorkbench: () => void = () => {};
   onSelectTab: (index: number) => void = () => {};
   onNewSession: () => void = () => {};
@@ -1017,9 +1093,47 @@ export struct AdaptiveShellLayout {
     return resolveAdaptiveLayout(this.resolvedWidth(), this.resolvedHeight());
   }
 
+  private railWidth(): number {
+    return this.showNavigationRail && !this.artifactFullScreen ? 76 : 0;
+  }
+
+  private sidebarBounds(): SidebarWidthBounds {
+    return resolveSidebarWidthBounds({
+      viewportWidthVp: this.resolvedWidth(),
+      viewportHeightVp: this.resolvedHeight(),
+      preferredWidthVp: this.customSidebarWidthVp > 0 ? this.customSidebarWidthVp : null,
+      showingYou: this.showingYou,
+      dockedWorkbenchOpen: this.showsDockedColumn3(),
+      railWidthVp: this.railWidth(),
+    });
+  }
+
   private sidebarWidth(): number {
-    const m = this.metrics();
-    return this.showingYou ? m.youSidebarWidthVp : m.sidebarWidthVp;
+    const bounds = this.sidebarBounds();
+    if (!this.showsDockedSidebar()) {
+      return bounds.defaultVp;
+    }
+    if (this.isDraggingDivider && this.dragSidebarWidthVp > 0) {
+      return clampSidebarWidth(this.dragSidebarWidthVp, bounds.minVp, bounds.maxVp);
+    }
+    return bounds.effectiveVp;
+  }
+
+  private dividerHandleX(): number {
+    return this.railWidth() + this.sidebarWidth() - 9;
+  }
+
+  private extractGlobalX(event: GestureEvent): number | null {
+    const fingers = event.fingerList;
+    if (fingers !== undefined && fingers.length > 0) {
+      for (let i = 0; i < fingers.length; i++) {
+        const finger = fingers[i];
+        if (finger !== undefined && finger !== null && Number.isFinite(finger.globalX)) {
+          return finger.globalX;
+        }
+      }
+    }
+    return null;
   }
 
   private showsDockedColumn3(): boolean {
@@ -1103,7 +1217,7 @@ export struct AdaptiveShellLayout {
             .height('100%');
 
             if (!this.artifactFullScreen && this.showDetailSidebarToggle) {
-              Row() {
+              Row({ space: 8 }) {
                 TabletSidebarToggleButton({
                   palette: this.palette,
                   isDark: this.isDark,
@@ -1111,8 +1225,43 @@ export struct AdaptiveShellLayout {
                   active: this.showsDockedSidebar() || this.showsDrawerSidebar(),
                   onToggle: (): void => this.onToggleSidebar(),
                 });
+                if (this.canToggleFullscreen) {
+                  TabletFullscreenToggleButton({
+                    palette: this.palette,
+                    isDark: this.isDark,
+                    lang: this.strings.language,
+                    isFullscreen: this.fullscreenActive,
+                    onToggle: (): void => this.onToggleFullscreen(),
+                  });
+                }
               }
               .padding({ left: 12, top: 8 })
+              .hitTestBehavior(HitTestMode.Transparent);
+            } else if (!this.artifactFullScreen && this.canToggleFullscreen && this.showPushedSessionFullscreenToggle) {
+              Row() {
+                TabletFullscreenToggleButton({
+                  palette: this.palette,
+                  isDark: this.isDark,
+                  lang: this.strings.language,
+                  isFullscreen: this.fullscreenActive,
+                  onToggle: (): void => this.onToggleFullscreen(),
+                });
+              }
+              .padding({ left: 60, top: 8 })
+              .hitTestBehavior(HitTestMode.Transparent);
+            } else if (!this.artifactFullScreen && this.canToggleFullscreen && this.fullscreenActive) {
+              Row() {
+                Blank();
+                TabletFullscreenToggleButton({
+                  palette: this.palette,
+                  isDark: this.isDark,
+                  lang: this.strings.language,
+                  isFullscreen: true,
+                  onToggle: (): void => this.onToggleFullscreen(),
+                });
+              }
+              .width('100%')
+              .padding({ right: 12, top: 60 })
               .hitTestBehavior(HitTestMode.Transparent);
             }
 
@@ -1149,7 +1298,77 @@ export struct AdaptiveShellLayout {
         .width('100%')
         .height('100%')
         .backgroundColor(this.palette.app)
-        .animation({ duration: this.reduceMotion ? 0 : 220, curve: Curve.EaseOut });
+        .animation({ duration: (this.reduceMotion || this.isDraggingDivider) ? 0 : 220, curve: Curve.EaseOut });
+
+        // Draggable split divider between docked Sidebar and Detail pane (drag to resize, double-tap to reset)
+        if (this.showsDockedSidebar() && this.sidebarBounds().canResize) {
+          Stack({ alignContent: Alignment.Center }) {
+            if (this.isDraggingDivider) {
+              Column()
+                .width(2)
+                .height('100%')
+                .backgroundColor(this.palette.control);
+            }
+            Column()
+              .width(this.isDraggingDivider ? 4 : 3)
+              .height(this.isDraggingDivider ? 52 : 34)
+              .borderRadius(2)
+              .backgroundColor(this.isDraggingDivider ? this.palette.control : this.palette.ink3)
+              .opacity(this.isDraggingDivider ? 0.95 : 0.35);
+          }
+          .width(18)
+          .height('100%')
+          .position({ x: this.dividerHandleX(), y: 0 })
+          .accessibilityText(systemTabletStrings(this.strings.language).shellResizeSidebar)
+          .gesture(
+            GestureGroup(
+              GestureMode.Exclusive,
+              PanGesture({ direction: PanDirection.Horizontal, distance: 3 })
+                .onActionStart((event: GestureEvent): void => {
+                  const bounds = this.sidebarBounds();
+                  this.dragStartWidthVp = bounds.effectiveVp;
+                  this.dragStartGlobalX = this.extractGlobalX(event);
+                  this.dragSidebarWidthVp = bounds.effectiveVp;
+                  this.isDraggingDivider = true;
+                })
+                .onActionUpdate((event: GestureEvent): void => {
+                  if (!this.isDraggingDivider) return;
+                  const bounds = this.sidebarBounds();
+                  const gx = this.extractGlobalX(event);
+                  const delta = (this.dragStartGlobalX !== null && gx !== null)
+                    ? (gx - this.dragStartGlobalX)
+                    : event.offsetX;
+                  this.dragSidebarWidthVp = clampSidebarWidth(
+                    this.dragStartWidthVp + delta,
+                    bounds.minVp,
+                    bounds.maxVp,
+                  );
+                })
+                .onActionEnd((): void => {
+                  const committed = this.dragSidebarWidthVp;
+                  if (committed > 0) {
+                    this.onCommitSidebarWidth(committed);
+                  }
+                  this.isDraggingDivider = false;
+                  this.dragStartGlobalX = null;
+                })
+                .onActionCancel((): void => {
+                  const committed = this.dragSidebarWidthVp;
+                  if (committed > 0) {
+                    this.onCommitSidebarWidth(committed);
+                  }
+                  this.isDraggingDivider = false;
+                  this.dragStartGlobalX = null;
+                }),
+              TapGesture({ count: 2 })
+                .onAction((): void => {
+                  this.isDraggingDivider = false;
+                  this.dragSidebarWidthVp = 0;
+                  this.onResetSidebarWidth();
+                }),
+            ),
+          );
+        }
 
         // Compact-split (unfolded portrait / half split) slide-over Sidebar Drawer
         if (this.showsDrawerSidebar()) {

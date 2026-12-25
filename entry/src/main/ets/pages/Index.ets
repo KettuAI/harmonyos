@@ -18,6 +18,7 @@ import {
   rejectOnceFirst,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
+  resolveTabletFullscreenActive,
   resolveThemeColorModePolicy,
 } from '@kettu/kit';
 import type {
@@ -44,6 +45,14 @@ import type {
   QuestionAnswer,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
+import {
+  APPEARANCE_KEY_SIDEBAR_WIDTH_VP,
+  APPEARANCE_KEY_TABLET_FULLSCREEN,
+  deleteAppearancePref,
+  loadStoredBooleanPref,
+  loadStoredNumberPref,
+  writeAppearancePref,
+} from '../state/AppearancePrefs';
 import {
   BOTTOM_INSET_KEY,
   DEMO_LAUNCH_KEY,
@@ -333,8 +342,8 @@ struct Index {
   @StorageLink(BOTTOM_INSET_KEY) bottomInset: number = 0;
   @StorageLink(NAV_INDICATOR_INSET_KEY) navIndicatorInset: number = 0;
   @StorageLink(SYSTEM_BOTTOM_INSET_KEY) systemBottomInset: number = 0;
-  @StorageProp(WINDOW_WIDTH_KEY) windowWidthVp: number = 390;
-  @StorageProp(WINDOW_HEIGHT_KEY) windowHeightVp: number = 840;
+  @StorageProp(WINDOW_WIDTH_KEY) @Watch('onWindowMetricsChange') windowWidthVp: number = 390;
+  @StorageProp(WINDOW_HEIGHT_KEY) @Watch('onWindowMetricsChange') windowHeightVp: number = 840;
   @StorageProp(WINDOW_BREAKPOINT_KEY) windowBreakpoint: AdaptiveWidthTier = 'compact';
   @StorageProp(FOLD_STATUS_KEY) foldStatus: FoldPostureName = 'unknown';
   @StorageLink(HOST_FOREGROUND_KEY) @Watch('syncHostForeground') hostForeground: boolean = true;
@@ -369,6 +378,9 @@ struct Index {
   @State viewportHeight: number = 0;
   @State sidebarOpenWide: boolean = true;
   @State sidebarOpenCompact: boolean = false;
+  @State sidebarCustomWidthVp: number = 0;
+  @State tabletFullscreen: boolean = false;
+  @State statusBarHidden: boolean = false;
   @State workbenchOpen: boolean = false;
   @State workbenchTarget: WorkbenchPanelTarget | null = null;
   @State phoneWorkbenchOpen: boolean = false;
@@ -393,6 +405,8 @@ struct Index {
   private workbenchOpened: number = 0;
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
+  private lastRequestedStatusBarHidden: boolean | undefined = undefined;
+  private systemBarSyncSeq: number = 0;
 
   private pinnedMode(): ThemeMode | null {
     return this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
@@ -454,6 +468,98 @@ struct Index {
 
   private isSplitLayout(): boolean {
     return this.layoutMetrics().isSplit;
+  }
+
+  private canToggleTabletFullscreen(): boolean {
+    return this.layoutMetrics().canToggleFullscreen && !this.store.showsOnboarding && !this.security.locked;
+  }
+
+  private isTabletFullscreenActive(): boolean {
+    return resolveTabletFullscreenActive(
+      this.effectiveViewportWidth(),
+      this.effectiveViewportHeight(),
+      this.tabletFullscreen,
+      this.store.showsOnboarding || this.security.locked,
+    );
+  }
+
+  private effectiveTopInset(): number {
+    return this.isTabletFullscreenActive() && this.statusBarHidden ? 0 : this.topInset;
+  }
+
+  private toggleTabletFullscreen(): void {
+    if (!this.canToggleTabletFullscreen()) return;
+    this.tabletFullscreen = !this.tabletFullscreen;
+    writeAppearancePref(APPEARANCE_KEY_TABLET_FULLSCREEN, this.tabletFullscreen);
+    this.syncSystemBarVisibility(true);
+  }
+
+  private commitSidebarWidth(widthVp: number): void {
+    const rounded = Math.round(widthVp);
+    if (!Number.isFinite(rounded) || rounded <= 0) return;
+    this.sidebarCustomWidthVp = rounded;
+    writeAppearancePref(APPEARANCE_KEY_SIDEBAR_WIDTH_VP, rounded);
+  }
+
+  private resetSidebarWidth(): void {
+    this.sidebarCustomWidthVp = 0;
+    deleteAppearancePref(APPEARANCE_KEY_SIDEBAR_WIDTH_VP);
+  }
+
+  private refreshTopInsetFromWindow(win: window.Window): void {
+    try {
+      const system = win.getWindowAvoidArea(window.AvoidAreaType.TYPE_SYSTEM);
+      const topPx = system.topRect.height;
+      const topVp = topPx > 0 ? Math.max(0, win.getUIContext().px2vp(topPx)) : 0;
+      AppStorage.setOrCreate<number>(TOP_INSET_KEY, topVp);
+    } catch {
+      // Ignore transient avoid-area reads when the window is torn down.
+    }
+  }
+
+  onWindowMetricsChange(): void {
+    this.syncSystemBarVisibility(false);
+  }
+
+  private syncSystemBarVisibility(force: boolean = false): void {
+    const win = AppStorage.get<window.Window>(MAIN_WINDOW_KEY);
+    const wantHidden = this.isTabletFullscreenActive();
+    if (!wantHidden && this.statusBarHidden) {
+      this.statusBarHidden = false;
+    }
+    if (win === undefined) {
+      return;
+    }
+    if (!force && this.lastRequestedStatusBarHidden === wantHidden) {
+      return;
+    }
+    this.lastRequestedStatusBarHidden = wantHidden;
+    const seq = ++this.systemBarSyncSeq;
+    const showStatusBar = !wantHidden;
+    const animate = !this.store.reduceMotion;
+    void win.setSpecificSystemBarEnabled('status', showStatusBar, animate)
+      .then((): void => {
+        if (seq !== this.systemBarSyncSeq) return;
+        this.statusBarHidden = wantHidden;
+        this.refreshTopInsetFromWindow(win);
+        this.syncStatusBar();
+      })
+      .catch((): void => {
+        if (seq !== this.systemBarSyncSeq) return;
+        const bars: Array<'status' | 'navigation'> = showStatusBar ? ['status', 'navigation'] : ['navigation'];
+        void win.setWindowSystemBarEnable(bars)
+          .then((): void => {
+            if (seq !== this.systemBarSyncSeq) return;
+            this.statusBarHidden = wantHidden;
+            this.refreshTopInsetFromWindow(win);
+            this.syncStatusBar();
+          })
+          .catch((): void => {
+            if (seq !== this.systemBarSyncSeq) return;
+            this.statusBarHidden = false;
+            this.lastRequestedStatusBarHidden = undefined;
+          });
+      });
   }
 
   private showsDockedSidebarNow(): boolean {
@@ -725,6 +831,7 @@ struct Index {
       statusBarContentColor: dark ? '#FFFFFF' : '#000000',
       navigationBarContentColor: dark ? '#FFFFFF' : '#000000',
     }).catch(() => {});
+    this.syncSystemBarVisibility(false);
   }
 
   onBackPress(): boolean {
@@ -1414,7 +1521,10 @@ struct Index {
       }, lang);
     };
     this.store.loadAppearance();
+    this.tabletFullscreen = loadStoredBooleanPref(APPEARANCE_KEY_TABLET_FULLSCREEN, false);
+    this.sidebarCustomWidthVp = loadStoredNumberPref(APPEARANCE_KEY_SIDEBAR_WIDTH_VP, 0);
     this.syncStatusBar();
+    this.syncSystemBarVisibility(true);
     this.syncHostForeground();
     this.syncActiveMainTab();
     this.syncHostNetwork();
@@ -1473,12 +1583,16 @@ struct Index {
 
   syncHostForeground(): void {
     this.store.setForeground(this.hostForeground);
+    if (this.hostForeground) {
+      this.syncSystemBarVisibility(true);
+    }
   }
 
   syncActiveMainTab(): void {
     const active = (!this.splashActive && !this.security.locked) ? this.currentTab : -1;
     AppStorage.setOrCreate<number>(BOT_AVATAR_ACTIVE_TAB_KEY, active);
     this.syncRequestPlace();
+    this.syncSystemBarVisibility(false);
   }
 
   /** Home, a project, Overview or an item of it came up, also on the way back: what waits is read again. */
@@ -1964,6 +2078,9 @@ struct Index {
           this.sidebarOpenCompact = !this.sidebarOpenCompact;
         }
       },
+      onToggleFullscreen: (): void => {
+        this.toggleTabletFullscreen();
+      },
       onGoBack: (): void => { this.onBackPress(); },
       onToggleHelp: (): void => { this.showingShortcuts = !this.showingShortcuts; },
       onCloseOrLeave: (): void => {
@@ -2183,7 +2300,7 @@ struct Index {
     } else if (route.kind === 'newSubSession') {
       NewSubSessionPage({
         store: this.store, parentId: route.sessionId!, palette: this.palette(),
-        strings: this.strings(), isDark: this.isDark(), topInset: this.topInset,
+        strings: this.strings(), isDark: this.isDark(), topInset: this.effectiveTopInset(),
         onBack: (): void => { this.popRoute(); },
         onCreated: (id: string): void => {
           this.popRoute();
@@ -2197,7 +2314,7 @@ struct Index {
         palette: this.palette(),
         strings: this.strings(),
         isDark: this.isDark(),
-        topInset: this.topInset,
+        topInset: this.effectiveTopInset(),
         bottomInset: this.bottomInset,
         initialHostId: route.hostId ?? '',
         initialProjectPath: route.projectPath ?? '',
@@ -2829,10 +2946,11 @@ struct Index {
         strings: this.strings(),
         showBackButton: true,
         showPanelButton: !this.showsSplitWorkbenchToggle(),
+        extraLeadingSpace: this.canToggleTabletFullscreen() ? 44 : 0,
         swarmPanelOpen: this.isSwarmPanelOpen(),
         externalActionSignal: this.sessionActionSignal,
         isDark: this.isDark(),
-        topInset: this.topInset,
+        topInset: this.effectiveTopInset(),
         onBack: (): void => { this.popRoute(); },
         onOpenWorkbench: (panel?: SessionPanelKind): void => this.openSessionWorkbench(panel),
         onOpenSwarm: (): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }),
@@ -2893,6 +3011,10 @@ struct Index {
             artifactFullScreen: this.topRoute()?.kind === 'artifact_viewer',
             showNavigationRail: false,
             showDetailSidebarToggle: this.showsDetailSidebarToggleOverlay(),
+            customSidebarWidthVp: this.sidebarCustomWidthVp,
+            canToggleFullscreen: this.canToggleTabletFullscreen(),
+            fullscreenActive: this.isTabletFullscreenActive(),
+            showPushedSessionFullscreenToggle: this.topRoute()?.kind === 'session',
             currentTab: this.currentTab,
             bottomInset: this.bottomInset,
             palette: this.palette(),
@@ -2913,6 +3035,9 @@ struct Index {
               }
             },
             onDismissDrawerSidebar: (): void => { this.sidebarOpenCompact = false; },
+            onCommitSidebarWidth: (widthVp: number): void => { this.commitSidebarWidth(widthVp); },
+            onResetSidebarWidth: (): void => { this.resetSidebarWidth(); },
+            onToggleFullscreen: (): void => { this.toggleTabletFullscreen(); },
             onToggleWorkbench: (): void => {
               this.workbenchOpen = !this.workbenchOpen;
               if (this.workbenchOpen) this.workbenchOpened = backSteps.tick();
@@ -3090,14 +3215,20 @@ struct Index {
       }
       .width('100%')
       .height('100%')
-      .padding(this.store.showsOnboarding ? 0 : { top: this.topInset })
+      .padding(this.store.showsOnboarding ? 0 : { top: this.effectiveTopInset() })
       .backgroundColor(this.palette().app)
       .onAreaChange((_oldArea, newArea) => {
-        if (typeof newArea.width === 'number' && newArea.width > 0) {
+        let changed = false;
+        if (typeof newArea.width === 'number' && newArea.width > 0 && newArea.width !== this.viewportWidth) {
           this.viewportWidth = newArea.width;
+          changed = true;
         }
-        if (typeof newArea.height === 'number' && newArea.height > 0) {
+        if (typeof newArea.height === 'number' && newArea.height > 0 && newArea.height !== this.viewportHeight) {
           this.viewportHeight = newArea.height;
+          changed = true;
+        }
+        if (changed) {
+          this.syncSystemBarVisibility(false);
         }
       });
 
@@ -3635,10 +3766,11 @@ struct Index {
         splitDetail: true,
         showBackButton: false,
         showPanelButton: !this.showsSplitWorkbenchToggle(),
+        leadingReservedWidth: this.canToggleTabletFullscreen() ? 84 : 40,
         swarmPanelOpen: this.isSwarmPanelOpen(),
         externalActionSignal: this.sessionActionSignal,
         isDark: this.isDark(),
-        topInset: this.topInset,
+        topInset: this.effectiveTopInset(),
         onBack: (): void => { this.popRoute(); },
         onOpenWorkbench: (panel?: SessionPanelKind): void => this.openSessionWorkbench(panel),
         onOpenSwarm: (): void => this.openSessionWorkbenchTarget({ kind: 'swarm' }),

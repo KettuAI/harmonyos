@@ -30,6 +30,8 @@ export const APPEARANCE_KEY_THEME_OVERRIDES: string = 'activeThemeOverridesJson'
 export const APPEARANCE_KEY_THEME_OPTIONS: string = 'themeOptionsJson';
 export const APPEARANCE_KEY_DEVICE_NAME: string = 'chosenDeviceName';
 export const APPEARANCE_KEY_UPDATE_LAST_CHECK_MS: string = 'appUpdateLastCheckMs';
+export const APPEARANCE_KEY_TABLET_FULLSCREEN: string = 'tabletFullscreen';
+export const APPEARANCE_KEY_SIDEBAR_WIDTH_VP: string = 'tabletSidebarWidthVp';
 
 export interface AppearancePreferences {
   theme: string;

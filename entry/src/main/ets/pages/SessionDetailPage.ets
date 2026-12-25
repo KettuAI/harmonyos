@@ -158,6 +158,8 @@ export struct SessionDetailPage {
   @Prop splitDetail: boolean = false;
   @Prop showBackButton: boolean = true;
   @Prop showPanelButton: boolean = true;
+  @Prop leadingReservedWidth: number = 40;
+  @Prop extraLeadingSpace: number = 0;
   @Prop hideHeader: boolean = false;
   @Prop @Watch('syncDockPlace') hideComposer: boolean = false;
   /** A task the Bot of this chat has running, shown on a strip above the bar. */
@@ -1664,6 +1666,8 @@ export struct SessionDetailPage {
             isDark: this.isDark,
             showBack: this.showBackButton,
             showPanelButton: this.showPanelButton,
+            leadingReservedWidth: this.leadingReservedWidth,
+            extraLeadingSpace: this.extraLeadingSpace,
             displayTitle: this.store.activeSummary?.title ?? this.store.activeThread.title ?? '',
             isSubAgent: this.isSubAgentSession(),
             parentTitle: this.parentSessionSummary()?.title ?? '',

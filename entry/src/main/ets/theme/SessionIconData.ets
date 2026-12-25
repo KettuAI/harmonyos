@@ -331,6 +331,9 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
   ['fit', [
     { d: 'M4 9V6C4 4.89543 4.89543 4 6 4H9M15 4H18C19.1046 4 20 4.89543 20 6V9M20 15V18C20 19.1046 19.1046 20 18 20H15M9 20H6C4.89543 20 4 19.1046 4 18V15', strokeWidth: 1.5, filled: false },
   ]],
+  ['fullscreen-exit', [
+    { d: 'M9 4V7C9 8.10457 8.10457 9 7 9H4M15 4V7C15 8.10457 15.8954 9 17 9H20M20 15H17C15.8954 15 15 15.8954 15 17V20M4 15H7C8.10457 15 9 15.8954 9 17V20', strokeWidth: 1.5, filled: false },
+  ]],
   ['history', [
     { d: 'M3 12C3 16.9706 7.02944 21 12 21C16.9706 21 21 16.9706 21 12C21 7.02944 16.9706 3 12 3C8.5 3 5.5 5 4 8', strokeWidth: 1.5, filled: false },
     { d: 'M3 4V8H7', strokeWidth: 1.5, filled: false },
