@@ -15,6 +15,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
+import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings, byteSizeText, relativeTimeText } from '../theme/BotV2Strings';
@@ -142,7 +143,16 @@ export struct BotSpaceView {
     this.cleaning = true;
     try {
       const removed = await this.store.botWorkspaceClean(this.hostId, this.bot.id, 'tmp');
-      this.store.showToast(botV2Strings(this.lang).cleanedTempToast.replace('{n}', String(removed)), '', undefined, 'trash');
+      this.store.showToast(
+        formatBotCount(
+          removed,
+          botV2Strings(this.lang).cleanedTempOneToast,
+          botV2Strings(this.lang).cleanedTempToast,
+        ),
+        '',
+        undefined,
+        'trash',
+      );
       await this.reloadSpace();
     } catch (error) {
       this.store.showToast((error as Error).message, '', undefined, 'alert');
@@ -568,8 +578,11 @@ export struct BotSpaceView {
 
           // Bottom summary footer
           ListItem() {
-            Text(botV2Strings(this.lang).filesSummaryFooter
-              .replace('{n}', String(botSpaceTotalFileCount(this.space)))
+            Text(formatBotCount(
+              botSpaceTotalFileCount(this.space),
+              botV2Strings(this.lang).fileSummaryFooter,
+              botV2Strings(this.lang).filesSummaryFooter,
+            )
               .replace('{size}', byteSizeText(this.space.totalBytes))
               .replace('{host}', this.hostName()))
               .fontSize(scaledFont(12, this.store.textSizeIndex))

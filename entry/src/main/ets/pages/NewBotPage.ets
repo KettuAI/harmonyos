@@ -424,11 +424,14 @@ export struct NewBotPage {
                 KettuIcon({ icon: 'computer', iconSize: 16, tint: this.palette.ink2 });
                 Text(botV2Strings(this.lang()).livesOn)
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1);
+                  .fontColor(this.palette.ink);
                 Text(this.store.hostById(this.hostId)?.name ?? this.hostId)
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
+                  .fontColor(this.palette.ink3)
+                  .textAlign(TextAlign.End)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
                 KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
               }
               .width('100%')
@@ -613,11 +616,14 @@ export struct NewBotPage {
               Row({ space: 8 }) {
                 Text(botV2Strings(this.lang()).homeComputerLabel)
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1);
+                  .fontColor(this.palette.ink);
                 Text(this.store.hostById(this.hostId)?.name ?? this.hostId)
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
+                  .fontColor(this.palette.ink3)
+                  .textAlign(TextAlign.End)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
                 KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
               }
               .width('100%')
@@ -629,11 +635,14 @@ export struct NewBotPage {
               Row({ space: 8 }) {
                 Text(botV2Strings(this.lang()).agentLabel)
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1);
+                  .fontColor(this.palette.ink);
                 Text(this.store.agentNameForHost(this.hostId, this.agentId))
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
+                  .fontColor(this.palette.ink3)
+                  .textAlign(TextAlign.End)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
                 KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
               }
               .width('100%')
@@ -666,11 +675,14 @@ export struct NewBotPage {
                 Row({ space: 8 }) {
                   Text(botV2Strings(this.lang()).effortLabel)
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1);
+                    .fontColor(this.palette.ink);
                   Text(this.currentEffortLabel())
                     .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
+                    .fontColor(this.palette.ink3)
+                    .textAlign(TextAlign.End)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
                   KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
                 }
                 .width('100%')

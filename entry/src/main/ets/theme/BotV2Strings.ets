@@ -87,7 +87,10 @@ export interface BotV2Strings {
   yourChatsSection: string;
   channelsSection: string;
   archivedChats: string;
+  searchChatPrompt: string;
   searchChatsPrompt: string;
+  botChatCount: string;
+  botChatsCount: string;
   newChat: string;
   newChatWith: string;
   defaultChatSubtitle: string;
@@ -102,6 +105,7 @@ export interface BotV2Strings {
   hostOfflineReadOnly: string;
   pausedCallsBanner: string;
   pausedBannerDefault: string;
+  pausedChatBannerCall: string;
   pausedChatBannerCalls: string;
   pausedChatBannerDefault: string;
   turnedAwayWhilePaused: string;
@@ -583,9 +587,11 @@ export interface BotV2Strings {
   filterDone: string;
   noMatchingWork: string;
   noMatchingWorkBody: string;
+  retryCount: string;
   retriesCount: string;
   noMemoryYet: string;
   noMemoryYetBody: string;
+  cleanedTempOneToast: string;
   cleanedTempToast: string;
   copiedAction: string;
   binaryFileNote: string;
@@ -711,6 +717,7 @@ export interface BotV2Strings {
   systemTab: string;
   workspaceTitle: string;
   botMemoryTitle: string;
+  memoryCount: string;
   memoriesCount: string;
   proposalsToReview: string;
   privateFilesHint: string;
@@ -806,6 +813,7 @@ export interface BotV2Strings {
   settingsJumpPauseOrDelete: string;
   deliveryRulesBadge: string;
   editIdentityTitle: string;
+  roleLineCount: string;
   roleLinesCount: string;
   previewMode: string;
   editMode: string;
@@ -852,13 +860,18 @@ export interface BotV2Strings {
   webhookUntrustedPayloadNote: string;
   restoreToCarryOnFooter: string;
   noArchivedChats: string;
+  fileCount: string;
+  filesCount: string;
+  fileSummaryFooter: string;
   filesSummaryFooter: string;
   todayHeader: string;
   workingHeader: string;
   waitingComputerHeader: string;
   queuedHeader: string;
   todayAndWorkingSummary: string;
+  pausedCallTurnedAway: string;
   pausedCallsTurnedAway: string;
+  pausedActiveJobNote: string;
   pausedActiveJobsNote: string;
   channelPluginMarketplaceHint: string;
 }
@@ -886,7 +899,10 @@ const EN_BOT_V2: BotV2Strings = {
   yourChatsSection: 'Your chats',
   channelsSection: 'Channels',
   archivedChats: 'Archived chats',
+  searchChatPrompt: 'Search {n} chat',
   searchChatsPrompt: 'Search {n} chats',
+  botChatCount: '{n} chat',
+  botChatsCount: '{n} chats',
   newChat: 'New chat',
   newChatWith: 'New chat with {name}',
   defaultChatSubtitle: 'Default chat · task reports land here',
@@ -894,13 +910,14 @@ const EN_BOT_V2: BotV2Strings = {
   noMessagesYet: 'No messages yet',
   readyLabel: 'Ready',
   workingEllipsis: 'Working…',
-  replyAwaitingReview: '{n} reply awaiting review',
+  replyAwaitingReview: 'Reply awaiting review',
   waitingForYourApproval: 'Waiting for your approval',
   hostOfflineTitle: '{host} is offline',
   hostOfflineBody: 'Cached chats are shown read-only until it reconnects.',
   hostOfflineReadOnly: '{host} is offline · Read-only until reconnected',
   pausedCallsBanner: '{n} external calls turned away while paused ›',
   pausedBannerDefault: 'New tasks and external calls wait until resumed.',
+  pausedChatBannerCall: 'Paused · {n} external call turned away',
   pausedChatBannerCalls: 'Paused · {n} external calls turned away',
   pausedChatBannerDefault: 'Paused · Not dispatching new tasks',
   turnedAwayWhilePaused: 'Turned away while paused',
@@ -1382,9 +1399,11 @@ const EN_BOT_V2: BotV2Strings = {
   filterDone: 'Done',
   noMatchingWork: 'No matching work',
   noMatchingWorkBody: 'Try another search query or clear filters.',
+  retryCount: '+{n} retry',
   retriesCount: '+{n} retries',
   noMemoryYet: 'No memory yet',
   noMemoryYetBody: 'Facts {name} learns across chats and work sessions appear here.',
+  cleanedTempOneToast: 'Removed {n} temp item',
   cleanedTempToast: 'Removed {n} temp items',
   copiedAction: 'Copied',
   binaryFileNote: 'Binary file cannot be previewed here.',
@@ -1509,6 +1528,7 @@ const EN_BOT_V2: BotV2Strings = {
   systemTab: 'System',
   workspaceTitle: 'Workspace',
   botMemoryTitle: 'Bot memory',
+  memoryCount: '{n} memory',
   memoriesCount: '{n} memories',
   proposalsToReview: '{n} to review',
   privateFilesHint: 'Private files',
@@ -1598,6 +1618,7 @@ const EN_BOT_V2: BotV2Strings = {
   settingsJumpPauseOrDelete: 'Pause or delete',
   deliveryRulesBadge: 'Delivery rules',
   editIdentityTitle: 'Edit identity',
+  roleLineCount: '{n} line',
   roleLinesCount: '{n} lines',
   previewMode: 'Preview',
   editMode: 'Edit',
@@ -1638,13 +1659,18 @@ const EN_BOT_V2: BotV2Strings = {
   webhookUntrustedPayloadNote: 'Incoming webhook payloads are treated as untrusted data.',
   restoreToCarryOnFooter: 'Restore a chat to carry on where you left off. Archived chats keep their messages until deleted.',
   noArchivedChats: 'No archived chats',
+  fileCount: '{n} file',
+  filesCount: '{n} files',
+  fileSummaryFooter: '{n} file · {size} · On {host}',
   filesSummaryFooter: '{n} files · {size} · On {host}',
   todayHeader: 'Today',
   workingHeader: 'Working',
   waitingComputerHeader: 'Waiting for a computer',
   queuedHeader: 'Queued',
   todayAndWorkingSummary: '{today} today · {working} working',
+  pausedCallTurnedAway: '{n} call turned away',
   pausedCallsTurnedAway: '{n} calls turned away',
+  pausedActiveJobNote: '{n} active job is still finishing.',
   pausedActiveJobsNote: '{n} active jobs are still finishing.',
   channelPluginMarketplaceHint: 'Install chat channel plugins from Marketplace.',
 };
@@ -1672,7 +1698,10 @@ const ZH_BOT_V2: BotV2Strings = {
   yourChatsSection: '你的对话',
   channelsSection: '渠道',
   archivedChats: '已归档对话',
+  searchChatPrompt: '搜索 {n} 条对话',
   searchChatsPrompt: '搜索 {n} 条对话',
+  botChatCount: '{n} 条对话',
+  botChatsCount: '{n} 条对话',
   newChat: '新对话',
   newChatWith: '与 {name} 新建对话',
   defaultChatSubtitle: '默认对话 · 任务汇报会落在这里',
@@ -1680,13 +1709,14 @@ const ZH_BOT_V2: BotV2Strings = {
   noMessagesYet: '暂无消息',
   readyLabel: '就绪',
   workingEllipsis: '运行中…',
-  replyAwaitingReview: '{n} 条回复待审核',
+  replyAwaitingReview: '回复待审核',
   waitingForYourApproval: '等待你的审批',
   hostOfflineTitle: '{host} 已离线',
   hostOfflineBody: '重新连接前以只读方式展示缓存对话。',
   hostOfflineReadOnly: '{host} 已离线 · 重连前为只读模式',
   pausedCallsBanner: '暂停期间拦截了 {n} 条外部来电 ›',
   pausedBannerDefault: '恢复后才会派发新任务和响应外部调用。',
+  pausedChatBannerCall: '已暂停 · 拦截了 {n} 条外部来电',
   pausedChatBannerCalls: '已暂停 · 拦截了 {n} 条外部来电',
   pausedChatBannerDefault: '已暂停 · 暂不派发新任务',
   turnedAwayWhilePaused: '暂停期间拦截的来电',
@@ -2168,9 +2198,11 @@ const ZH_BOT_V2: BotV2Strings = {
   filterDone: '已完成',
   noMatchingWork: '没有匹配的工作记录',
   noMatchingWorkBody: '尝试更换关键词或清除筛选条件。',
+  retryCount: '+{n} 次重试',
   retriesCount: '+{n} 次重试',
   noMemoryYet: '暂无记忆',
   noMemoryYetBody: '{name} 在对话和工作中学到的共享记忆会显示在这里。',
+  cleanedTempOneToast: '已清理 {n} 个临时项',
   cleanedTempToast: '已清理 {n} 个临时项',
   copiedAction: '已复制',
   binaryFileNote: '二进制文件暂不支持在此预览。',
@@ -2295,6 +2327,7 @@ const ZH_BOT_V2: BotV2Strings = {
   systemTab: '系统',
   workspaceTitle: '工作空间',
   botMemoryTitle: 'Bot 记忆',
+  memoryCount: '{n} 条记忆',
   memoriesCount: '{n} 条记忆',
   proposalsToReview: '{n} 条待审',
   privateFilesHint: '私有文件',
@@ -2384,6 +2417,7 @@ const ZH_BOT_V2: BotV2Strings = {
   settingsJumpPauseOrDelete: '暂停或删除',
   deliveryRulesBadge: '交付规则',
   editIdentityTitle: '编辑身份',
+  roleLineCount: '{n} 行',
   roleLinesCount: '{n} 行',
   previewMode: '预览',
   editMode: '编辑',
@@ -2424,13 +2458,18 @@ const ZH_BOT_V2: BotV2Strings = {
   webhookUntrustedPayloadNote: '外部 Webhook 传入的内容将按不可信数据处理。',
   restoreToCarryOnFooter: '恢复对话即可从上次中断处继续。已归档对话在手动删除前都会保留记录。',
   noArchivedChats: '暂无已归档对话',
+  fileCount: '{n} 个文件',
+  filesCount: '{n} 个文件',
+  fileSummaryFooter: '{n} 个文件 · {size} · 位于 {host}',
   filesSummaryFooter: '{n} 个文件 · {size} · 位于 {host}',
   todayHeader: '今天',
   workingHeader: '进行中',
   waitingComputerHeader: '等待电脑上线',
   queuedHeader: '排队中',
   todayAndWorkingSummary: '今天 {today} 项 · 进行中 {working} 项',
+  pausedCallTurnedAway: '已拦截 {n} 次外部调用',
   pausedCallsTurnedAway: '已拦截 {n} 次外部调用',
+  pausedActiveJobNote: '仍有 {n} 个进行中的任务正在收尾。',
   pausedActiveJobsNote: '仍有 {n} 个进行中的任务正在收尾。',
   channelPluginMarketplaceHint: '可在 Kettu 插件市场安装聊天渠道插件。',
 };

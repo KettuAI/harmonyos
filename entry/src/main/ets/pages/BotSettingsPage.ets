@@ -69,6 +69,7 @@ import type {
   Routine,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatBotCount } from '../state/BotCountText';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -90,6 +91,7 @@ import { BotAvatarPickerSheet } from '../components/BotAvatarPickerSheet';
 import { BotAvatarView } from '../components/BotAvatarView';
 import { BotPluginIconTile, botHasDeliveryRules } from '../components/BotBadges';
 import { BotDeleteSheet } from '../components/BotDeleteSheet';
+import { BotGrantLevelPicker } from '../components/BotGrantLevelPicker';
 import {
   BotGrantLevelPill,
   BotSshLevelPill,
@@ -1507,7 +1509,11 @@ export struct BotSettingsPage {
             }
             .alignItems(VerticalAlign.Center);
 
-            Text(botV2Strings(this.lang()).roleLinesCount.replace('{n}', String(this.currentRoleLineCount())) +
+            Text(formatBotCount(
+              this.currentRoleLineCount(),
+              botV2Strings(this.lang()).roleLineCount,
+              botV2Strings(this.lang()).roleLinesCount,
+            ) +
               (this.currentRoleChangedAt() > 0
                 ? ` · ${relativeTimeText(this.currentRoleChangedAt(), this.lang())}`
                 : ''))
@@ -1550,8 +1556,11 @@ export struct BotSettingsPage {
               .fontSize(scaledFont(14, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink);
-            Text(botV2Strings(this.lang()).memoriesCount
-              .replace('{n}', String(Math.max(this.memoryCount, this.currentMemoryCount()))))
+            Text(formatBotCount(
+              Math.max(this.memoryCount, this.currentMemoryCount()),
+              botV2Strings(this.lang()).memoryCount,
+              botV2Strings(this.lang()).memoriesCount,
+            ))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontColor(this.palette.ink3);
           }
@@ -1608,11 +1617,14 @@ export struct BotSettingsPage {
         Row({ space: 8 }) {
           Text(botV2Strings(this.lang()).agentLabel)
             .fontSize(scaledFont(14, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .layoutWeight(1);
+            .fontColor(this.palette.ink);
           Text(this.store.agentNameForHost(this.hostId, this.currentAgentId()))
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3);
+            .fontColor(this.palette.ink3)
+            .textAlign(TextAlign.End)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
           KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
         }
         .width('100%')
@@ -1649,11 +1661,14 @@ export struct BotSettingsPage {
           Row({ space: 8 }) {
             Text(botV2Strings(this.lang()).effortLabel)
               .fontSize(scaledFont(14, this.store.textSizeIndex))
-              .fontColor(this.palette.ink)
-              .layoutWeight(1);
+              .fontColor(this.palette.ink);
             Text(this.currentEffortLabel())
               .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3);
+              .fontColor(this.palette.ink3)
+              .textAlign(TextAlign.End)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1);
             KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
           }
           .width('100%')
@@ -1671,43 +1686,33 @@ export struct BotSettingsPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
             .width('100%');
-          Row({ space: 6 }) {
-            ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-              Text(grantLevelShort(lvl, this.lang()))
-                .layoutWeight(1)
-                .textAlign(TextAlign.Center)
-                .fontSize(scaledFont(12, this.store.textSizeIndex))
-                .fontWeight(this.currentChatLevel() === lvl ? FontWeight.Medium : FontWeight.Normal)
-                .fontColor(this.currentChatLevel() === lvl
-                  ? (lvl === 'full' ? this.palette.dangerStrong : this.palette.primaryInk)
-                  : this.palette.ink2)
-                .padding({ top: 7, bottom: 7 })
-                .backgroundColor(this.currentChatLevel() === lvl
-                  ? (lvl === 'full' ? this.palette.dangerTint : this.palette.primaryBg)
-                  : this.palette.subtle)
-                .borderRadius(9)
-                .onClick((): void => {
-                  if (!this.online()) return;
-                  if (lvl === 'full') {
-                    const s = botV2Strings(this.lang());
-                    this.getUIContext().showAlertDialog({
-                      title: s.fullAccessConfirmTitle,
-                      message: s.fullAccessConfirmBody,
-                      primaryButton: { value: s.cancel, action: (): void => {} },
-                      secondaryButton: {
-                        value: s.grantFullAccessAction,
-                        fontColor: this.palette.dangerStrong,
-                        action: (): void => { void this.patchBot({ chatLevel: lvl }); },
-                      },
-                    });
-                  } else {
-                    void this.patchBot({ chatLevel: lvl });
-                  }
+          BotGrantLevelPicker({
+            selected: this.currentChatLevel(),
+            palette: this.palette,
+            lang: this.lang(),
+            textSizeIndex: this.store.textSizeIndex,
+            dangerFull: true,
+            radius: 9,
+            disabled: !this.online(),
+            onSelect: (lvl: BotGrantLevel): void => {
+              if (!this.online()) return;
+              if (lvl === 'full') {
+                const s = botV2Strings(this.lang());
+                this.getUIContext().showAlertDialog({
+                  title: s.fullAccessConfirmTitle,
+                  message: s.fullAccessConfirmBody,
+                  primaryButton: { value: s.cancel, action: (): void => {} },
+                  secondaryButton: {
+                    value: s.grantFullAccessAction,
+                    fontColor: this.palette.dangerStrong,
+                    action: (): void => { void this.patchBot({ chatLevel: lvl }); },
+                  },
                 });
-            }, (lvl: BotGrantLevel): string => `dcl-${lvl}-${this.currentChatLevel() === lvl ? '1' : '0'}`);
-          }
-          .width('100%')
-          .enabled(this.online());
+              } else {
+                void this.patchBot({ chatLevel: lvl });
+              }
+            },
+          });
         }
         .width('100%')
         .padding(14)
@@ -1942,7 +1947,11 @@ export struct BotSettingsPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink);
           Text(this.spaceTotalBytes > 0
-            ? `${this.spaceFileCount} · ${byteSizeText(this.spaceTotalBytes)}`
+            ? `${formatBotCount(
+              this.spaceFileCount,
+              botV2Strings(this.lang()).fileCount,
+              botV2Strings(this.lang()).filesCount,
+            )} · ${byteSizeText(this.spaceTotalBytes)}`
             : botV2Strings(this.lang()).workspaceQuickSubtitle)
             .fontSize(scaledFont(12, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);
@@ -2143,7 +2152,8 @@ export struct BotSettingsPage {
                 Text(`${grantLevelShort(wh.maxLevel, this.lang())}${wh.project !== undefined ? ` · ${wh.project.name}` : ''}`)
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
-                  .maxLines(1);
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis });
               }
               .layoutWeight(1)
               .alignItems(HorizontalAlign.Start);
@@ -2472,11 +2482,14 @@ export struct BotSettingsPage {
           KettuIcon({ icon: 'computer', iconSize: 16, tint: this.palette.ink2 });
           Text(botV2Strings(this.lang()).livesOn)
             .fontSize(scaledFont(14, this.store.textSizeIndex))
-            .fontColor(this.palette.ink)
-            .layoutWeight(1);
+            .fontColor(this.palette.ink);
           Text(this.hostName())
             .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-            .fontColor(this.palette.ink3);
+            .fontColor(this.palette.ink3)
+            .textAlign(TextAlign.End)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 12, bottom: 12 });

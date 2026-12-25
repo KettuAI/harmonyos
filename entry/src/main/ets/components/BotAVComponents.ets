@@ -44,6 +44,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { loadStoredStringPref, writeAppearancePref } from '../state/AppearancePrefs';
+import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -854,8 +855,11 @@ export struct BotAVSegmentPreview {
 
       this.FooterAllRow(
         this.spaceLoaded
-          ? botV2Strings(this.lang).filesSummaryFooter
-              .replace('{n}', String(botSpaceTotalFileCount(this.space)))
+          ? formatBotCount(
+              botSpaceTotalFileCount(this.space),
+              botV2Strings(this.lang).fileSummaryFooter,
+              botV2Strings(this.lang).filesSummaryFooter,
+            )
               .replace('{size}', byteSizeText(this.space.totalBytes))
               .replace('{host}', this.hostName())
           : botV2Strings(this.lang).privateFilesHint,
@@ -1081,8 +1085,11 @@ export struct BotArchivedChatsView {
           KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
           TextInput({
             text: this.query,
-            placeholder: botV2Strings(this.lang).searchChatsPrompt
-              .replace('{n}', String(this.archivedChats().length)),
+            placeholder: formatBotCount(
+              this.archivedChats().length,
+              botV2Strings(this.lang).searchChatPrompt,
+              botV2Strings(this.lang).searchChatsPrompt,
+            ),
           })
             .fontSize(scaledFont(14, this.store.textSizeIndex))
             .fontColor(this.palette.ink)

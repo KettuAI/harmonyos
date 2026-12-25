@@ -5,7 +5,6 @@
 // - SSH Servers: Managed SSH servers loaded via store.refreshSshServers(hostId) with ssh level picker.
 
 import {
-  BOT_GRANT_LEVELS,
   BOT_SSH_GRANT_LEVELS,
   botGrantId,
   botGrantIsFullAccess,
@@ -29,11 +28,11 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
   botV2Strings,
-  grantLevelShort,
   grantLevelTitle,
   sshLevelTitle,
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BotGrantLevelPicker } from './BotGrantLevelPicker';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -74,6 +73,10 @@ export struct BotAddResourceSheet {
       await this.store.refreshSshServers(this.hostId);
     } catch { /* ignore */ }
     this.loadingSsh = false;
+  }
+
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? this.hostId;
   }
 
   private hostTargets(): BotHostTarget[] {
@@ -279,25 +282,15 @@ export struct BotAddResourceSheet {
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink3);
-                Row({ space: 6 }) {
-                  ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                    Text(grantLevelShort(lvl, this.lang))
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontWeight(this.selectedLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(this.selectedLevel === lvl
-                        ? (lvl === 'full' ? this.palette.dangerStrong : this.palette.primaryInk)
-                        : this.palette.ink2)
-                      .padding({ top: 7, bottom: 7 })
-                      .backgroundColor(this.selectedLevel === lvl
-                        ? (lvl === 'full' ? this.palette.dangerTint : this.palette.primaryBg)
-                        : this.palette.subtle)
-                      .borderRadius(10)
-                      .onClick((): void => this.updateSelectedLevels(lvl));
-                  }, (lvl: BotGrantLevel): string => lvl);
-                }
-                .width('100%');
+                BotGrantLevelPicker({
+                  selected: this.selectedLevel,
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                  dangerFull: true,
+                  radius: 10,
+                  onSelect: (lvl: BotGrantLevel): void => this.updateSelectedLevels(lvl),
+                });
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start);
@@ -477,7 +470,7 @@ export struct BotAddResourceSheet {
                 .justifyContent(FlexAlign.Center)
                 .padding({ top: 28, bottom: 28 });
               } else if (this.sshServers().length === 0) {
-                Text(botV2Strings(this.lang).noManagedSshServers)
+                Text(botV2Strings(this.lang).noManagedSshServers.replace('{host}', this.hostName()))
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
                   .width('100%')
