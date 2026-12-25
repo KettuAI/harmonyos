@@ -9,6 +9,7 @@ import { common } from '@kit.AbilityKit';
 import { allBotChats } from '@kettu/kit';
 import type { BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -127,12 +128,21 @@ export struct BotDeleteSheet {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
             Text(this.liveBot().handle.length > 0
-              ? `@${this.liveBot().handle} · ${allBotChats(this.liveBot()).length} ${botV2Strings(this.lang).yourChatsSection}`
-              : `${allBotChats(this.liveBot()).length} ${botV2Strings(this.lang).yourChatsSection}`)
+              ? `@${this.liveBot().handle} · ${formatBotCount(
+                  allBotChats(this.liveBot()).length,
+                  botV2Strings(this.lang).botChatCount,
+                  botV2Strings(this.lang).botChatsCount,
+                )}`
+              : formatBotCount(
+                  allBotChats(this.liveBot()).length,
+                  botV2Strings(this.lang).botChatCount,
+                  botV2Strings(this.lang).botChatsCount,
+                ))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontFamily(MONO_FONT_FAMILY)
               .fontColor(this.palette.ink3)
-              .maxLines(1);
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);

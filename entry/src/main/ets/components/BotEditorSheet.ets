@@ -621,19 +621,27 @@ export struct BotEditorSheet {
               Text(botStrings(this.lang).homeComputer)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                 .fontColor(this.palette.ink);
-              Blank();
               if (!this.isEditing() && this.availableHosts().length > 1) {
                 Row({ space: 4 }) {
                   Text(this.targetHostName())
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink);
+                    .fontColor(this.palette.ink)
+                    .textAlign(TextAlign.End)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
+                .layoutWeight(1)
                 .bindMenu(this.HostPickerMenu);
               } else {
                 Text(this.targetHostName())
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2);
+                  .fontColor(this.palette.ink2)
+                  .textAlign(TextAlign.End)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
               }
             }
             .width('100%')

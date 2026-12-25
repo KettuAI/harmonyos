@@ -8,7 +8,6 @@
 //   Default project picker, and Routing scopes (bindBotChannel).
 
 import {
-  BOT_GRANT_LEVELS,
   botBindingFor,
   botChannelConnectionFor,
   botChannelConnectionHelp,
@@ -41,11 +40,11 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import {
   botV2Strings,
-  grantLevelTitle,
   relativeTimeText,
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotPluginIconTile } from '../components/BotBadges';
+import { BotGrantLevelPicker } from '../components/BotGrantLevelPicker';
 import { copyPlainText } from '../components/BotV2Parts';
 import { ChoiceMenu } from '../components/ChoiceMenu';
 import type { ChoiceMenuItem } from '../components/ChoiceMenu';
@@ -447,7 +446,8 @@ export struct BotChannelEntryPage {
               .fontSize(scaledFont(16, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
-              .maxLines(1);
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
             if (this.bot() !== undefined) {
               Text(this.bot()!.name)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
@@ -756,24 +756,23 @@ export struct BotChannelEntryPage {
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .width('100%');
-                Row({ space: 6 }) {
-                  ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                    Text(grantLevelTitle(lvl, this.lang()))
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                      .fontWeight((this.binding()?.maxLevel ?? 'read') === lvl ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor((this.binding()?.maxLevel ?? 'read') === lvl ? this.palette.primaryInk : this.palette.ink2)
-                      .padding({ top: 6, bottom: 6 })
-                      .backgroundColor((this.binding()?.maxLevel ?? 'read') === lvl ? this.palette.primaryBg : this.palette.subtle)
-                      .borderRadius(9)
-                      .onClick((): void => { void this.patchBinding({ maxLevel: lvl }); });
-                  }, (lvl: BotGrantLevel): string => `cl-${lvl}`);
-                }
-                .width('100%');
+                BotGrantLevelPicker({
+                  selected: this.binding()?.maxLevel ?? 'read',
+                  palette: this.palette,
+                  lang: this.lang(),
+                  textSizeIndex: this.store.textSizeIndex,
+                  dangerFull: false,
+                  radius: 9,
+                  baseFontSize: 11.5,
+                  vPadding: 6,
+                  useFullTitle: true,
+                  disabled: !this.online(),
+                  onSelect: (lvl: BotGrantLevel): void => { void this.patchBinding({ maxLevel: lvl }); },
+                });
               }
               .width('100%')
-              .padding(14);
+              .padding(14)
+              .opacity(this.online() ? 1 : 0.45);
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -839,13 +838,14 @@ export struct BotChannelEntryPage {
               Row({ space: 8 }) {
                 Text(botV2Strings(this.lang()).defaultProjectLabel)
                   .fontSize(scaledFont(14, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink)
-                  .layoutWeight(1);
+                  .fontColor(this.palette.ink);
                 Text(this.binding()?.project?.name ?? botV2Strings(this.lang()).noDefaultProject)
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
+                  .textAlign(TextAlign.End)
                   .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
                 KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
               }
               .width('100%')

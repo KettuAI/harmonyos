@@ -35,6 +35,7 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -1012,13 +1013,20 @@ export struct BotPage {
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink2);
                     if (this.liveBot()!.activeCount > 0) {
-                      Text(botV2Strings(this.lang()).pausedActiveJobsNote
-                        .replace('{n}', String(this.liveBot()!.activeCount)))
+                      Text(formatBotCount(
+                        this.liveBot()!.activeCount,
+                        botV2Strings(this.lang()).pausedActiveJobNote,
+                        botV2Strings(this.lang()).pausedActiveJobsNote,
+                      ))
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.ink3);
                     }
                     if ((this.liveBot()!.pausedCalls ?? []).length > 0) {
-                      Text(`${botV2Strings(this.lang()).pausedCallsTurnedAway.replace('{n}', String((this.liveBot()!.pausedCalls ?? []).length))} ›`)
+                      Text(`${formatBotCount(
+                        (this.liveBot()!.pausedCalls ?? []).length,
+                        botV2Strings(this.lang()).pausedCallTurnedAway,
+                        botV2Strings(this.lang()).pausedCallsTurnedAway,
+                      )} ›`)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.warning)
@@ -1122,8 +1130,11 @@ export struct BotPage {
                   KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
                   TextInput({
                     text: this.searchQuery,
-                    placeholder: botV2Strings(this.lang()).searchChatsPrompt
-                      .replace('{n}', String(this.activeChats(this.liveBot()!).length)),
+                    placeholder: formatBotCount(
+                      this.activeChats(this.liveBot()!).length,
+                      botV2Strings(this.lang()).searchChatPrompt,
+                      botV2Strings(this.lang()).searchChatsPrompt,
+                    ),
                   })
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)

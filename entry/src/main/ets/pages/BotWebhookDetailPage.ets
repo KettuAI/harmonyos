@@ -3,7 +3,6 @@
 // in BotEntriesAndWebhookPages.swift.
 
 import {
-  BOT_GRANT_LEVELS,
   BOT_WEBHOOK_AUTH_MODES,
   cleanBotWebhookAuthHeader,
   isValidBotWebhookAuthHeaderInput,
@@ -25,13 +24,13 @@ import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import {
   botV2Strings,
-  grantLevelShort,
   relativeTimeText,
   webhookAuthModeBadge,
   webhookAuthModeLabel,
   webhookCauseText,
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BotGrantLevelPicker } from '../components/BotGrantLevelPicker';
 import { copyPlainText } from '../components/BotV2Parts';
 import { ChoiceMenu } from '../components/ChoiceMenu';
 import type { ChoiceMenuItem } from '../components/ChoiceMenu';
@@ -279,21 +278,15 @@ export struct BotNewWebhookSheet {
               Text(botV2Strings(this.lang).permissionLevelLabel)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
                 .fontColor(this.palette.ink3);
-              Row({ space: 6 }) {
-                ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                  Text(grantLevelShort(lvl, this.lang))
-                    .layoutWeight(1)
-                    .textAlign(TextAlign.Center)
-                    .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontWeight(this.maxLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.maxLevel === lvl ? this.palette.primaryInk : this.palette.ink2)
-                    .padding({ top: 7, bottom: 7 })
-                    .backgroundColor(this.maxLevel === lvl ? this.palette.primaryBg : this.palette.subtle)
-                    .borderRadius(9)
-                    .onClick((): void => { this.maxLevel = lvl; });
-                }, (lvl: BotGrantLevel): string => `nw-${lvl}`);
-              }
-              .width('100%');
+              BotGrantLevelPicker({
+                selected: this.maxLevel,
+                palette: this.palette,
+                lang: this.lang,
+                textSizeIndex: this.store.textSizeIndex,
+                dangerFull: false,
+                radius: 9,
+                onSelect: (lvl: BotGrantLevel): void => { this.maxLevel = lvl; },
+              });
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start);
@@ -643,7 +636,8 @@ export struct BotWebhookDetailPage {
               .fontSize(scaledFont(16, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
-              .maxLines(1);
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
             if (this.bot() !== undefined) {
               Text(this.bot()!.name)
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
@@ -679,17 +673,22 @@ export struct BotWebhookDetailPage {
                 Row({ space: 8 }) {
                   Text(botV2Strings(this.lang()).webhookAuthLabel)
                     .fontSize(scaledFont(13, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3)
-                    .layoutWeight(1);
-                  if (this.webhook()!.authMode === 'token' && (this.webhook()!.authHeader ?? '').length > 0) {
-                    Text(this.webhook()!.authHeader!)
-                      .fontSize(scaledFont(11, this.store.textSizeIndex))
-                      .fontFamily(MONO_FONT_FAMILY)
-                      .fontColor(this.palette.ink2)
-                      .padding({ left: 7, right: 7, top: 2, bottom: 2 })
-                      .backgroundColor(this.palette.subtle)
-                      .borderRadius(999);
+                    .fontColor(this.palette.ink3);
+                  Row() {
+                    if (this.webhook()!.authMode === 'token' && (this.webhook()!.authHeader ?? '').length > 0) {
+                      Text(this.webhook()!.authHeader!)
+                        .fontSize(scaledFont(11, this.store.textSizeIndex))
+                        .fontFamily(MONO_FONT_FAMILY)
+                        .fontColor(this.palette.ink2)
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .padding({ left: 7, right: 7, top: 2, bottom: 2 })
+                        .backgroundColor(this.palette.subtle)
+                        .borderRadius(999);
+                    }
                   }
+                  .layoutWeight(1)
+                  .justifyContent(FlexAlign.End);
                   Text(webhookAuthModeBadge(this.webhook()!.authMode, this.lang()))
                     .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
@@ -759,21 +758,15 @@ export struct BotWebhookDetailPage {
                   .fontColor(this.palette.ink3)
                   .width('100%');
 
-                Row({ space: 6 }) {
-                  ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                    Text(grantLevelShort(lvl, this.lang()))
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontWeight(this.maxLevelDraft === lvl ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(this.maxLevelDraft === lvl ? this.palette.primaryInk : this.palette.ink2)
-                      .padding({ top: 7, bottom: 7 })
-                      .backgroundColor(this.maxLevelDraft === lvl ? this.palette.primaryBg : this.palette.subtle)
-                      .borderRadius(9)
-                      .onClick((): void => { this.maxLevelDraft = lvl; });
-                  }, (lvl: BotGrantLevel): string => `wl-${lvl}`);
-                }
-                .width('100%');
+                BotGrantLevelPicker({
+                  selected: this.maxLevelDraft,
+                  palette: this.palette,
+                  lang: this.lang(),
+                  textSizeIndex: this.store.textSizeIndex,
+                  dangerFull: false,
+                  radius: 9,
+                  onSelect: (lvl: BotGrantLevel): void => { this.maxLevelDraft = lvl; },
+                });
 
                 Column({ space: 6 }) {
                   Text(botV2Strings(this.lang()).webhookAuthLabel)
@@ -888,11 +881,14 @@ export struct BotWebhookDetailPage {
                 Row({ space: 8 }) {
                   Text(botV2Strings(this.lang()).defaultProjectLabel)
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink)
-                    .layoutWeight(1);
+                    .fontColor(this.palette.ink);
                   Text(this.webhook()!.project?.name ?? botV2Strings(this.lang()).noDefaultProject)
                     .fontSize(scaledFont(13, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
+                    .fontColor(this.palette.ink3)
+                    .textAlign(TextAlign.End)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
                   KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
                 }
                 .width('100%')

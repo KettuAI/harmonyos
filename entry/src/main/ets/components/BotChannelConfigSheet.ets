@@ -394,8 +394,10 @@ export struct BotChannelConfigSheet {
               Row({ space: 12 }) {
                 Text(botStrings(this.lang).activeFor.replace('{name}', this.targetBot()?.name ?? this.bot.name))
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink);
-                Blank();
+                  .fontColor(this.palette.ink)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1);
                 Toggle({ type: ToggleType.Switch, isOn: this.currentBinding().enabled })
                   .selectedColor(this.palette.switchOn)
                   .enabled(this.hostConnected() && !this.busy)
@@ -416,13 +418,17 @@ export struct BotChannelConfigSheet {
                 Text(botStrings(this.lang).defaultBot)
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink);
-                Blank();
                 Row({ space: 4 }) {
                   Text(this.defaultBotLabel())
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink);
+                    .fontColor(this.palette.ink)
+                    .textAlign(TextAlign.End)
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .layoutWeight(1);
                   KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
                 }
+                .layoutWeight(1)
                 .enabled(this.hostConnected() && !this.busy)
                 .bindMenu(this.DefaultBotMenu);
               }

@@ -38,6 +38,7 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatBotCount } from '../state/BotCountText';
 import { headerButtonIconOnly, TITLE_CHARS } from '../state/BotHeaderFit';
 import { firstMessageDraftId } from '../state/ComposerDrafts';
 import type { DraftOptions } from '../state/ComposerDrafts';
@@ -1020,7 +1021,11 @@ export struct BotChatPage {
       Row({ space: 7 }) {
         KettuIcon({ icon: 'pause', iconSize: 14, tint: this.palette.warning });
         Text((bot.pausedCalls ?? []).length > 0
-          ? botV2Strings(this.lang()).pausedChatBannerCalls.replace('{n}', String((bot.pausedCalls ?? []).length))
+          ? formatBotCount(
+              (bot.pausedCalls ?? []).length,
+              botV2Strings(this.lang()).pausedChatBannerCall,
+              botV2Strings(this.lang()).pausedChatBannerCalls,
+            )
           : botV2Strings(this.lang()).pausedChatBannerDefault)
           .fontSize(scaledFont(12, this.store.textSizeIndex))
           .fontColor(this.palette.warning)
