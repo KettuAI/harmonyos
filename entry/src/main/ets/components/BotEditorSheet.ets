@@ -41,6 +41,8 @@ import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { ChoiceMenu } from './ChoiceMenu';
 import type { ChoiceMenuItem } from './ChoiceMenu';
+import { BotOptionPicker } from './BotGrantLevelPicker';
+import type { BotOptionChoice } from './BotGrantLevelPicker';
 import { KettuIcon } from './KettuIcon';
 import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 
@@ -330,6 +332,15 @@ export struct BotEditorSheet {
       onClose: (): void => { this.projectsSheetOpen = false; },
       onApplyDraft: (updated: BotTargetRef[]): void => { this.targets = updated; },
     });
+  }
+
+  private permissionOptions(): BotOptionChoice[] {
+    const out: BotOptionChoice[] = [];
+    for (let i = 0; i < PERMISSION_SCOPE_LEVELS.length; i++) {
+      const lvl = PERMISSION_SCOPE_LEVELS[i];
+      out.push({ key: lvl, label: botPermissionSegment(lvl, this.lang) });
+    }
+    return out;
   }
 
   build() {
@@ -702,24 +713,20 @@ export struct BotEditorSheet {
                 .fontSize(scaledFont(12, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink3);
-              Row({ space: 4 }) {
-                ForEach(PERMISSION_SCOPE_LEVELS, (lvl: PermissionScopeLevel) => {
-                  Text(botPermissionSegment(lvl, this.lang))
-                    .fontSize(scaledFont(13, this.store.textSizeIndex))
-                    .fontWeight(this.permissionLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.permissionLevel === lvl ? this.palette.ink : this.palette.ink3)
-                    .textAlign(TextAlign.Center)
-                    .layoutWeight(1)
-                    .height(32)
-                    .borderRadius(8)
-                    .backgroundColor(this.permissionLevel === lvl ? this.palette.card : Color.Transparent)
-                    .onClick((): void => { this.permissionLevel = lvl; });
-                }, (lvl: PermissionScopeLevel): string => lvl);
-              }
-              .width('100%')
-              .padding(3)
-              .backgroundColor(this.palette.subtle)
-              .borderRadius(10);
+              BotOptionPicker({
+                options: this.permissionOptions(),
+                selectedKey: this.permissionLevel,
+                palette: this.palette,
+                textSizeIndex: this.store.textSizeIndex,
+                tray: true,
+                radius: 8,
+                gap: 4,
+                baseFontSize: 13,
+                vPadding: 5,
+                hPadding: 4,
+                minButtonHeight: 32,
+                onSelect: (key: string): void => { this.permissionLevel = key as PermissionScopeLevel; },
+              });
             }
             .width('100%')
             .alignItems(HorizontalAlign.Start)

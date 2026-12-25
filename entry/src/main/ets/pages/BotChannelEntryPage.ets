@@ -44,13 +44,14 @@ import {
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotPluginIconTile } from '../components/BotBadges';
-import { BotGrantLevelPicker } from '../components/BotGrantLevelPicker';
+import { BotGrantLevelPicker, BotOptionPicker } from '../components/BotGrantLevelPicker';
+import type { BotOptionChoice } from '../components/BotGrantLevelPicker';
 import { copyPlainText } from '../components/BotV2Parts';
 import { ChoiceMenu } from '../components/ChoiceMenu';
 import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
 
@@ -65,6 +66,7 @@ export struct BotChannelEntryPage {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
 
   onBack: () => void = () => {};
 
@@ -76,6 +78,7 @@ export struct BotChannelEntryPage {
   @State testResultOk: boolean = false;
   @State activePairingCode: BotPairingCode | null = null;
   @State connectError: string = '';
+  @State actionRowWidth: number = 0;
 
   aboutToAppear(): void {
     void this.store.refreshBotTargets(this.hostId);
@@ -256,13 +259,57 @@ export struct BotChannelEntryPage {
     .height('100%');
   }
 
+  private replyModeOptions(): BotOptionChoice[] {
+    const s = botV2Strings(this.lang());
+    return [
+      { key: 'auto', label: s.replyModeAuto },
+      { key: 'review', label: s.replyModeReview },
+      { key: 'silent', label: s.replyModeSilent },
+    ];
+  }
+
+  private replyLengthOptions(): BotOptionChoice[] {
+    const s = botV2Strings(this.lang());
+    return [
+      { key: 'summary', label: s.replyLengthSummary },
+      { key: 'full', label: s.replyLengthFull },
+    ];
+  }
+
+  /** Keeps Edit credentials, Test and Disconnect on one row while all three labels fit in full. */
+  private channelActionsFitOneRow(): boolean {
+    if (this.connection() === undefined) return true;
+    if (this.actionRowWidth <= 0 || this.systemFontScale <= 0) return true;
+    const s = botV2Strings(this.lang());
+    const ui = this.getUIContext();
+    const editW = Math.ceil(ui.px2vp(Number(ui.getMeasureUtils().measureTextSize({
+      textContent: s.editCredentialsAction,
+      fontSize: scaledFont(13.5, this.store.textSizeIndex),
+      fontWeight: FontWeight.Medium,
+      maxLines: 1,
+    }).width))) + 24 + 1;
+    const testW = Math.ceil(ui.px2vp(Number(ui.getMeasureUtils().measureTextSize({
+      textContent: s.testAction,
+      fontSize: scaledFont(13.5, this.store.textSizeIndex),
+      fontWeight: FontWeight.Normal,
+      maxLines: 1,
+    }).width))) + 28 + 1;
+    const discW = Math.ceil(ui.px2vp(Number(ui.getMeasureUtils().measureTextSize({
+      textContent: s.disconnectAction,
+      fontSize: scaledFont(13, this.store.textSizeIndex),
+      fontWeight: FontWeight.Normal,
+      maxLines: 1,
+    }).width))) + 24 + 1;
+    return editW + testW + discW + 16 <= this.actionRowWidth;
+  }
+
   private projectPickerMenuItems(): ChoiceMenuItem[] {
     const activeProject = this.binding()?.project;
     const items: ChoiceMenuItem[] = [{
       key: 'cp-none',
       label: botV2Strings(this.lang()).noDefaultProject,
       selected: activeProject === undefined,
-      action: (): void => { void this.patchBinding({ hasProject: true, project: null }); },
+      action: (): void => { if (this.online()) void this.patchBinding({ hasProject: true, project: null }); },
     }];
     const choices = this.allProjectChoices();
     for (let i = 0; i < choices.length; i++) {
@@ -271,7 +318,7 @@ export struct BotChannelEntryPage {
         key: `cp-${proj.hostId ?? 'self'}-${proj.path}`,
         label: proj.name,
         selected: activeProject?.path === proj.path,
-        action: (): void => { void this.patchBinding({ hasProject: true, project: proj }); },
+        action: (): void => { if (this.online()) void this.patchBinding({ hasProject: true, project: proj }); },
       });
     }
     return items;
@@ -514,46 +561,95 @@ export struct BotChannelEntryPage {
                     .width('100%');
                 }
 
-                Row({ space: 8 }) {
-                  Button(
-                    this.connection() !== undefined
-                      ? botV2Strings(this.lang()).editCredentialsAction
-                      : botV2Strings(this.lang()).connectAction,
-                    { type: ButtonType.Normal },
-                  )
-                    .layoutWeight(1)
-                    .height(38)
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.primaryInk)
-                    .backgroundColor(this.palette.primaryBg)
-                    .borderRadius(10)
-                    .enabled(this.online() && !this.busy)
-                    .onClick((): void => this.openConnectSheet());
+                Column({ space: 8 }) {
+                  if (this.channelActionsFitOneRow()) {
+                    Row({ space: 8 }) {
+                      Button(
+                        this.connection() !== undefined
+                          ? botV2Strings(this.lang()).editCredentialsAction
+                          : botV2Strings(this.lang()).connectAction,
+                        { type: ButtonType.Normal },
+                      )
+                        .layoutWeight(1)
+                        .constraintSize({ minHeight: 38 })
+                        .padding({ left: 12, right: 12 })
+                        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.primaryInk)
+                        .backgroundColor(this.palette.primaryBg)
+                        .borderRadius(10)
+                        .enabled(this.online() && !this.busy)
+                        .onClick((): void => this.openConnectSheet());
 
-                  if (this.connection() !== undefined) {
-                    Button(this.testing ? '...' : botV2Strings(this.lang()).testAction, { type: ButtonType.Normal })
-                      .height(38)
-                      .padding({ left: 14, right: 14 })
-                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                      .fontColor(this.palette.ink)
-                      .backgroundColor(this.palette.subtle)
-                      .borderRadius(10)
-                      .enabled(this.online() && !this.testing)
-                      .onClick((): void => { void this.runTest(); });
+                      if (this.connection() !== undefined) {
+                        Button(this.testing ? '...' : botV2Strings(this.lang()).testAction, { type: ButtonType.Normal })
+                          .constraintSize({ minHeight: 38 })
+                          .padding({ left: 14, right: 14 })
+                          .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                          .fontColor(this.palette.ink)
+                          .backgroundColor(this.palette.subtle)
+                          .borderRadius(10)
+                          .enabled(this.online() && !this.testing)
+                          .onClick((): void => { void this.runTest(); });
 
-                    Button(botV2Strings(this.lang()).disconnectAction, { type: ButtonType.Normal })
-                      .height(38)
+                        Button(botV2Strings(this.lang()).disconnectAction, { type: ButtonType.Normal })
+                          .constraintSize({ minHeight: 38 })
+                          .padding({ left: 12, right: 12 })
+                          .fontSize(scaledFont(13, this.store.textSizeIndex))
+                          .fontColor(this.palette.dangerStrong)
+                          .backgroundColor(this.palette.dangerTint)
+                          .borderRadius(10)
+                          .enabled(this.online() && !this.busy)
+                          .onClick((): void => { void this.runDisconnect(); });
+                      }
+                    }
+                    .width('100%');
+                  } else {
+                    Button(botV2Strings(this.lang()).editCredentialsAction, { type: ButtonType.Normal })
+                      .width('100%')
+                      .constraintSize({ minHeight: 38 })
                       .padding({ left: 12, right: 12 })
-                      .fontSize(scaledFont(13, this.store.textSizeIndex))
-                      .fontColor(this.palette.dangerStrong)
-                      .backgroundColor(this.palette.dangerTint)
+                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                      .fontWeight(FontWeight.Medium)
+                      .fontColor(this.palette.primaryInk)
+                      .backgroundColor(this.palette.primaryBg)
                       .borderRadius(10)
                       .enabled(this.online() && !this.busy)
-                      .onClick((): void => { void this.runDisconnect(); });
+                      .onClick((): void => this.openConnectSheet());
+
+                    Row({ space: 8 }) {
+                      Button(this.testing ? '...' : botV2Strings(this.lang()).testAction, { type: ButtonType.Normal })
+                        .layoutWeight(1)
+                        .constraintSize({ minHeight: 38 })
+                        .padding({ left: 14, right: 14 })
+                        .fontSize(scaledFont(13.5, this.store.textSizeIndex))
+                        .fontColor(this.palette.ink)
+                        .backgroundColor(this.palette.subtle)
+                        .borderRadius(10)
+                        .enabled(this.online() && !this.testing)
+                        .onClick((): void => { void this.runTest(); });
+
+                      Button(botV2Strings(this.lang()).disconnectAction, { type: ButtonType.Normal })
+                        .layoutWeight(1)
+                        .constraintSize({ minHeight: 38 })
+                        .padding({ left: 12, right: 12 })
+                        .fontSize(scaledFont(13, this.store.textSizeIndex))
+                        .fontColor(this.palette.dangerStrong)
+                        .backgroundColor(this.palette.dangerTint)
+                        .borderRadius(10)
+                        .enabled(this.online() && !this.busy)
+                        .onClick((): void => { void this.runDisconnect(); });
+                    }
+                    .width('100%');
                   }
                 }
-                .width('100%');
+                .width('100%')
+                .onSizeChange((_before: SizeOptions, now: SizeOptions): void => {
+                  const width = Number(now.width);
+                  if (Number.isFinite(width) && Math.abs(width - this.actionRowWidth) >= 1) {
+                    this.actionRowWidth = width;
+                  }
+                });
               }
               .width('100%')
               .padding(14)
@@ -739,11 +835,15 @@ export struct BotChannelEntryPage {
                 Text(botV2Strings(this.lang()).enableForBot)
                   .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
-                  .layoutWeight(1);
+                  .layoutWeight(1)
+                  .opacity(this.online() ? 1 : 0.45);
                 Toggle({ type: ToggleType.Switch, isOn: this.binding()?.enabled === true })
                   .selectedColor(this.palette.switchOn)
                   .enabled(this.online())
-                  .onChange((val: boolean): void => { void this.patchBinding({ enabled: val }); });
+                  .onChange((val: boolean): void => {
+                    if (!this.online() || val === (this.binding()?.enabled === true)) return;
+                    void this.patchBinding({ enabled: val });
+                  });
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 11, bottom: 11 });
@@ -765,6 +865,7 @@ export struct BotChannelEntryPage {
                   radius: 9,
                   baseFontSize: 11.5,
                   vPadding: 6,
+                  hPadding: 6,
                   useFullTitle: true,
                   disabled: !this.online(),
                   onSelect: (lvl: BotGrantLevel): void => { void this.patchBinding({ maxLevel: lvl }); },
@@ -782,26 +883,23 @@ export struct BotChannelEntryPage {
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .width('100%');
-                Row({ space: 6 }) {
-                  ForEach(['auto', 'review', 'silent'] as string[], (mode: string) => {
-                    Text(mode === 'auto'
-                      ? botV2Strings(this.lang()).replyModeAuto
-                      : (mode === 'review' ? botV2Strings(this.lang()).replyModeReview : botV2Strings(this.lang()).replyModeSilent))
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontWeight((this.binding()?.replyMode ?? 'auto') === mode ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor((this.binding()?.replyMode ?? 'auto') === mode ? this.palette.primaryInk : this.palette.ink2)
-                      .padding({ top: 6, bottom: 6 })
-                      .backgroundColor((this.binding()?.replyMode ?? 'auto') === mode ? this.palette.primaryBg : this.palette.subtle)
-                      .borderRadius(9)
-                      .onClick((): void => { void this.patchBinding({ replyMode: mode }); });
-                  }, (mode: string): string => `rm-${mode}`);
-                }
-                .width('100%');
+                BotOptionPicker({
+                  options: this.replyModeOptions(),
+                  selectedKey: this.binding()?.replyMode ?? 'auto',
+                  palette: this.palette,
+                  textSizeIndex: this.store.textSizeIndex,
+                  radius: 9,
+                  gap: 6,
+                  baseFontSize: 12,
+                  vPadding: 6,
+                  hPadding: 6,
+                  disabled: !this.online(),
+                  onSelect: (mode: string): void => { void this.patchBinding({ replyMode: mode }); },
+                });
               }
               .width('100%')
-              .padding(14);
+              .padding(14)
+              .opacity(this.online() ? 1 : 0.45);
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -811,26 +909,23 @@ export struct BotChannelEntryPage {
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .width('100%');
-                Row({ space: 6 }) {
-                  ForEach(['summary', 'full'] as string[], (len: string) => {
-                    Text(len === 'full'
-                      ? botV2Strings(this.lang()).replyLengthFull
-                      : botV2Strings(this.lang()).replyLengthSummary)
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontWeight((this.binding()?.replyLength ?? 'summary') === len ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor((this.binding()?.replyLength ?? 'summary') === len ? this.palette.primaryInk : this.palette.ink2)
-                      .padding({ top: 6, bottom: 6 })
-                      .backgroundColor((this.binding()?.replyLength ?? 'summary') === len ? this.palette.primaryBg : this.palette.subtle)
-                      .borderRadius(9)
-                      .onClick((): void => { void this.patchBinding({ replyLength: len }); });
-                  }, (len: string): string => `rl-${len}`);
-                }
-                .width('100%');
+                BotOptionPicker({
+                  options: this.replyLengthOptions(),
+                  selectedKey: this.binding()?.replyLength ?? 'summary',
+                  palette: this.palette,
+                  textSizeIndex: this.store.textSizeIndex,
+                  radius: 9,
+                  gap: 6,
+                  baseFontSize: 12,
+                  vPadding: 6,
+                  hPadding: 6,
+                  disabled: !this.online(),
+                  onSelect: (len: string): void => { void this.patchBinding({ replyLength: len }); },
+                });
               }
               .width('100%')
-              .padding(14);
+              .padding(14)
+              .opacity(this.online() ? 1 : 0.45);
 
               Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -850,6 +945,8 @@ export struct BotChannelEntryPage {
               }
               .width('100%')
               .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+              .enabled(this.online())
+              .opacity(this.online() ? 1 : 0.45)
               .bindMenu(this.ProjectPickerMenu);
             }
             .width('100%')

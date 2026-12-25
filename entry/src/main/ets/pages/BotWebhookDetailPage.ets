@@ -593,6 +593,7 @@ export struct BotWebhookDetailPage {
       label: botV2Strings(this.lang()).noDefaultProject,
       selected: activeProject === undefined,
       action: (): void => {
+        if (!this.online()) return;
         void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: null }).catch(() => {});
       },
     }];
@@ -604,6 +605,7 @@ export struct BotWebhookDetailPage {
         label: p.name,
         selected: activeProject?.path === p.path,
         action: (): void => {
+          if (!this.online()) return;
           void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { hasProject: true, project: p }).catch(() => {});
         },
       });
@@ -660,11 +662,13 @@ export struct BotWebhookDetailPage {
                     .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Medium)
                     .fontColor(this.palette.ink)
-                    .layoutWeight(1);
+                    .layoutWeight(1)
+                    .opacity(this.online() ? 1 : 0.45);
                   Toggle({ type: ToggleType.Switch, isOn: this.webhook()!.enabled })
                     .selectedColor(this.palette.switchOn)
                     .enabled(this.online())
                     .onChange((val: boolean): void => {
+                      if (!this.online() || val === this.webhook()?.enabled) return;
                       void this.store.updateBotWebhook(this.hostId, this.botId, this.webhookId, { enabled: val }).catch(() => {});
                     });
                 }
@@ -893,6 +897,8 @@ export struct BotWebhookDetailPage {
                 }
                 .width('100%')
                 .padding({ top: 4, bottom: 4 })
+                .enabled(this.online())
+                .opacity(this.online() ? 1 : 0.45)
                 .bindMenu(this.ProjectMenu);
 
                 Button(botV2Strings(this.lang()).save, { type: ButtonType.Normal })

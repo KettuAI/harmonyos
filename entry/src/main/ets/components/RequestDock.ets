@@ -84,7 +84,7 @@ import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
-import { botV2Strings, grantLevelTitle } from '../theme/BotV2Strings';
+import { botV2Strings } from '../theme/BotV2Strings';
 import { formatRequestBytes, permissionOptionLabel, requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading } from '../theme/RoutineStrings';
 import { sshExecHeading, sshSessionStrings } from '../theme/SshSessionStrings';
@@ -92,6 +92,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { DecisionDock, submitDecisionAnswer } from './DecisionCards';
 import { DiffBlock } from './DiffBlock';
+import { BotGrantLevelPicker } from './BotGrantLevelPicker';
 import { KettuIcon } from './KettuIcon';
 import { ExpandableCode, PermissionTargetBox } from './PermissionTargetBox';
 import { MarkdownText } from './MarkdownText';
@@ -1695,26 +1696,21 @@ export struct RequestDock {
                 .fontSize(scaledFont(11.5, this.textSizeIndex))
                 .fontColor(this.palette.ink3)
                 .alignSelf(ItemAlign.Start);
-              Row({ space: 4 }) {
-                ForEach(this.botTargetGrantLevels(), (lvl: BotGrantLevel) => {
-                  Text(grantLevelTitle(lvl, this.lang))
-                    .layoutWeight(1)
-                    .textAlign(TextAlign.Center)
-                    .fontSize(scaledFont(12, this.textSizeIndex))
-                    .fontWeight(this.botGrantLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                    .fontColor(this.botGrantLevel === lvl ? this.palette.ink : this.palette.ink3)
-                    .padding({ top: 5, bottom: 5, left: 4, right: 4 })
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .borderRadius(8)
-                    .backgroundColor(this.botGrantLevel === lvl ? this.palette.card : Color.Transparent)
-                    .onClick((): void => { this.botGrantLevel = lvl; });
-                }, (lvl: BotGrantLevel): string => lvl);
-              }
-              .width('100%')
-              .padding(3)
-              .borderRadius(10)
-              .backgroundColor(this.palette.subtle);
+              BotGrantLevelPicker({
+                levels: this.botTargetGrantLevels(),
+                selected: this.botGrantLevel,
+                palette: this.palette,
+                lang: this.lang,
+                textSizeIndex: this.textSizeIndex,
+                tray: true,
+                radius: 8,
+                gap: 4,
+                baseFontSize: 12,
+                vPadding: 5,
+                hPadding: 4,
+                useFullTitle: true,
+                onSelect: (lvl: BotGrantLevel): void => { this.botGrantLevel = lvl; },
+              });
             }
             .width('100%');
           }

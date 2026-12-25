@@ -860,6 +860,8 @@ export interface BotV2Strings {
   webhookUntrustedPayloadNote: string;
   restoreToCarryOnFooter: string;
   noArchivedChats: string;
+  fileCount: string;
+  filesCount: string;
   fileSummaryFooter: string;
   filesSummaryFooter: string;
   todayHeader: string;
@@ -908,7 +910,7 @@ const EN_BOT_V2: BotV2Strings = {
   noMessagesYet: 'No messages yet',
   readyLabel: 'Ready',
   workingEllipsis: 'Working…',
-  replyAwaitingReview: '{n} reply awaiting review',
+  replyAwaitingReview: 'Reply awaiting review',
   waitingForYourApproval: 'Waiting for your approval',
   hostOfflineTitle: '{host} is offline',
   hostOfflineBody: 'Cached chats are shown read-only until it reconnects.',
@@ -1657,6 +1659,8 @@ const EN_BOT_V2: BotV2Strings = {
   webhookUntrustedPayloadNote: 'Incoming webhook payloads are treated as untrusted data.',
   restoreToCarryOnFooter: 'Restore a chat to carry on where you left off. Archived chats keep their messages until deleted.',
   noArchivedChats: 'No archived chats',
+  fileCount: '{n} file',
+  filesCount: '{n} files',
   fileSummaryFooter: '{n} file · {size} · On {host}',
   filesSummaryFooter: '{n} files · {size} · On {host}',
   todayHeader: 'Today',
@@ -1705,7 +1709,7 @@ const ZH_BOT_V2: BotV2Strings = {
   noMessagesYet: '暂无消息',
   readyLabel: '就绪',
   workingEllipsis: '运行中…',
-  replyAwaitingReview: '{n} 条回复待审核',
+  replyAwaitingReview: '回复待审核',
   waitingForYourApproval: '等待你的审批',
   hostOfflineTitle: '{host} 已离线',
   hostOfflineBody: '重新连接前以只读方式展示缓存对话。',
@@ -2454,6 +2458,8 @@ const ZH_BOT_V2: BotV2Strings = {
   webhookUntrustedPayloadNote: '外部 Webhook 传入的内容将按不可信数据处理。',
   restoreToCarryOnFooter: '恢复对话即可从上次中断处继续。已归档对话在手动删除前都会保留记录。',
   noArchivedChats: '暂无已归档对话',
+  fileCount: '{n} 个文件',
+  filesCount: '{n} 个文件',
   fileSummaryFooter: '{n} 个文件 · {size} · 位于 {host}',
   filesSummaryFooter: '{n} 个文件 · {size} · 位于 {host}',
   todayHeader: '今天',

@@ -1654,7 +1654,7 @@ export struct BotTasksView {
                 ? botV2Strings(this.lang).noTasksYet
                 : botV2Strings(this.lang).noActiveWork,
               description: this.sections().notDone.length > 0
-                ? botV2Strings(this.lang).notDoneBelow
+                ? botV2Strings(this.lang).notDoneBelow.replace('{n}', String(this.sections().notDone.length))
                 : botV2Strings(this.lang).noTasksYetBody.replace('{name}', this.bot.name),
               palette: this.palette,
               textSizeIndex: this.store.textSizeIndex,

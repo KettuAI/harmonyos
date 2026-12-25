@@ -75,6 +75,10 @@ export struct BotAddResourceSheet {
     this.loadingSsh = false;
   }
 
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? this.hostId;
+  }
+
   private hostTargets(): BotHostTarget[] {
     return this.store.botTargetsByHost[this.hostId] ?? [];
   }
@@ -466,7 +470,7 @@ export struct BotAddResourceSheet {
                 .justifyContent(FlexAlign.Center)
                 .padding({ top: 28, bottom: 28 });
               } else if (this.sshServers().length === 0) {
-                Text(botV2Strings(this.lang).noManagedSshServers)
+                Text(botV2Strings(this.lang).noManagedSshServers.replace('{host}', this.hostName()))
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
                   .width('100%')

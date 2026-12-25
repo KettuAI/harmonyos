@@ -43,6 +43,9 @@ test('formatBotCount chooses singular for 1 and plural for 0 and greater than 1 
   assert.equal(formatBotCount(1, 'Search {n} chat', 'Search {n} chats'), 'Search 1 chat');
   assert.equal(formatBotCount(1, '+{n} retry', '+{n} retries'), '+1 retry');
   assert.equal(formatBotCount(1, 'Removed {n} temp item', 'Removed {n} temp items'), 'Removed 1 temp item');
+  assert.equal(formatBotCount(1, '{n} file', '{n} files'), '1 file');
+  assert.equal(formatBotCount(2, '{n} file', '{n} files'), '2 files');
+
   assert.equal(formatBotCount(1, '{n} chat', '{n} chats'), '1 chat');
   assert.equal(formatBotCount(2, '{n} chat', '{n} chats'), '2 chats');
 });
@@ -58,5 +61,6 @@ test('formatBotCount keeps Chinese count strings unchanged for 0, 1, and many', 
       .replace('{host}', 'Mac Studio'),
     '1 个文件 · 1.8 KB · 位于 Mac Studio',
   );
+  assert.equal(formatBotCount(1, '{n} 个文件', '{n} 个文件'), '1 个文件');
   assert.equal(formatBotCount(1, '已拦截 {n} 次外部调用', '已拦截 {n} 次外部调用'), '已拦截 1 次外部调用');
 });

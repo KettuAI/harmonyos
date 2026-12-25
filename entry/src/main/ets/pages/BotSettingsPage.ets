@@ -1947,7 +1947,11 @@ export struct BotSettingsPage {
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink);
           Text(this.spaceTotalBytes > 0
-            ? `${this.spaceFileCount} · ${byteSizeText(this.spaceTotalBytes)}`
+            ? `${formatBotCount(
+              this.spaceFileCount,
+              botV2Strings(this.lang()).fileCount,
+              botV2Strings(this.lang()).filesCount,
+            )} · ${byteSizeText(this.spaceTotalBytes)}`
             : botV2Strings(this.lang()).workspaceQuickSubtitle)
             .fontSize(scaledFont(12, this.store.textSizeIndex))
             .fontColor(this.palette.ink3);
