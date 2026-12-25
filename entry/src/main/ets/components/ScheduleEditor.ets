@@ -180,6 +180,7 @@ export struct ScheduleEditor {
       selected: base,
       useMilitaryTime: true,
       onAccept: (res: TimePickerResult): void => {
+        if (this.disabled) return;
         const h = res.hour ?? base.getHours();
         const m = res.minute ?? base.getMinutes();
         if (this.mode === 'once') {
@@ -205,6 +206,7 @@ export struct ScheduleEditor {
     CalendarPickerDialog.show({
       selected: base,
       onAccept: (picked: Date): void => {
+        if (this.disabled) return;
         const dt = new Date(this.onceAtMs);
         dt.setFullYear(picked.getFullYear(), picked.getMonth(), picked.getDate());
         this.onceAtMs = dt.getTime();
@@ -397,6 +399,7 @@ export struct ScheduleEditor {
             .padding({ left: 8, right: 6, top: 4, bottom: 4 })
             .borderRadius(8)
             .backgroundColor(this.palette.controlTint)
+            .enabled(!this.disabled)
             .bindMenu(this.EveryMenu);
           }
           .width('100%')

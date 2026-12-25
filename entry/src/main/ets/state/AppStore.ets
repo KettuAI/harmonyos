@@ -1856,7 +1856,7 @@ export class AppStore {
   /** Counts Ready to deliver items across all paired hosts (legacy helper; badge strictly uses blocking). */
   overviewReadyCount(): number {
     const combinedSessions = this.sessions.concat(this.subSessions);
-    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null);
+    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null, this.hostProjectsByHost);
     const allNodes = groups.needsYou.concat(groups.running).concat(groups.recent);
     return countOverviewReady(allNodes);
   }
@@ -4779,7 +4779,7 @@ export class AppStore {
   }
 
   get needsYouTotal(): number {
-    return buildHomeGroups(this.sessions.concat(this.subSessions), this.tasks, this.taskSessions, null).totalNeedsYou;
+    return buildHomeGroups(this.sessions.concat(this.subSessions), this.tasks, this.taskSessions, null, this.hostProjectsByHost).totalNeedsYou;
   }
 
   get botNeedsYouTotal(): number {

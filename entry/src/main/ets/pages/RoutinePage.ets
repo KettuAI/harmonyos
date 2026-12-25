@@ -271,7 +271,10 @@ export struct RoutinePage {
   }
 
   private async patchRoutine(patch: RoutineUpdatePatch): Promise<void> {
-    if (!this.hostOnline()) return;
+    if (!this.hostOnline()) {
+      this.errorText = routineCopy(this.lang).offlineNote;
+      return;
+    }
     this.errorText = '';
     try {
       await this.store.updateRoutine(this.hostId, this.routineId, patch);
@@ -330,9 +333,14 @@ export struct RoutinePage {
   }
 
   private handleScheduleEdit(next: RoutineSchedule): void {
-    this.draftSchedule = next;
     const rt = this.routine();
-    if (rt === undefined || !this.hostOnline()) return;
+    if (rt === undefined) return;
+    if (!this.hostOnline()) {
+      this.draftSchedule = rt.trigger.schedule;
+      this.errorText = routineCopy(this.lang).offlineNote;
+      return;
+    }
+    this.draftSchedule = next;
     if (scheduleProblem(next, Date.now()) !== undefined) return;
     if (JSON.stringify(next) === JSON.stringify(rt.trigger.schedule)) return;
     void this.patchRoutine({ schedule: next });
@@ -1138,8 +1146,8 @@ export struct RoutinePage {
           .height(38)
           .layoutWeight(1)
           .borderRadius(10)
-          .backgroundColor(this.renameInput.trim().length > 0 ? this.palette.control : this.palette.disabled)
-          .enabled(this.renameInput.trim().length > 0)
+          .backgroundColor(this.hostOnline() && this.renameInput.trim().length > 0 ? this.palette.control : this.palette.disabled)
+          .enabled(this.hostOnline() && this.renameInput.trim().length > 0)
           .onClick((): void => { void this.submitRename(); });
         }
         .width('100%');
