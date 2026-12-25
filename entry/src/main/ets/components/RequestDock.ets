@@ -769,7 +769,7 @@ export struct RequestDock {
   }
 
   /** Accepts an answer only when the computer took it or it was already answered elsewhere. */
-  private acceptAnswerOutcome(outcome: AnswerOutcome | void | undefined): boolean {
+  private acceptAnswerOutcome(outcome: AnswerOutcome | undefined): boolean {
     const decision = evaluateAnswerOutcome(outcome, this.lang);
     if (decision.leaveRequest) return true;
     this.store.clearActionIssue(this.sessionId);

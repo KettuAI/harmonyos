@@ -29,7 +29,7 @@ interface CodedAnswerError {
 }
 
 /** True when a thrown host error reports that the request was already answered or withdrawn. */
-export function isNotFoundAnswerError(error: unknown): boolean {
+export function isNotFoundAnswerError(error: Object | null | undefined): boolean {
   if (error === null || error === undefined || typeof error !== 'object') return false;
   const coded = error as CodedAnswerError;
   return coded.code === 'not_found';
@@ -48,7 +48,7 @@ export function formatRequestAnswerError(error: BotActionError, language: string
  * Only allows leaving the request when the computer accepted it or it was already answered elsewhere.
  */
 export function evaluateAnswerOutcome(
-  outcome: AnswerOutcome | void | undefined,
+  outcome: AnswerOutcome | undefined,
   language: string,
 ): AnswerDecision {
   if (outcome === undefined) {
@@ -58,9 +58,10 @@ export function evaluateAnswerOutcome(
     return { kind: 'gone', leaveRequest: true, message: '' };
   }
   if (outcome.failure !== undefined && outcome.failure.length > 0) {
-    const errorInput: BotActionError = outcome.failureCode !== undefined && outcome.failureCode.length > 0
-      ? ({ code: outcome.failureCode, message: outcome.failure } as CodedAnswerError)
-      : outcome.failure;
+    const coded: CodedAnswerError | null = outcome.failureCode !== undefined && outcome.failureCode.length > 0
+      ? { code: outcome.failureCode, message: outcome.failure }
+      : null;
+    const errorInput: BotActionError = coded !== null ? coded : outcome.failure;
     return {
       kind: 'failed',
       leaveRequest: false,

@@ -600,7 +600,6 @@ import {
 } from './RequestStore';
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
 import type { AnswerOutcome } from './RequestAnswerFeedback';
-export type { AnswerOutcome } from './RequestAnswerFeedback';
 import type { WaitingPlace } from './PublishedNotices';
 import { showAppToast } from '../components/ToastOverlay';
 import { friendlyErrorWords } from './ErrorWords';
@@ -696,6 +695,7 @@ import type {
 } from './SwarmProtocol';
 import { i18n } from '@kit.LocalizationKit';
 
+export type { AnswerOutcome } from './RequestAnswerFeedback';
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
 export type HostEventUnsubscribe = () => void;
 
@@ -6402,7 +6402,7 @@ export class AppStore {
     }
   }
 
-  private failureOutcomeFor(error: unknown): AnswerOutcome {
+  private failureOutcomeFor(error: Object | null | undefined): AnswerOutcome {
     const code = (error as HostCallError)?.code;
     const msg = (error as Error)?.message;
     const raw = (msg !== undefined && msg.length > 0)
@@ -6460,7 +6460,7 @@ export class AppStore {
         return { gone: true };
       }
       this.issue(sessionId, 'action');
-      return this.failureOutcomeFor(error);
+      return this.failureOutcomeFor(error as Object);
     }
   }
 
@@ -6590,7 +6590,7 @@ export class AppStore {
               }
               refused?.(fallbackErr as Error);
               this.issue(sessionId, 'action');
-              return this.failureOutcomeFor(fallbackErr);
+              return this.failureOutcomeFor(fallbackErr as Object);
             }
           }
         }
@@ -6598,7 +6598,7 @@ export class AppStore {
       }
       refused?.(error as Error);
       this.issue(sessionId, 'action');
-      return this.failureOutcomeFor(error);
+      return this.failureOutcomeFor(error as Object);
     }
   }
 
@@ -7198,7 +7198,7 @@ export class AppStore {
         return { gone: true };
       }
       this.issue(sessionId, 'action');
-      return this.failureOutcomeFor(error);
+      return this.failureOutcomeFor(error as Object);
     }
   }
 

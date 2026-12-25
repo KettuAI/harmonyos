@@ -268,7 +268,7 @@ export struct RequestSheet {
   }
 
   /** Sends an answer given on a card that does not take the check itself, then moves on. */
-  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void | AnswerOutcome>): Promise<void> {
+  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<AnswerOutcome>): Promise<void> {
     if (this.answering) return;
     this.answering = true;
     try {
@@ -283,7 +283,7 @@ export struct RequestSheet {
       }
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      if (isNotFoundAnswerError(err)) {
+      if (isNotFoundAnswerError(err as Object)) {
         this.store.showToast(this.store.requestsGoneText());
         this.handleAnswered(item);
         return;
