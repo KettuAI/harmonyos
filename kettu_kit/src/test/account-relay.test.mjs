@@ -118,6 +118,15 @@ test('lower serials still verify; adoption order is the caller rule, refused vec
   assert.equal(await verifySignedRegionList(tampered, MAIN, TEST_KEYS), null);
 });
 
+test('parseSignedRegionList accepts payloads up to 64 KiB and rejects larger ones', () => {
+  const within64k = 'A'.repeat(32 * 1024);
+  const atLimit = 'A'.repeat(64 * 1024);
+  const overLimit = 'A'.repeat(64 * 1024 + 1);
+  assert.notEqual(parseSignedRegionList({ key: 'r1', payload: within64k, signature: 'AA' }), null);
+  assert.notEqual(parseSignedRegionList({ key: 'r1', payload: atLimit, signature: 'AA' }), null);
+  assert.equal(parseSignedRegionList({ key: 'r1', payload: overLimit, signature: 'AA' }), null);
+});
+
 test('region origin rules drop untrusted, unpinned, unported, plaintext and mistyped entries', async () => {
   const signed = parseSignedRegionList(vectors.regions.regionRules.signed);
   assert.ok(signed !== null);
