@@ -517,7 +517,7 @@ export struct RoutineScopeRows {
   }
 
   private setWeb(web: boolean): void {
-    if (this.disabled) return;
+    if (this.disabled || web === this.scope.web) return;
     if (this.onChange !== undefined) {
       this.onChange({ level: this.scope.level, web });
     }

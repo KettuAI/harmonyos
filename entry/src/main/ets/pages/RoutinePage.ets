@@ -3,6 +3,7 @@
 // Ported 1:1 from Kettu for iOS RoutinePage.swift (`g9-pages` hi-fi).
 
 import {
+  RoutinePromptEdit,
   isRoutineRunActive,
   routineRowStatus,
   scheduleProblem,
@@ -138,11 +139,18 @@ export struct RoutinePage {
   private unsubEvents: HostEventUnsubscribe | null = null;
   /** A run changed while the runs were being read, so the answer may be from before it. */
   private runsChanged: boolean = false;
+  private promptEdit: RoutinePromptEdit = new RoutinePromptEdit();
+  private pendingPromptSaves: number = 0;
+  private promptSaveChain: Promise<void> = Promise.resolve();
+  private renameBase: string = '';
+  private alive: boolean = true;
 
   aboutToAppear(): void {
+    this.alive = true;
     const rt = this.routine();
     if (rt !== undefined) {
-      this.editingPrompt = rt.prompt;
+      this.promptEdit.reset(rt.prompt);
+      this.editingPrompt = this.promptEdit.text;
       this.draftSchedule = rt.trigger.schedule;
       if (rt.unseen.failed > 0 || rt.unseen.ended > 0) {
         void this.store.markRoutineSeen(rt.hostId, rt.id);
@@ -158,8 +166,11 @@ export struct RoutinePage {
         }
       } else if (ev.type === 'routine.changed') {
         const latest = this.routine();
-        if (latest !== undefined && !this.promptFocused) {
-          this.editingPrompt = latest.prompt;
+        if (latest !== undefined && this.pendingPromptSaves === 0) {
+          this.promptEdit.sync(latest.prompt, this.promptFocused);
+          if (this.editingPrompt !== this.promptEdit.text) {
+            this.editingPrompt = this.promptEdit.text;
+          }
         }
       }
     });
@@ -167,6 +178,7 @@ export struct RoutinePage {
   }
 
   aboutToDisappear(): void {
+    this.alive = false;
     void this.flushPromptIfNeeded();
     if (this.unsubEvents !== null) {
       this.unsubEvents();
@@ -189,8 +201,11 @@ export struct RoutinePage {
     try {
       await this.store.refreshRoutines(this.hostId);
       const rt = this.routine();
-      if (rt !== undefined && !this.promptFocused) {
-        this.editingPrompt = rt.prompt;
+      if (rt !== undefined && this.pendingPromptSaves === 0) {
+        this.promptEdit.sync(rt.prompt, this.promptFocused);
+        if (this.editingPrompt !== this.promptEdit.text) {
+          this.editingPrompt = this.promptEdit.text;
+        }
       }
       await this.loadRuns(true);
     } catch (e) {
@@ -267,20 +282,50 @@ export struct RoutinePage {
 
   private async flushPromptIfNeeded(): Promise<void> {
     const rt = this.routine();
-    if (rt === undefined || !this.hostOnline()) return;
-    if (this.editingPrompt === rt.prompt) return;
-    if (this.editingPrompt.trim().length === 0) {
-      this.editingPrompt = rt.prompt;
+    if (rt === undefined) return;
+    this.promptEdit.text = this.editingPrompt;
+    const attempt = this.promptEdit.commit(rt.prompt, this.pendingPromptSaves === 0);
+    if (this.editingPrompt !== this.promptEdit.text) {
+      this.editingPrompt = this.promptEdit.text;
+    }
+    if (attempt === null) return;
+    if (!this.hostOnline()) {
+      this.promptEdit.failed(attempt.id);
       return;
     }
-    await this.patchRoutine({ prompt: this.editingPrompt });
+    this.pendingPromptSaves += 1;
+    const store = this.store;
+    const hostId = this.hostId;
+    const routineId = this.routineId;
+    const lang = this.lang;
+    const prior = this.promptSaveChain;
+    const run = async (): Promise<void> => {
+      await prior;
+      try {
+        if (this.alive) {
+          this.errorText = '';
+        }
+        const updated = await store.updateRoutine(hostId, routineId, { prompt: attempt.prompt });
+        this.promptEdit.succeeded(attempt.id, updated.prompt);
+      } catch (e) {
+        this.promptEdit.failed(attempt.id);
+        if (this.alive) {
+          this.errorText = friendlyErrorWords(e, lang);
+        }
+      } finally {
+        this.pendingPromptSaves -= 1;
+      }
+    };
+    this.promptSaveChain = run();
+    await this.promptSaveChain;
   }
 
   private async submitRename(): Promise<void> {
     const rt = this.routine();
     const trimmed = this.renameInput.trim();
+    const baseTrimmed = this.renameBase.trim();
     this.renaming = false;
-    if (rt === undefined || trimmed.length === 0 || trimmed === rt.name) return;
+    if (rt === undefined || trimmed.length === 0 || trimmed === baseTrimmed || trimmed === rt.name) return;
     await this.patchRoutine({ name: trimmed });
   }
 
@@ -507,7 +552,9 @@ export struct RoutinePage {
       if (this.routine() !== undefined && this.hostOnline()) {
         MenuItem({ content: routineCopy(this.lang).renameEllipsis })
           .onClick((): void => {
-            this.renameInput = this.routine()?.name ?? '';
+            const currentName = this.routine()?.name ?? '';
+            this.renameInput = currentName;
+            this.renameBase = currentName;
             this.renaming = true;
           });
       }
@@ -695,6 +742,7 @@ export struct RoutinePage {
               })
               .onChange((val: string): void => {
                 this.editingPrompt = val;
+                this.promptEdit.text = val;
               });
 
             Text(routineCopy(this.lang).promptFootnote)
