@@ -68,6 +68,7 @@ import {
 import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import {
   APP_ICON_CATALOG,
+  AppIconGroup,
   AppIconOption,
   HELP_FAQ_ITEMS,
   HelpFaqItem,
@@ -100,9 +101,8 @@ export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
   | 'notifications' | 'hostNotifications' | 'themeLibrary' | 'appIcon' | 'report';
 
-type AppIconGroup = 'classic' | 'origami';
 const READING_FONT_CHOICES: ReadingFontChoice[] = ['system', 'serif', 'mono'];
-const APP_ICON_GROUPS: AppIconGroup[] = ['classic', 'origami'];
+const APP_ICON_GROUPS: AppIconGroup[] = ['classic', 'origami', 'curled'];
 
 interface ReleaseNoteEntry {
   version: string;
@@ -2691,15 +2691,19 @@ export struct SettingsPage {
     .width('100%');
   }
 
-  // 15-icon App Icon Catalog (Classic 6 + Origami 9)
+  private appIconGroupTitle(group: AppIconGroup): string {
+    const copy = providersThemesStrings(this.strings.language);
+    if (group === 'classic') return copy.appIconClassicSection;
+    if (group === 'origami') return copy.appIconOrigamiSection;
+    return copy.appIconCurledSection;
+  }
+
   @Builder
   private AppIconCatalogContent() {
     ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
       Column() {
         SettingsGroupHeader({
-          text: groupKey === 'classic'
-          ? providersThemesStrings(this.strings.language).appIconClassicSection
-          : providersThemesStrings(this.strings.language).appIconOrigamiSection,
+          text: this.appIconGroupTitle(groupKey),
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
         });
@@ -2709,30 +2713,11 @@ export struct SettingsPage {
               (opt: AppIconOption) => {
                 Column({ space: 6 }) {
                   Stack({ alignContent: Alignment.TopEnd }) {
-                    Stack({ alignContent: Alignment.Center }) {
-                      Column()
-                        .width(56)
-                        .height(56)
-                        .borderRadius(14)
-                        .backgroundColor(opt.bgHex)
-                        .border({
-                          width: this.selectedAppIconId === opt.id ? 2 : 0.75,
-                          color: this.selectedAppIconId === opt.id ? this.livePalette().control : this.livePalette().line,
-                        });
-                      KettuIcon({
-                        icon: opt.group === 'origami' ? 'sparkles' : 'apps',
-                        iconSize: 24,
-                        tint: opt.markHex,
-                      });
-                      Column()
-                        .width(8)
-                        .height(8)
-                        .borderRadius(4)
-                        .backgroundColor(opt.accentHex)
-                        .position({ x: 38, y: 10 });
-                    }
-                    .width(56)
-                    .height(56);
+                    AppIconPreview({
+                      option: opt,
+                      selected: this.selectedAppIconId === opt.id,
+                      palette: this.livePalette(),
+                    });
 
                     if (this.selectedAppIconId === opt.id) {
                       Stack() {
@@ -2755,7 +2740,7 @@ export struct SettingsPage {
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });
                 }
-                .width('33.3%')
+                .width(groupKey === 'curled' ? '50%' : '33.3%')
                 .alignItems(HorizontalAlign.Center)
                 .padding({ top: 10, bottom: 10 })
                 .onClick((): void => this.selectAppIcon(opt));
@@ -3084,21 +3069,11 @@ export struct SettingsPage {
         .fontSize(scaledFont(16, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink)
         .layoutWeight(1);
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(22)
-          .height(22)
-          .borderRadius(6)
-          .backgroundColor(this.selectedIconOption().bgHex)
-          .border({ width: 0.5, color: this.livePalette().line });
-        KettuIcon({
-          icon: this.selectedIconOption().group === 'origami' ? 'sparkles' : 'apps',
-          iconSize: 12,
-          tint: this.selectedIconOption().markHex,
-        });
-      }
-      .width(22)
-      .height(22);
+      AppIconPreview({
+        option: this.selectedIconOption(),
+        compact: true,
+        palette: this.livePalette(),
+      });
       Text(this.isZh() ? this.selectedIconOption().nameZh : this.selectedIconOption().nameEn)
         .fontSize(scaledFont(14, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink2);
@@ -3369,6 +3344,54 @@ export struct SettingsPage {
       .color(this.palette.lineSubtle)
       .strokeWidth(0.5)
       .margin({ left: indent });
+  }
+}
+
+@Component
+struct AppIconPreview {
+  @Prop option: AppIconOption;
+  @Prop palette: ThemePalette;
+  @Prop compact: boolean = false;
+  @Prop selected: boolean = false;
+
+  build() {
+    Stack({ alignContent: Alignment.Center }) {
+      if (this.option.preview !== undefined) {
+        Image(this.option.preview)
+          .width('100%')
+          .height('100%')
+          .borderRadius(this.compact ? 6 : 14);
+      } else {
+        Column()
+          .width('100%')
+          .height('100%')
+          .borderRadius(this.compact ? 6 : 14)
+          .backgroundColor(this.option.bgHex ?? this.palette.card);
+        KettuIcon({
+          icon: this.option.group === 'origami' ? 'sparkles' : 'apps',
+          iconSize: this.compact ? 12 : 24,
+          tint: this.option.markHex ?? this.palette.ink,
+        });
+        if (!this.compact) {
+          Column()
+            .width(8)
+            .height(8)
+            .borderRadius(4)
+            .backgroundColor(this.option.accentHex ?? this.palette.control)
+            .position({ x: 38, y: 10 });
+        }
+      }
+      Column()
+        .width('100%')
+        .height('100%')
+        .borderRadius(this.compact ? 6 : 14)
+        .border({
+          width: this.selected ? 2 : (this.compact ? 0.5 : 0.75),
+          color: this.selected ? this.palette.control : this.palette.line,
+        });
+    }
+    .width(this.compact ? 22 : 56)
+    .height(this.compact ? 22 : 56);
   }
 }
 
