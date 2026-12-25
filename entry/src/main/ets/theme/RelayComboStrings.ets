@@ -18,9 +18,8 @@ export interface RelayComboStrings {
 
   // Tier names & badges
   officialTitle: string;
-  officialBadgePro: string;
   officialDescPro: string;
-  officialDescFreeLocked: string;
+  officialDescLocked: string;
   officialDescSignedOut: string;
   officialDescLocal: string;
   officialRegionsOnline: string;
@@ -96,9 +95,8 @@ const EN_RELAY_COMBO: RelayComboStrings = {
   previewNoRelay: 'Direct / LAN only',
 
   officialTitle: 'Official Relay',
-  officialBadgePro: 'Pro',
   officialDescPro: 'High-speed managed nodes · Supports Remote Desktop',
-  officialDescFreeLocked: 'Upgrade to Pro to unlock Official Relay nodes and cloud Remote Desktop fallback.',
+  officialDescLocked: 'Supports Remote Desktop. Unlock it with points or by sponsoring a quality server.',
   officialDescSignedOut: 'Sign in to a Kettu account on this host to enable Official Relay.',
   officialDescLocal: 'Disabled while local-only mode is active on this host.',
   officialRegionsOnline: '%d nodes online',
@@ -143,7 +141,7 @@ const EN_RELAY_COMBO: RelayComboStrings = {
   routeBadgeOwn: 'Self-hosted',
   routeBadgeDirect: 'Direct / LAN',
 
-  pickerOfficialSection: 'Official Relay (Pro)',
+  pickerOfficialSection: 'Official Relay',
   pickerCommunitySection: 'Community Sponsored Pool',
   pickerOfficialSectionSub: 'Managed high-speed nodes · Supports Remote Desktop',
   pickerCommunitySectionSub: 'Free shared community nodes · Sessions & tools',
@@ -172,9 +170,8 @@ const ZH_RELAY_COMBO: RelayComboStrings = {
   previewNoRelay: '仅局域网直连',
 
   officialTitle: '官方中继',
-  officialBadgePro: 'Pro',
   officialDescPro: '官方托管高速节点 · 支持远程桌面中继回落',
-  officialDescFreeLocked: '升级 Pro 即可解锁官方高速中继节点与云端远程桌面回落。',
+  officialDescLocked: '支持远程桌面。可用积分兑换，或赞助优质节点解锁。',
   officialDescSignedOut: '请先在此电脑登录 Kettu 账号以启用官方中继。',
   officialDescLocal: '此电脑当前处于纯本地模式，官方中继已暂停。',
   officialRegionsOnline: '%d 个节点在线',
@@ -219,7 +216,7 @@ const ZH_RELAY_COMBO: RelayComboStrings = {
   routeBadgeOwn: '自建中继',
   routeBadgeDirect: '局域网直连',
 
-  pickerOfficialSection: '官方中继（Pro）',
+  pickerOfficialSection: '官方中继',
   pickerCommunitySection: '社区公益节点池',
   pickerOfficialSectionSub: '官方托管高速节点 · 支持远程桌面',
   pickerCommunitySectionSub: '免费社区共享节点 · 适用于会话与工具',

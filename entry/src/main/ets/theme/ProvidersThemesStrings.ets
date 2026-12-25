@@ -219,7 +219,7 @@ export interface ProvidersThemesCopy {
   syncSasTitle: string;
   syncSasIncoming: string;
   syncSasOutgoing: string;
-  syncStatusNeedsPro: string;
+  syncStatusNotIncluded: string;
   syncConflictsTitle: string;
   syncConflictsBody: string;
   syncVaultSection: string;
@@ -561,7 +561,7 @@ const EN: ProvidersThemesCopy = {
   syncSasTitle: 'Verify 6-digit sync code',
   syncSasIncoming: '{device} asks for the sync key. Compare the code, then answer on this computer.',
   syncSasOutgoing: 'Compare the code on {device}, then approve it there.',
-  syncStatusNeedsPro: 'Needs Pro',
+  syncStatusNotIncluded: 'Not available for this account',
   syncConflictsTitle: 'Text conflicts',
   syncConflictsBody: '{n} item(s) changed on two computers at once. Resolve them on the computer.',
   syncVaultSection: 'Encrypted Vault',
@@ -899,7 +899,7 @@ const ZH: ProvidersThemesCopy = {
   syncSasTitle: '核对 6 位同步安全码',
   syncSasIncoming: '「{device}」请求同步密钥。请核对安全码，然后在这台电脑上答复。',
   syncSasOutgoing: '请在「{device}」上核对安全码，然后在那台电脑上批准。',
-  syncStatusNeedsPro: '需要 Pro',
+  syncStatusNotIncluded: '此账号暂不可用',
   syncConflictsTitle: '文本冲突',
   syncConflictsBody: '有 {n} 项配置在多台电脑上同时修改，请在桌面端查看并解决冲突。',
   syncVaultSection: '加密保险库',

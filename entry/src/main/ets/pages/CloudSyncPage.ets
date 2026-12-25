@@ -169,7 +169,7 @@ export struct CloudSyncPage {
     if (!s.hasKey) return copy.syncStatusUninitialized;
     if (!s.enabled) return copy.syncStatusDisabled;
     if (s.status === 'syncing') return copy.syncStatusSyncing;
-    if (s.status === 'pro_required') return copy.syncStatusNeedsPro;
+    if (s.status === 'pro_required') return copy.syncStatusNotIncluded;
     if (this.hasFailed(s)) return copy.syncStatusError;
     return copy.syncStatusSynced;
   }

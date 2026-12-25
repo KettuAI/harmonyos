@@ -261,7 +261,7 @@ export struct RemoteAccessPage {
   private entrySubtitle(entry: RelayChainEntry): string {
     const c = relayComboStrings(this.strings.language);
     if (entry.kind === 'official') {
-      if (entry.lockedReason === 'pro_required') return c.officialDescFreeLocked;
+      if (entry.lockedReason === 'pro_required') return c.officialDescLocked;
       if (entry.lockedReason === 'signed_out') return c.officialDescSignedOut;
       if (entry.lockedReason === 'local') return c.officialDescLocal;
       if (entry.connected && entry.connectedRegionCount > 0) {
@@ -1465,15 +1465,7 @@ export struct RemoteAccessPage {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1);
 
-            if (entry.kind === 'official') {
-              Text(relayComboStrings(this.strings.language).officialBadgePro)
-                .fontSize(scaledFont(10.5, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Medium)
-                .fontColor(entry.lockedReason !== null ? this.palette.ink3 : this.palette.control)
-                .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                .backgroundColor(entry.lockedReason !== null ? this.palette.subtle : this.palette.controlTint)
-                .borderRadius(999);
-            } else if (entry.kind === 'community') {
+            if (entry.kind === 'community') {
               Text(relayComboStrings(this.strings.language).communityBadgeFree)
                 .fontSize(scaledFont(10.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
@@ -1481,7 +1473,7 @@ export struct RemoteAccessPage {
                 .padding({ left: 6, right: 6, top: 2, bottom: 2 })
                 .backgroundColor(this.palette.successTint)
                 .borderRadius(999);
-            } else {
+            } else if (entry.kind === 'own') {
               Text(relayComboStrings(this.strings.language).ownBadge)
                 .fontSize(scaledFont(10.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
