@@ -1,6 +1,6 @@
 // Which request each notification of the app shows, so that its buttons answer that one and no other.
 
-import type { NotificationActionKind } from '../../../../../kettu_kit/src/main/ets/index';
+import type { AgentQuestion, NotificationActionKind } from '../../../../../kettu_kit/src/main/ets/index';
 import type { NeedItem } from './RequestStore';
 
 /** What a notification with buttons shows. */
@@ -14,6 +14,8 @@ export interface NoticeSubject {
   entryId: string;
   /** What its buttons offer. */
   actions: NotificationActionKind[];
+  /** The choices of its question as they were shown, for the buttons that give one. */
+  choices?: string[];
 }
 
 interface KeptNotice {
@@ -30,6 +32,8 @@ export interface NoticePress {
   replyText: string;
   /** Which choice of the question, for the button of one. */
   optionIndex?: number;
+  /** What that button said. */
+  optionLabel?: string;
 }
 
 export interface PendingPressEnvelope {
@@ -78,9 +82,11 @@ export class NoticeSubjects {
 
   /** Keeps what the notification about to be posted shows, and returns the key its buttons carry. */
   keep(subject: NoticeSubject): string {
-    // Posted again for the same thing, it keeps its key: buttons drawn before go on working.
+    // Posted again for the same thing, it keeps its key: buttons drawn before go on working. With
+    // other choices it is another thing, as the button of one names it by its place.
     const before = this.kept.find((it: KeptNotice): boolean => it.subject.id === subject.id &&
-      it.subject.sessionId === subject.sessionId && it.subject.requestId === subject.requestId);
+      it.subject.sessionId === subject.sessionId && it.subject.requestId === subject.requestId &&
+      JSON.stringify(it.subject.choices ?? []) === JSON.stringify(subject.choices ?? []));
     const key = before?.key ?? this.newKey();
     this.kept = this.kept.filter((it: KeptNotice): boolean => it.subject.id !== subject.id)
       .concat([{ key, subject }]).slice(-KEPT_NOTICES);
@@ -116,4 +122,12 @@ export function noticedRequest(items: NeedItem[], sessionId: string, requestId: 
   return items.find((item: NeedItem): boolean => item.sessionId === sessionId && (
     item.request?.entry?.permission?.requestId === requestId ||
     item.request?.entry?.question?.requestId === requestId));
+}
+
+/** The choice a button of the notification was labelled with, or none when `question` no longer offers it there. */
+export function noticedChoice(question: AgentQuestion | undefined, press: NoticePress): number | undefined {
+  const index = press.optionIndex;
+  if (question === undefined || index === undefined || press.optionLabel === undefined) return undefined;
+  if (question.multiSelect || (question.prompts?.length ?? 0) > 1) return undefined;
+  return question.choices[index]?.label.trim() === press.optionLabel ? index : undefined;
 }

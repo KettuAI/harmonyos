@@ -31,6 +31,7 @@ import type {
   NotificationDeepLinkParams,
   NotificationSoundScenario,
   PairingQueueNotificationSummary,
+  QuestionChoice,
   TurnNoticeKind,
 } from '@kettu/kit';
 import { noticeActionOf, NoticeSubjects, typedReply } from './NotificationAnswers';
@@ -563,6 +564,7 @@ class NotificationController {
       entryId: subject.entryId,
       replyText: typedReply(params, NOTIFICATION_INLINE_REPLY_KEY),
       optionIndex: params[PARAM_OPTION] !== undefined && Number.isInteger(option) ? option : undefined,
+      optionLabel: params[PARAM_OPTION] !== undefined ? subject.choices?.[option] : undefined,
     };
   }
 
@@ -666,7 +668,9 @@ class NotificationController {
         (question.prompts === undefined || question.prompts.length <= 1);
       if (canInlineReply) {
         // Inline reply uses HarmonyOS NotificationUserInput (API 23+); requires no unlock like Deny.
-        const notice = this.subjects.keep(subject(question.requestId, ['reply']));
+        const asked = subject(question.requestId, ['reply']);
+        asked.choices = question.choices.map((choice: QuestionChoice): string => choice.label.trim());
+        const notice = this.subjects.keep(asked);
         const replyAgent = await this.createWantAgent(sessionPage, notifId + 3, { notice, action: 'reply' });
         if (replyAgent !== undefined) {
           const userInput: notificationManager.NotificationUserInput = {
