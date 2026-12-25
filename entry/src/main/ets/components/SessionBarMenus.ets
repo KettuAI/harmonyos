@@ -7,10 +7,10 @@
 import type {
   GitPanelStatus,
   HostSummary,
+  ModelWords,
   PinMenuModel,
   PinMenuOption,
   PinScope,
-  SessionConfig,
   SessionPullRequest,
   SessionSummary,
   SessionThread,
@@ -22,7 +22,6 @@ import {
   canRemoveWorktree,
   canRetrySession,
   effectiveSessionPinScope,
-  isBooleanOption,
   isSessionRunning,
   isWorktreeLive,
   menuPullRequestsOf,
@@ -47,6 +46,7 @@ import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { UsageFormat } from './UsageFormat';
 import { BackStep } from './BackStep';
+import { ModelNameLine } from './ComposerParts';
 
 export type SessionBarMenuKind = 'none' | 'session' | 'panel' | 'viewers';
 export type SessionSheetPanelKind = 'files' | 'changes' | 'artifacts' | 'surfaces' | 'board' | 'requests';
@@ -150,6 +150,8 @@ export struct SessionBarMenuLayer {
   @Prop hostSessions: SessionSummary[] = [];
   @Prop parentSession: SessionSummary | undefined = undefined;
   @Prop agentDisplayName: string = '';
+  /** The words for the model the session runs on; null while unknown. */
+  @Prop modelWords: ModelWords | null = null;
   @Prop hostAgents: LiveAgent[] = [];
   @Prop viewers: SessionViewer[] = [];
   @Prop gitStatus: GitPanelStatus | undefined = undefined;
@@ -272,28 +274,15 @@ export struct SessionBarMenuLayer {
     return this.headerAgentId();
   }
 
-  private headerModelName(): string {
-    const config = this.thread?.config ?? [];
-    const modelOpt = config.find((opt: SessionConfig): boolean => opt.category === 'model' && !isBooleanOption(opt));
-    if (modelOpt !== undefined) {
-      const value = typeof modelOpt.value === 'string' ? modelOpt.value : '';
-      const choice = modelOpt.choices.find((c): boolean => c.value === value);
-      return choice?.name || value;
-    }
-    return this.summary?.model ?? '';
+  private headerModelWords(): ModelWords {
+    return this.modelWords ?? { source: '', upstream: '', name: this.summary?.model ?? '' };
   }
 
-  private headerSubtitle(): string {
-    const copy = sessionStrings(this.strings.language);
-    const parts: string[] = [];
-    const model = this.headerModelName();
-    if (model.length > 0) parts.push(model);
+  private headerTokens(): string {
     const usage = this.thread?.usage;
-    if (usage !== undefined) {
-      const countText = UsageFormat.count(usage.used, this.strings.language);
-      parts.push(copy.tokensSuffix.replace('{count}', countText));
-    }
-    return parts.join(' · ');
+    if (usage === undefined) return '';
+    return sessionStrings(this.strings.language).tokensSuffix
+      .replace('{count}', UsageFormat.count(usage.used, this.strings.language));
   }
 
   private pullRequests(): SessionPullRequest[] {
@@ -645,12 +634,20 @@ export struct SessionBarMenuLayer {
                     .fontColor(this.palette.ink)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });
-                  if (this.headerSubtitle().length > 0) {
-                    Text(this.headerSubtitle())
+                  if (this.headerModelWords().name.length > 0) {
+                    ModelNameLine({
+                      words: this.headerModelWords(),
+                      textSize: scaledFont(11.5, this.textSizeIndex),
+                      nameColor: this.palette.ink3,
+                      originColor: this.palette.ink3,
+                      dotted: true,
+                    });
+                  }
+                  if (this.headerTokens().length > 0) {
+                    Text(this.headerTokens())
                       .fontSize(scaledFont(11.5, this.textSizeIndex))
                       .fontColor(this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis });
+                      .maxLines(1);
                   }
                 }
                 .alignItems(HorizontalAlign.Start)

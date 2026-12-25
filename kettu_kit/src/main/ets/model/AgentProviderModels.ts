@@ -628,22 +628,3 @@ export function providerModelDisplayName(modelId: string, modelName?: string): s
   const trimmed = modelName !== undefined ? modelName.trim() : '';
   return trimmed.length > 0 ? trimmed : modelId;
 }
-
-/** Resolves display name for an active SessionProviderView against cached host providers. */
-export function resolveSessionProviderModelLabel(
-  view: SessionProviderView,
-  providers: HostModelProvider[],
-): string {
-  for (let i = 0; i < providers.length; i++) {
-    if (providers[i].id === view.providerId) {
-      const models = providers[i].models;
-      for (let j = 0; j < models.length; j++) {
-        if (models[j].id === view.model) {
-          return providerModelDisplayName(view.model, models[j].name);
-        }
-      }
-      break;
-    }
-  }
-  return view.model;
-}

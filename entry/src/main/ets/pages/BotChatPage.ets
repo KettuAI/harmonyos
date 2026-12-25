@@ -7,6 +7,7 @@
 // - Active chat: embeds SessionDetailPage with BotLiveWorkStrip and BotWorkApprovalDock.
 // - Visibility & unread sync via store.botAppear / store.botDisappear.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import {
@@ -19,6 +20,7 @@ import {
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
+  originText,
   sessionFolderOf,
   utf8Encode,
 } from '@kettu/kit';
@@ -30,6 +32,8 @@ import type {
   BotView,
   ConfigChoice,
   HostSummary,
+  ModelWords,
+  NamedModelChoice,
   SessionConfig,
   SessionSummary,
 } from '@kettu/kit';
@@ -73,6 +77,7 @@ import { SurfacesPage } from './SurfacesPage';
 import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { ModelNameLine } from '../components/ComposerParts';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -455,15 +460,12 @@ export struct BotChatPage {
     return !isBotPermissionModeAllowed(this.effectiveAgentId(), choice.value, ceiling);
   }
 
-  private firstModelLabel(bot: BotView): string {
+  private firstModelWords(bot: BotView): ModelWords {
     const activeModel = this.pickedModel.length > 0 ? this.pickedModel : (bot.model ?? '');
-    const cfg = this.modelConfig();
-    if (activeModel.length > 0 && cfg !== undefined) {
-      const choice = cfg.choices.find((c: ConfigChoice): boolean => c.value === activeModel);
-      if (choice !== undefined) return choice.name;
-      return activeModel;
+    if (activeModel.length > 0 && this.modelConfig() !== undefined) {
+      return this.store.modelWordsFor(this.hostId, this.effectiveAgentId(), activeModel);
     }
-    return this.store.agentNameForHost(this.hostId, this.effectiveAgentId());
+    return { source: '', upstream: '', name: this.store.agentNameForHost(this.hostId, this.effectiveAgentId()) };
   }
 
   private chatDisplayTitle(bot: BotView): string {
@@ -822,13 +824,12 @@ export struct BotChatPage {
           });
 
         ForEach(
-          ((this.store.agentOptionsByHost[this.hostId] ?? [])
-            .find((o: AgentStartOptions): boolean => o.agentId === agent.id)
-            ?.config.find((c): boolean => c.category === 'model')?.choices) ?? [],
-          (choice: ConfigChoice) => {
+          this.store.startModelWords(this.hostId, agent.id),
+          (choice: NamedModelChoice) => {
             MenuItem({
               content: (this.effectiveAgentId() === agent.id && this.pickedModel === choice.value ? '✓ ' : '') +
-                `${agent.name} · ${choice.name}`,
+                `${agent.name} · ${choice.words.name}`,
+              labelInfo: originText(choice.words),
             })
               .onClick((): void => {
                 this.pickedAgentId = agent.id;
@@ -841,7 +842,7 @@ export struct BotChatPage {
                 this.keepFirstOptions();
               });
           },
-          (c: ConfigChoice): string => `${agent.id}::${c.value}`,
+          (c: NamedModelChoice): string => `${agent.id}::${c.value}`,
         );
       }, (a: LiveAgent): string => a.id);
 
@@ -1262,14 +1263,16 @@ export struct BotChatPage {
             Blank();
 
             // Agent / Model / Effort chip
-            Row({ space: 4 }) {
-              Text(this.firstModelLabel(bot))
-                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink2)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis });
-              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+            Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+              ModelNameLine({
+                words: this.firstModelWords(bot),
+                textSize: scaledFont(12.5, this.store.textSizeIndex),
+                nameColor: this.palette.ink2,
+                originColor: this.palette.ink3,
+              }).flexShrink(1);
+              KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 }).flexShrink(0);
             }
+            .width('auto')
             .height(32)
             .constraintSize({ maxWidth: 120 })
             .padding({ left: 9, right: 8 })

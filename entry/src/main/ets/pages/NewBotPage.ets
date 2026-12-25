@@ -13,6 +13,7 @@ import {
   botGrantId,
   defaultBotAvatar,
   mergeBotGrants,
+  originText,
   sanitizeBotHandleInput,
   standardBotLimits,
 } from '@kettu/kit';
@@ -26,6 +27,8 @@ import type {
   BotView,
   ConfigChoice,
   HostSummary,
+  ModelWords,
+  NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
@@ -51,6 +54,7 @@ import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
+import { ModelNameLine } from '../components/ComposerParts';
 
 @Component
 export struct NewBotPage {
@@ -194,10 +198,9 @@ export struct NewBotPage {
     return opt.config.find((c): boolean => c.category === 'thought_level')?.choices ?? [];
   }
 
-  private currentModelLabel(): string {
-    if (this.model.length === 0) return botV2Strings(this.lang()).agentDefault;
-    const hit = this.modelChoices().find((c: ConfigChoice): boolean => c.value === this.model);
-    return hit !== undefined ? hit.name : this.model;
+  private currentModelWords(): ModelWords {
+    if (this.model.length === 0) return { source: '', upstream: '', name: botV2Strings(this.lang()).agentDefault };
+    return this.store.modelWordsFor(this.hostId, this.agentId, this.model);
   }
 
   private currentEffortLabel(): string {
@@ -302,15 +305,15 @@ export struct NewBotPage {
           this.model = '';
           this.effort = '';
         });
-      ForEach(this.modelChoices(), (c: ConfigChoice) => {
-        MenuItem({ content: (this.model === c.value ? '✓ ' : '') + c.name })
+      ForEach(this.store.startModelWords(this.hostId, this.agentId), (c: NamedModelChoice) => {
+        MenuItem({ content: (this.model === c.value ? '✓ ' : '') + c.words.name, labelInfo: originText(c.words) })
           .onClick((): void => {
             this.model = c.value;
             if (this.agentOpt()?.noLevels?.includes(c.value) === true) {
               this.effort = '';
             }
           });
-      }, (c: ConfigChoice): string => `nm-${c.value}`);
+      }, (c: NamedModelChoice): string => `nm-${c.value}`);
     }
   }
 
@@ -619,9 +622,12 @@ export struct NewBotPage {
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
                     .layoutWeight(1);
-                  Text(this.currentModelLabel())
-                    .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                    .fontColor(this.palette.ink3);
+                  ModelNameLine({
+                    words: this.currentModelWords(),
+                    textSize: scaledFont(13.5, this.store.textSizeIndex),
+                    nameColor: this.palette.ink2,
+                    originColor: this.palette.ink3,
+                  }).constraintSize({ maxWidth: '76%' });
                   KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
                 }
                 .width('100%')

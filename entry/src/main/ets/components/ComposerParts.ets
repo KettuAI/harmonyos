@@ -2,11 +2,120 @@
 // (MenuCard.swift, ComposerParts.swift, ComposerTray.swift): the folder marks, the tray item,
 // menu rows and rules, the segmented control and the agent online mark.
 
-import { LengthMetricsUnit } from '@kit.ArkUI';
+import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
+import { modelLine } from '@kettu/kit';
+import type { ModelWords } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
+
+interface LinePart {
+  text: string;
+  color: string;
+  weight: FontWeight;
+  /** The part with the lowest rank is cut first. */
+  rank: number;
+}
+
+const PART_GAP: number = 4;
+/** Less room than this shows nothing of a part but its ellipsis. */
+const PART_MIN_WIDTH: number = 24;
+
+/** Texts on one line, each as wide as it needs until the space ends, which it does by their rank. */
+@Component
+struct RankedLine {
+  @Prop parts: LinePart[] = [];
+  @Prop textSize: number = 14;
+
+  onMeasureSize(_self: GeometryInfo, children: Array<Measurable>, constraint: ConstraintSizeOptions): SizeResult {
+    const byRank = children.map((_child: Measurable, index: number): number => index)
+      .sort((a: number, b: number): number => (this.parts[b]?.rank ?? 0) - (this.parts[a]?.rank ?? 0));
+    let room = typeof constraint.maxWidth === 'number' ? constraint.maxWidth : Number.MAX_SAFE_INTEGER;
+    let width = 0;
+    let height = 0;
+    for (const index of byRank) {
+      const gap = width > 0 ? PART_GAP : 0;
+      const free = width > 0 && room - gap < PART_MIN_WIDTH ? 0 : Math.max(0, room - gap);
+      const size = children[index].measure({ minWidth: 0, maxWidth: free, minHeight: 0, maxHeight: constraint.maxHeight });
+      if (size.width <= 0) continue;
+      width += size.width + gap;
+      room -= size.width + gap;
+      height = Math.max(height, size.height);
+    }
+    return { width, height };
+  }
+
+  onPlaceChildren(self: GeometryInfo, children: Array<Layoutable>, _constraint: ConstraintSizeOptions): void {
+    let x = 0;
+    for (const child of children) {
+      child.layout({ x, y: (self.height - child.measureResult.height) / 2 });
+      if (child.measureResult.width > 0) x += child.measureResult.width + PART_GAP;
+    }
+  }
+
+  build() {
+    ForEach(this.parts, (part: LinePart) => {
+      Text(part.text)
+        .fontSize(this.textSize)
+        .fontWeight(part.weight)
+        .fontColor(part.color)
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
+    }, (part: LinePart): string => `${part.rank}:${part.text}:${part.color}:${part.weight}:${this.textSize}`);
+  }
+}
+
+/**
+ * A model on one line: `source · upstream` muted before its name, and an agent before them. In a
+ * narrow space the source is cut first, then the upstream, and the name last.
+ */
+@Component
+export struct ModelNameLine {
+  @Prop words: ModelWords;
+  @Prop agentName: string = '';
+  @Prop textSize: number = 14;
+  @Prop nameWeight: FontWeight = FontWeight.Normal;
+  @Prop nameColor: string = '';
+  @Prop originColor: string = '';
+  /** A dot before the name too, where its color does not set it apart. */
+  @Prop dotted: boolean = false;
+
+  private lineParts(): LinePart[] {
+    const origin = [this.words.source, this.words.upstream].filter((text: string): boolean => text.length > 0);
+    const parts: LinePart[] = [];
+    if (this.agentName.length > 0) {
+      parts.push({
+        text: this.words.name.length > 0 ? `${this.agentName} ·` : this.agentName,
+        color: this.nameColor,
+        weight: this.nameWeight,
+        rank: 2,
+      });
+    }
+    origin.forEach((text: string, index: number): void => {
+      const last = index === origin.length - 1;
+      parts.push({
+        text: !last || this.dotted ? `${text} ·` : text,
+        color: this.originColor,
+        weight: FontWeight.Normal,
+        rank: last && this.words.upstream.length > 0 ? 1 : 0,
+      });
+    });
+    if (this.words.name.length > 0) {
+      parts.push({ text: this.words.name, color: this.nameColor, weight: this.nameWeight, rank: 3 });
+    }
+    return parts;
+  }
+
+  build() {
+    Row() {
+      RankedLine({ parts: this.lineParts(), textSize: this.textSize });
+    }
+    .accessibilityGroup(true)
+    .accessibilityText([this.agentName, modelLine(this.words)]
+      .filter((part: string): boolean => part.length > 0).join(' · '));
+  }
+}
 
 /** A project's folder in the system's two blues, with a white git-branch mark for repos. */
 @Component

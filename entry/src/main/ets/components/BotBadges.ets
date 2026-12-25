@@ -18,11 +18,10 @@ import type {
   BotRequestStatus,
   BotSessionRef,
   BotView,
-  ConfigChoice,
+  ModelWords,
   PermissionScope,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { AgentStartOptions } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botPlural, botRequestStatusLabel, botStrings } from '../theme/BotStrings';
@@ -308,15 +307,10 @@ export function botStatusSubtitle(
   return { kind: 'idle', text: `${s.statusIdle} · ${hostName}` };
 }
 
-export function botModelDisplayName(bot: BotView, store: AppStore, hostId: string): string {
-  if (bot.model !== undefined && bot.model.length > 0) {
-    const opt = (store.agentOptionsByHost[hostId] ?? [])
-      .find((o: AgentStartOptions): boolean => o.agentId === bot.agentId);
-    const choice = opt?.config.find((c): boolean => c.category === 'model')
-      ?.choices.find((c: ConfigChoice): boolean => c.value === bot.model);
-    return choice !== undefined ? choice.name : bot.model;
-  }
-  return store.agentNameForHost(hostId, bot.agentId);
+/** The words for a Bot's own model, or its agent's name while it takes the agent's default. */
+export function botModelWords(bot: BotView, store: AppStore, hostId: string): ModelWords {
+  if (bot.model !== undefined && bot.model.length > 0) return store.modelWordsFor(hostId, bot.agentId, bot.model);
+  return { source: '', upstream: '', name: store.agentNameForHost(hostId, bot.agentId) };
 }
 
 @Component

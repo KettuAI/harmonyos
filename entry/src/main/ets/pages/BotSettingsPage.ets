@@ -32,6 +32,7 @@ import {
   MEMORY_DRAFT_TITLE_CHARS,
   mergeBotGrants,
   normalizeBotSettingsTab,
+  originText,
   parseMarkdown,
   preservingMcpToolGrants,
   removeBotMcpToolGrant,
@@ -61,6 +62,8 @@ import type {
   ConfigChoice,
   HostSummary,
   MemoryDraft,
+  ModelWords,
+  NamedModelChoice,
   Routine,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -97,6 +100,7 @@ import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPag
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow, BackStep } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { ModelNameLine } from '../components/ComposerParts';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -401,10 +405,11 @@ export struct BotSettingsPage {
     return opt.config.find((c): boolean => c.category === 'thought_level')?.choices ?? [];
   }
 
-  private currentModelLabel(bot: BotView): string {
-    if (bot.model === undefined || bot.model.length === 0) return botV2Strings(this.lang()).agentDefault;
-    const hit = this.modelChoices(bot).find((c: ConfigChoice): boolean => c.value === bot.model);
-    return hit !== undefined ? hit.name : bot.model;
+  private currentModelWords(bot: BotView): ModelWords {
+    if (bot.model === undefined || bot.model.length === 0) {
+      return { source: '', upstream: '', name: botV2Strings(this.lang()).agentDefault };
+    }
+    return this.store.modelWordsFor(this.hostId, bot.agentId, bot.model);
   }
 
   private currentEffortLabel(bot: BotView): string {
@@ -702,8 +707,8 @@ export struct BotSettingsPage {
     Menu() {
       MenuItem({ content: ((bot.model?.length ?? 0) === 0 ? '✓ ' : '') + botV2Strings(this.lang()).agentDefault })
         .onClick((): void => { void this.patchBot({ clearModel: true, clearEffort: true }); });
-      ForEach(this.modelChoices(bot), (choice: ConfigChoice) => {
-        MenuItem({ content: (bot.model === choice.value ? '✓ ' : '') + choice.name })
+      ForEach(this.store.startModelWords(this.hostId, bot.agentId), (choice: NamedModelChoice) => {
+        MenuItem({ content: (bot.model === choice.value ? '✓ ' : '') + choice.words.name, labelInfo: originText(choice.words) })
           .onClick((): void => {
             const hidesEffort = this.agentOptionsFor(bot.agentId)?.noLevels?.includes(choice.value) === true;
             void this.patchBot({
@@ -711,7 +716,7 @@ export struct BotSettingsPage {
               clearEffort: hidesEffort ? true : undefined,
             });
           });
-      }, (c: ConfigChoice): string => `sm-${c.value}`);
+      }, (c: NamedModelChoice): string => `sm-${c.value}`);
     }
   }
 
@@ -1395,9 +1400,12 @@ export struct BotSettingsPage {
               .fontSize(scaledFont(14, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1);
-            Text(this.currentModelLabel(bot))
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3);
+            ModelNameLine({
+              words: this.currentModelWords(bot),
+              textSize: scaledFont(13.5, this.store.textSizeIndex),
+              nameColor: this.palette.ink2,
+              originColor: this.palette.ink3,
+            }).constraintSize({ maxWidth: '76%' });
             KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
           }
           .width('100%')

@@ -9,6 +9,7 @@ import {
   derivedBotTaskTitle,
   normalizeBotHostId,
   normalizeBotProjectPath,
+  originText,
   unassignedRemoteBotHosts,
 } from '@kettu/kit';
 import type {
@@ -19,10 +20,10 @@ import type {
   BotPermissionCapInfo,
   BotRequest,
   BotView,
-  ConfigChoice,
+  NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import type { AgentStartOptions, LiveAgent } from '../state/LiveSessions';
+import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -163,25 +164,13 @@ export struct BotQuickDispatchSheet {
     return sh.hostId ?? this.hostId;
   }
 
-  private modelChoices(agentId: string): ConfigChoice[] {
-    const options = (this.store.agentOptionsByHost[this.resolvedModelHostId()] ?? [])
-      .find((o: AgentStartOptions): boolean => o.agentId === agentId);
-    const modelOpt = options?.config.find((c): boolean => c.category === 'model');
-    return modelOpt?.choices ?? [];
-  }
-
-  private resolvedModelName(agentId: string, model: string): string {
-    const found = this.modelChoices(agentId).find((c: ConfigChoice): boolean => c.value === model);
-    return found !== undefined ? found.name : model;
-  }
-
   private agentSelectionLabel(): string {
     const lb = this.liveBot();
     const s = botStrings(this.lang);
     if (this.customAgentId.length === 0) {
       const agentName = this.store.agentNameForHost(this.hostId, lb.agentId);
       if (lb.model !== undefined && lb.model.length > 0) {
-        const ml = this.resolvedModelName(lb.agentId, lb.model);
+        const ml = this.store.modelLineFor(this.resolvedModelHostId(), lb.agentId, lb.model);
         return this.lang === 'zh-CN' ? `Bot 默认 (${ml})` : `Bot default (${ml})`;
       }
       return this.lang === 'zh-CN' ? `Bot 默认 (${agentName})` : `Bot default (${agentName})`;
@@ -189,7 +178,7 @@ export struct BotQuickDispatchSheet {
     const foundAgent = this.targetAgents().find((a: BotHostAgent): boolean => a.id === this.customAgentId);
     const agentName = foundAgent?.name ?? this.store.agentNameForHost(this.resolvedModelHostId(), this.customAgentId);
     if (this.customModel.length > 0) {
-      return `${agentName} · ${this.resolvedModelName(this.customAgentId, this.customModel)}`;
+      return `${agentName} · ${this.store.modelLineFor(this.resolvedModelHostId(), this.customAgentId, this.customModel)}`;
     }
     return agentName.length > 0 ? agentName : s.useBotDefault;
   }
@@ -352,13 +341,16 @@ export struct BotQuickDispatchSheet {
             this.customAgentId = agent.id;
             this.customModel = '';
           });
-        ForEach(this.modelChoices(agent.id), (c: ConfigChoice) => {
-          MenuItem({ content: (this.customAgentId === agent.id && this.customModel === c.value ? '✓ ' : '') + `${agent.name} · ${c.name}` })
+        ForEach(this.store.startModelWords(this.resolvedModelHostId(), agent.id), (c: NamedModelChoice) => {
+          MenuItem({
+            content: (this.customAgentId === agent.id && this.customModel === c.value ? '✓ ' : '') + `${agent.name} · ${c.words.name}`,
+            labelInfo: originText(c.words),
+          })
             .onClick((): void => {
               this.customAgentId = agent.id;
               this.customModel = c.value;
             });
-        }, (c: ConfigChoice): string => `${agent.id}::${c.value}`);
+        }, (c: NamedModelChoice): string => `${agent.id}::${c.value}`);
       }, (a: BotHostAgent): string => a.id);
     }
   }

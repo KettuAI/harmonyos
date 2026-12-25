@@ -52,7 +52,7 @@ import {
   BotAVSegmentedBar,
   BotAVSegmentPreview,
 } from '../components/BotAVComponents';
-import { BotMiniTag, BotSourceBadge, botModelDisplayName } from '../components/BotBadges';
+import { BotMiniTag, BotSourceBadge, botModelWords } from '../components/BotBadges';
 import { BotQuickDispatchSheet } from '../components/BotQuickDispatchSheet';
 import { BotTaskDetailSheet } from '../components/BotTasksView';
 import { BotPausedCallsSheet } from '../components/BotV2Parts';
@@ -64,6 +64,7 @@ import { pinStrings } from '../theme/PinStrings';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { ModelNameLine } from '../components/ComposerParts';
 
 let botHubScreenSeq: number = 0;
 
@@ -747,11 +748,12 @@ export struct BotPage {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1);
 
-          Text(botModelDisplayName(bot, this.store, this.hostId))
-            .fontSize(scaledFont(12, this.store.textSizeIndex))
-            .fontColor(this.palette.ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+          ModelNameLine({
+            words: botModelWords(bot, this.store, this.hostId),
+            textSize: scaledFont(12, this.store.textSizeIndex),
+            nameColor: this.palette.ink2,
+            originColor: this.palette.ink3,
+          })
             .constraintSize({ maxWidth: 112 })
             .padding({ left: 8, right: 8, top: 4, bottom: 4 })
             .borderRadius(999)

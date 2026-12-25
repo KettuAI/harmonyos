@@ -633,6 +633,10 @@ import { AnswerNotShown, clockOffsetOf, RequestRounds, sameOpenRequests, sendAns
 import type { AnswerCheck } from '@kettu/kit';
 import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
+import {
+  decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords,
+} from '@kettu/kit';
+import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -7400,6 +7404,57 @@ export class AppStore {
 
   boundProviders(hostId: string, agentId: string): BoundModelProvider[] {
     return boundProvidersFor(agentId, this.agentProviderConfig(hostId, agentId), this.providersForHost(hostId));
+  }
+
+  agentAccount(hostId: string, agentId: string): ModelAccount | undefined {
+    return (this.hostAgentsByHost[hostId] ?? []).find((a: LiveAgent): boolean => a.id === agentId)?.account;
+  }
+
+  private startModelChoices(hostId: string, agentId: string): ConfigChoice[] {
+    return (this.agentOptionsByHost[hostId] ?? []).find((o: AgentStartOptions): boolean => o.agentId === agentId)
+      ?.config.find((c: SessionConfig): boolean => c.category === 'model')?.choices ?? [];
+  }
+
+  /** The providers in an agent's menu, and `providerId` also when it is not in it any more. */
+  private menuProviders(hostId: string, agentId: string, providerId: string): HostModelProvider[] {
+    const bound = this.boundProviders(hostId, agentId).map((b: BoundModelProvider): HostModelProvider => b.provider);
+    const own = this.providerForHost(hostId, providerId);
+    const listed = bound.some((p: HostModelProvider): boolean => p.id === providerId);
+    return own === undefined || listed ? bound : bound.concat([own]);
+  }
+
+  /** The words for the models an agent starts with, in its order. */
+  startModelWords(hostId: string, agentId: string): NamedModelChoice[] {
+    return namedModelChoices(this.startModelChoices(hostId, agentId), this.agentAccount(hostId, agentId));
+  }
+
+  /** The words for a model kept by its value, such as a Bot's or a workflow step's. */
+  modelWordsFor(hostId: string, agentId: string, value: string): ModelWords {
+    const providerId = decodeProviderModelChoice(value)?.providerId;
+    return modelWords(value, this.startModelChoices(hostId, agentId),
+      providerId === undefined ? [] : this.menuProviders(hostId, agentId, providerId), this.agentAccount(hostId, agentId));
+  }
+
+  /** `modelWordsFor` as text: source, upstream and name. */
+  modelLineFor(hostId: string, agentId: string, value: string): string {
+    return modelLine(this.modelWordsFor(hostId, agentId, value));
+  }
+
+  /** The words for the model a session runs on, by its provider or else its options; null while unknown. */
+  chosenModelWords(
+    hostId: string,
+    agentId: string,
+    provider: SessionProviderView | null,
+    config: SessionConfig[],
+  ): ModelWords | null {
+    const option = config.find((c: SessionConfig): boolean => c.category === 'model' && !isBooleanOption(c));
+    const choices = option?.choices ?? [];
+    if (provider !== null) {
+      return providerModelWords(provider.providerId, provider.model,
+        this.menuProviders(hostId, agentId, provider.providerId), choices);
+    }
+    if (typeof option?.value !== 'string' || option.value.length === 0) return null;
+    return modelWords(option.value, choices, [], this.agentAccount(hostId, agentId));
   }
 
   isOfficialDisabled(hostId: string, agentId: string): boolean {
