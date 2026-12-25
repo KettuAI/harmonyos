@@ -45,6 +45,7 @@ import type {
   ModelRequestTurnGroup,
 } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import { TurnDots } from './TurnDots';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -217,7 +218,7 @@ export struct SessionPanelSheet {
     const running = runningAgents + runningTasks;
     const parts: string[] = [];
     if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
-    if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+    if (waiting > 0) parts.push(formatCount(waiting, copy.needsYouCount, copy.needYouCount));
     return parts.join(' · ');
   }
 

@@ -21,6 +21,7 @@ import type {
   WorkflowStep,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -89,7 +90,7 @@ export struct WorkflowDetailPage {
         this.yamlTab = this.hasApprovedDiff() ? 'changes' : 'full';
       }
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.loadingFile = false;
     }
@@ -156,7 +157,7 @@ export struct WorkflowDetailPage {
       }
       this.showFileModal = false;
     } catch (err) {
-      this.errorText = (err as Error).message;
+      this.errorText = friendlyErrorWords(err, this.lang);
     } finally {
       this.approving = false;
     }
@@ -197,7 +198,7 @@ export struct WorkflowDetailPage {
         this.store.showToast(ms.installedUpToDateToast, '', undefined, 'check');
       }
     } catch (err) {
-      this.errorText = (err as Error).message;
+      this.errorText = friendlyErrorWords(err, this.lang);
       this.store.showToast(ms.installedUpdateCheckFailedToast, '', undefined, 'alert');
     } finally {
       this.refreshingSource = false;
@@ -227,7 +228,7 @@ export struct WorkflowDetailPage {
       this.confirmRemove = false;
       this.onBack();
     } catch (err) {
-      this.errorText = (err as Error).message;
+      this.errorText = friendlyErrorWords(err, this.lang);
       this.removing = false;
     }
   }
@@ -373,7 +374,7 @@ export struct WorkflowDetailPage {
         this.wfFile = { entry: updatedEntry, text: this.wfFile.text, approved: this.wfFile.approved };
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.lang);
     } finally {
       this.togglingEnabled = false;
     }

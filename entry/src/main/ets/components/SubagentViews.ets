@@ -27,6 +27,7 @@ import type { SubSessionDetail } from '../state/SubagentReads';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import { sessionStrings } from '../theme/SessionStrings';
+import { formatCount } from '../state/CountWords';
 import type { KettuStrings } from '../theme/Strings';
 import { KettuType, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
@@ -1407,7 +1408,7 @@ export struct SubSessionsPage {
     const waiting = all.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
     const running = all.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
     const parts: string[] = [];
-    if (waiting > 0) parts.push(copy.subSessionsNeedsYou.replace('{count}', `${waiting}`));
+    if (waiting > 0) parts.push(formatCount(waiting, copy.subSessionsNeedsYou, copy.subSessionsNeedYou));
     if (running > 0) parts.push(copy.subSessionsRunning.replace('{count}', `${running}`));
     return parts.join(' · ');
   }

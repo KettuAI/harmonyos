@@ -48,6 +48,7 @@ import type {
   WorkbookModel,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ArtifactContent, ArtifactFile } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -112,7 +113,7 @@ export struct ArtifactDocumentViewer {
         this.blocks = parsed;
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }
@@ -246,7 +247,7 @@ export struct ArtifactSlidesViewer {
         void this.loadSlideImages(targetArt, parsed);
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }
@@ -1436,7 +1437,7 @@ export struct ArtifactSheetViewer {
         this.selectedCellKey = '';
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }

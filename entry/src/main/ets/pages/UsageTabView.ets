@@ -318,7 +318,7 @@ export struct UsageTabView {
         this.onOpenAgent(host, agent);
       },
       onSpendReset: (card: UsageLimitsCard) => this.showReset(card)
-    }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
+    }).bindSheet(this.resetOpen && this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false, showClose: false,
       onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card });
   }
@@ -531,7 +531,17 @@ export struct UsageTabView {
         },
       });
     } else {
-      this.Empty(this.t('Reset unavailable', '重置已不可用'), this.t('This account no longer reports a reset credit.', '此账号目前没有可用的重置次数。'));
+      Column({ space: 12 }) {
+        this.Empty(this.t('Reset unavailable', '重置已不可用'), this.t('This account no longer reports a reset credit.', '此账号目前没有可用的重置次数。'));
+        Button(this.t('Close', '关闭'))
+          .height(40)
+          .padding({ left: 24, right: 24 })
+          .borderRadius(12)
+          .fontSize(this.font(14))
+          .fontColor(this.palette.ink)
+          .backgroundColor(this.palette.subtle)
+          .onClick(() => { this.resetOpen = false; });
+      }.width('100%').padding({ bottom: 20 });
     }
   }
 
@@ -548,9 +558,9 @@ export struct UsageTabView {
   private Notices() {
     ForEach(this.store.usage!.hosts.filter((host: UsageHostState) => !host.online || this.store.usage!.late.includes(host.id) || (host.error !== null && this.store.usage!.error === null)), (host: UsageHostState) => {
       Row({ space: 6 }) {
-        KettuIcon({ icon: 'computer', iconSize: 14, tint: this.palette.ink3 });
-        Text(this.hostNotice(host)).fontSize(this.font(13)).fontColor(this.palette.ink3);
-      }.width('100%').padding({ left: 4, top: 8 })
+        KettuIcon({ icon: 'computer', iconSize: 14, tint: this.palette.ink3 }).margin({ top: 3 });
+        Text(this.hostNotice(host)).fontSize(this.font(13)).fontColor(this.palette.ink3).layoutWeight(1);
+      }.width('100%').alignItems(VerticalAlign.Top).padding({ left: 4, right: 4, top: 8 })
     }, (host: UsageHostState) => host.id + '/' + host.online + '/' + host.readAt + '/' + (host.error !== null))
     if (this.store.usage!.status?.unavailable || this.store.usage!.error !== null) {
       Row({ space: 8 }) {
@@ -639,7 +649,7 @@ export struct UsageTabView {
       }.alignItems(HorizontalAlign.Start).width('100%')
         .padding({ top: 8, left: 16, right: 16, bottom: this.bottomSpace })
     }.align(Alignment.Top).width('100%').height('100%').backgroundColor(this.palette.app)
-      .bindSheet(this.resetOpen && !this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false,
+      .bindSheet(this.resetOpen && !this.accountOpen, this.Reset, { height: SheetSize.MEDIUM, dragBar: false, showClose: false,
         onWillDismiss: (action: DismissSheetAction) => { if (!this.resetBusy) action.dismiss(); },
         onDisappear: () => { this.resetOpen = false; }, backgroundColor: this.palette.card })
       .onDidScroll((_x: number, y: number) => { this.onDockScroll(y, this.scroller.currentOffset().yOffset <= 1); })

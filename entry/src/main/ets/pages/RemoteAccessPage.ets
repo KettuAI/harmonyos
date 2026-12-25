@@ -1209,15 +1209,13 @@ export struct RemoteAccessPage {
                       }
                       .width(24);
 
-                      Column({ space: 2 }) {
-                        Row({ space: 6 }) {
+                      Column({ space: 4 }) {
+                        Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
                           Text(device.name)
                             .fontSize(scaledFont(15.5, this.store.textSizeIndex))
                             .fontWeight(FontWeight.Medium)
                             .fontColor(this.palette.ink)
-                            .maxLines(1)
-                            .textOverflow({ overflow: TextOverflow.Ellipsis })
-                            .flexShrink(1);
+                            .margin({ right: 6, bottom: 2 });
                           if (device.isCurrent) {
                             Text(this.strings.raDeviceThis)
                               .fontSize(scaledFont(11, this.store.textSizeIndex))
@@ -1225,25 +1223,28 @@ export struct RemoteAccessPage {
                               .fontColor(this.palette.primaryInk)
                               .padding({ left: 7, right: 7, top: 2, bottom: 2 })
                               .backgroundColor(this.palette.primaryBg)
-                              .borderRadius(999);
+                              .borderRadius(999)
+                              .margin({ bottom: 2 });
                           }
                         }
-                        .alignItems(VerticalAlign.Center);
+                        .width('100%');
 
                         Row({ space: 6 }) {
                           Column()
                             .width(7)
                             .height(7)
                             .borderRadius(4)
-                            .backgroundColor(device.online ? this.palette.online : this.palette.faint);
+                            .backgroundColor(device.online ? this.palette.online : this.palette.faint)
+                            .margin({ top: 6 });
                           Text(friendlyDeviceOs(device.platform, device.kind).length > 0
                             ? `${device.online ? this.strings.raDeviceOnline : this.strings.raDeviceOffline} · ${friendlyDeviceOs(device.platform, device.kind)}`
                             : (device.online ? this.strings.raDeviceOnline : this.strings.raDeviceOffline))
                             .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                             .fontColor(this.palette.ink3)
-                            .maxLines(1);
+                            .layoutWeight(1);
                         }
-                        .alignItems(VerticalAlign.Center);
+                        .width('100%')
+                        .alignItems(VerticalAlign.Top);
                       }
                       .alignItems(HorizontalAlign.Start)
                       .layoutWeight(1);
@@ -1256,6 +1257,7 @@ export struct RemoteAccessPage {
                           .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                           .backgroundColor(this.palette.dangerTint)
                           .borderRadius(8)
+                          .flexShrink(0)
                           .onClick(() => {
                             this.revokeTarget = device;
                           });

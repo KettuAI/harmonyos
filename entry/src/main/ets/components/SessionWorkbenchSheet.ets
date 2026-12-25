@@ -43,6 +43,7 @@ import {
 } from '../state/SwarmProtocol';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import type { KettuStrings } from '../theme/Strings';
 import { MONO_FONT_FAMILY } from '../theme/Typography';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -960,7 +961,7 @@ export struct SessionWorkbenchSheet {
       const running = runningAgents + runningTasks;
       const parts: string[] = [];
       if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
-      if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+      if (waiting > 0) parts.push(formatCount(waiting, copy.needsYouCount, copy.needYouCount));
       return parts.join(' · ');
     }
     if (this.activeTarget.kind === 'subSessions' && this.sessionId.length > 0) {
@@ -969,7 +970,7 @@ export struct SessionWorkbenchSheet {
       const waiting = kids.filter((s: SessionSummary): boolean => isSubSessionWaiting(s)).length;
       const running = kids.filter((s: SessionSummary): boolean => !isSubSessionWaiting(s) && isSubSessionRunning(s)).length;
       const parts: string[] = [];
-      if (waiting > 0) parts.push(copy.needsYouCount.replace('{count}', String(waiting)));
+      if (waiting > 0) parts.push(formatCount(waiting, copy.needsYouCount, copy.needYouCount));
       if (running > 0) parts.push(copy.runningCount.replace('{count}', String(running)));
       return parts.join(' · ');
     }

@@ -26,6 +26,7 @@ import type {
   SyntaxToken,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import {
   buildFilesWriteParams,
   isFileConflictError,
@@ -345,7 +346,7 @@ export struct FileEditorPage {
       if (!forceOverwrite && isFileConflictError(err)) {
         this.conflictConfirmOpen = true;
       } else {
-        this.errorText = err instanceof Error ? err.message : String(err);
+        this.errorText = friendlyErrorWords(err, this.language);
       }
     } finally {
       this.saving = false;
@@ -371,7 +372,7 @@ export struct FileEditorPage {
       this.store.showToast(this.copy().fileReloaded);
       this.onSaved(nextText, nextVersion, content.size ?? utf8ByteLength(nextText));
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.saving = false;
     }
@@ -877,7 +878,7 @@ export struct FilePreviewPage {
         this.editing = true;
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }

@@ -14,6 +14,7 @@ import type {
   BotView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -150,7 +151,7 @@ export struct BotChannelConfigSheet {
     try {
       await this.store.configureBotChannel(this.channel.hostId, this.liveChannel().channelKey, patch);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -162,7 +163,7 @@ export struct BotChannelConfigSheet {
     try {
       await this.store.bindBotChannel(this.channel.hostId, botId, this.liveChannel().channelKey, patch);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -195,7 +196,7 @@ export struct BotChannelConfigSheet {
     try {
       await this.store.startBotChannelPairing(this.channel.hostId, this.liveChannel().channelKey);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.pairingBusy = false;
     }

@@ -22,6 +22,7 @@ import type {
   MemoryScope,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -158,7 +159,7 @@ export struct MemoryEntryPage {
       this.onSaved();
       this.onBack();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Save failed';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.saving = false;
     }
@@ -174,7 +175,7 @@ export struct MemoryEntryPage {
       this.onSaved();
       this.onBack();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Delete failed';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.saving = false;
     }
@@ -191,7 +192,7 @@ export struct MemoryEntryPage {
       this.onSaved();
       this.onBack();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Move failed';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.saving = false;
     }

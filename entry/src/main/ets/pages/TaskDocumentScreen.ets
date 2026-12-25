@@ -16,6 +16,7 @@ import type {
   PlanDiffStats,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
@@ -97,7 +98,7 @@ export struct TaskDocumentScreen {
       }
       this.comments = await this.store.fetchArtifactComments(this.hostId, this.artifactId);
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.loading = false;
     }
@@ -130,7 +131,7 @@ export struct TaskDocumentScreen {
       if (this.onReviewed !== undefined) this.onReviewed();
       this.onBack();
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
       this.submitting = false;
     }
   }

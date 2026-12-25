@@ -46,6 +46,7 @@ import type {
   PluginMemoryBackendInfo,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -221,7 +222,7 @@ export struct HostMemoryPage {
       }
       await this.loadScopeEntries(false);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.strings.language).hostOfflineNotice;
+      this.errorText = friendlyErrorWords(err, this.strings.language, hostAdminStrings(this.strings.language).hostOfflineNotice);
     } finally {
       this.loading = false;
     }
@@ -290,7 +291,7 @@ export struct HostMemoryPage {
       }
     } catch (err) {
       if (gen !== this.entriesLoadGen) return;
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.strings.language).hostOfflineNotice;
+      this.errorText = friendlyErrorWords(err, this.strings.language, hostAdminStrings(this.strings.language).hostOfflineNotice);
     } finally {
       if (gen === this.entriesLoadGen) {
         this.loadingEntries = false;
@@ -1128,6 +1129,7 @@ export struct HostMemoryPage {
         Column().width(0).height(0).bindSheet($$this.providerPickerOpen, this.ProviderPickerModal, {
           height: SheetSize.FIT_CONTENT,
           dragBar: true,
+          showClose: false,
           backgroundColor: this.palette.desk,
         });
       }
@@ -1137,6 +1139,7 @@ export struct HostMemoryPage {
       .bindSheet($$this.showImportSheet, this.ImportModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
       });
     }

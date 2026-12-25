@@ -72,6 +72,7 @@ import type {
 import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
 import { pinStrings } from '../theme/PinStrings';
 import { needsYouWords, projectStrings } from '../theme/ProjectStrings';
@@ -726,7 +727,7 @@ export struct HomeSessionsTab {
       }
     }
     const parts: string[] = [];
-    if (needsCount > 0) parts.push(ps.needsYouCount.replace('{n}', String(needsCount)));
+    if (needsCount > 0) parts.push(formatCount(needsCount, ps.needsYouCount, ps.needYouCount));
     if (runningCount > 0) parts.push(ps.runningCount.replace('{n}', String(runningCount)));
     if (readyCount > 0) parts.push(ps.readyCount.replace('{n}', String(readyCount)));
     if (parts.length > 0) return parts.join(' · ');
@@ -1624,7 +1625,7 @@ export struct HomeSessionsTab {
 
       if (!this.isHostGroupOpen(group.host.id)) {
         if (group.waitingCount > 0) {
-          Text(projectStrings(this.lang()).needsYouCount.replace('{n}', String(group.waitingCount)))
+          Text(formatCount(group.waitingCount, projectStrings(this.lang()).needsYouCount, projectStrings(this.lang()).needYouCount))
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.att);
@@ -1682,9 +1683,10 @@ export struct HomeSessionsTab {
 
       if (this.pinnedCollapsed) {
         if (this.currentSnapshot().pinned.waitingCount > 0) {
-          Text(projectStrings(this.lang()).needsYouCount.replace(
-            '{n}',
-            String(this.currentSnapshot().pinned.waitingCount),
+          Text(formatCount(
+            this.currentSnapshot().pinned.waitingCount,
+            projectStrings(this.lang()).needsYouCount,
+            projectStrings(this.lang()).needYouCount,
           ))
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -2643,7 +2645,11 @@ export struct HomeSessionsTab {
         if (target.runningCount > 0) {
           Row({ space: 8 }) {
             KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
-            Text(projectStrings(this.lang()).removeProjectRunningStop.replace('{n}', String(target.runningCount)))
+            Text(formatCount(
+              target.runningCount,
+              projectStrings(this.lang()).removeProjectRunningStopOne,
+              projectStrings(this.lang()).removeProjectRunningStop,
+            ))
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.dangerStrong)
               .layoutWeight(1);

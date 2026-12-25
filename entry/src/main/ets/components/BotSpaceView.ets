@@ -14,6 +14,7 @@ import type {
   BotWorkspaceFileContent,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
 import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
@@ -81,7 +82,7 @@ export struct BotSpaceView {
     try {
       this.space = await this.store.botSpaceList(this.hostId, this.bot.id);
     } catch (error) {
-      this.loadError = (error as Error).message;
+      this.loadError = friendlyErrorWords(error, this.lang);
     } finally {
       this.loading = false;
     }

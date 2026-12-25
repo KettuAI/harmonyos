@@ -15,6 +15,7 @@ import {
 } from '@kettu/kit';
 import type { FileTreeRow, GitChangedFileItem } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { isTrashUnavailableError } from '../state/GitFilesProtocol';
 import { HostCallError } from '../state/HostSessions';
 import type { FileSearchMatch } from '../state/LiveSessions';
@@ -98,7 +99,7 @@ export struct FilesPage {
       }
       this.changesMap = map;
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }

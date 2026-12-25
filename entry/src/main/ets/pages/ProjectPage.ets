@@ -35,6 +35,7 @@ import type {
 import type { AppStore } from '../state/AppStore';
 import type { LiveAgent } from '../state/LiveSessions';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
 import { pinStrings } from '../theme/PinStrings';
 import { formatMonthHeading, projectStrings } from '../theme/ProjectStrings';
@@ -959,7 +960,11 @@ export struct ProjectPage {
         if (this.removeRunningCount > 0) {
           Row({ space: 8 }) {
             KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
-            Text(projectStrings(this.lang()).removeProjectRunningStop.replace('{n}', String(this.removeRunningCount)))
+            Text(formatCount(
+              this.removeRunningCount,
+              projectStrings(this.lang()).removeProjectRunningStopOne,
+              projectStrings(this.lang()).removeProjectRunningStop,
+            ))
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.dangerStrong)
               .layoutWeight(1);
@@ -1151,7 +1156,11 @@ export struct ProjectPage {
             KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
             TextInput({
               text: this.searchQuery,
-              placeholder: projectStrings(this.lang()).searchSessionsPrompt.replace('{n}', String(this.projectNodes().length)),
+              placeholder: formatCount(
+                this.projectNodes().length,
+                projectStrings(this.lang()).searchSessionsPromptOne,
+                projectStrings(this.lang()).searchSessionsPrompt,
+              ),
             })
               .fontSize(scaledFont(14, this.store.textSizeIndex))
               .fontColor(this.palette.ink)

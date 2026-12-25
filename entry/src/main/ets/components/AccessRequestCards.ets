@@ -29,6 +29,7 @@ import type {
   SurfaceAccessUploadFile,
 } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import type { AppLanguage } from '../theme/Strings';
 import { formatRequestBytes, requestStrings } from '../theme/RequestStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
@@ -235,8 +236,7 @@ export struct SurfaceAccessCard {
     const s = requestStrings(this.lang);
     if (this.isBrowserUpload()) {
       const count = this.entry.browserUpload?.files.length ?? 0;
-      return s.browserUploadTitle
-        .replace('{count}', String(count))
+      return formatCount(count, s.browserUploadTitleOne, s.browserUploadTitle)
         .replace('{host}', this.uploadHost());
     }
     if (this.entry.browserTarget === true) {
@@ -255,7 +255,8 @@ export struct SurfaceAccessCard {
     const s = requestStrings(this.lang);
     const agent = this.agentName.length > 0 ? this.agentName : 'Agent';
     if (this.isBrowserUpload()) {
-      return s.browserUploadWhere
+      const count = this.entry.browserUpload?.files.length ?? 0;
+      return (count === 1 ? s.browserUploadWhereOne : s.browserUploadWhere)
         .replace('{agent}', agent)
         .replace('{url}', this.entry.browserUpload?.url ?? this.uploadHost());
     }

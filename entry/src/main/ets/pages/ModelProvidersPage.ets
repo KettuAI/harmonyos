@@ -23,6 +23,7 @@ import {
   providerEnabledModelCount,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { HostWireEvent } from '../state/LiveSessions';
 import {
   addModelEdit,
@@ -289,7 +290,7 @@ export struct ModelProvidersPage {
 
   private problemText(p: HostModelProvider, outcome: ProviderSaveOutcome, modelId: string): string {
     const t = providersThemesStrings(this.lang);
-    const error = outcome.error ?? '';
+    const error = friendlyErrorWords(outcome.error ?? '', this.lang);
     switch (outcome.problem) {
       case 'unread':
         return t.providersSaveUnread.replace('{error}', error);
@@ -325,7 +326,7 @@ export struct ModelProvidersPage {
       this.presets = pres;
       this.discovered = disc.filter((d: DiscoveredConfigProvider): boolean => d.alreadyImported !== true);
     } catch (err) {
-      this.loadError = (err as Error).message;
+      this.loadError = friendlyErrorWords(err, this.lang);
     } finally {
       this.loading = false;
     }
