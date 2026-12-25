@@ -21,6 +21,8 @@ import {
   hasOpenTurn,
   isBooleanOption,
   mentionQueryAt,
+  modelLine,
+  modelNameOnly,
   previewSuggestionText,
   PromptSuggestionState,
   replaceMentionQuery,
@@ -37,6 +39,7 @@ import type {
   ContentRefItem,
   HostSummary,
   MentionQuery,
+  ModelWords,
   PromptSuggestionVisibilityInput,
   QueuedMessage,
   RunningSendMode,
@@ -71,7 +74,7 @@ import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { AttachmentTray } from './AttachmentTray';
 import type { ProjectIcon } from '@kettu/kit';
-import { OnlineMark } from './ComposerParts';
+import { ModelNameLine, OnlineMark } from './ComposerParts';
 import { ProjectIconMark } from './ProjectIconMark';
 import { ComposerQueue } from './ComposerQueue';
 import { ConnectionMark } from './ConnectionMark';
@@ -139,8 +142,8 @@ export struct ComposerBar {
   @Prop projectIcon: ProjectIcon | undefined = undefined;
   @Prop projectRepo: boolean = false;
   @Prop activeProvider: SessionProviderView | null = null;
-  @Prop activeProviderName: string = '';
-  @Prop activeProviderModelName: string = '';
+  /** The words for the chosen model; null while it is not known. */
+  @Prop modelWords: ModelWords | null = null;
   @Prop officialDisabled: boolean = false;
   @Prop hasUsableProvider: boolean = false;
   @Prop reduceMotion: boolean = false;
@@ -571,17 +574,23 @@ export struct ComposerBar {
     return this.officialDisabled && this.activeProvider === null && !this.hasUsableProvider && !this.hasSessionTurns();
   }
 
-  private modelChipName(): string {
-    if (this.activeProvider !== null) {
-      return this.activeProviderModelName.length > 0 ? this.activeProviderModelName : this.activeProvider.model;
-    }
+  private modelChipWords(): ModelWords {
     if (this.noModelSourcesActive()) {
-      return providersThemesStrings(this.strings.language).providersNoModelSourcesBadge;
+      return modelNameOnly(providersThemesStrings(this.strings.language).providersNoModelSourcesBadge);
     }
-    const option = this.modelOption();
-    if (option === undefined) return this.session.agentName;
-    const choice = option.choices.find((item: ConfigChoice): boolean => item.value === option.value);
-    return choice?.name ?? this.session.model;
+    if (this.modelWords !== null) return this.modelWords;
+    return modelNameOnly(this.modelOption() === undefined ? this.session.agentName : this.session.model);
+  }
+
+  /** The whole button for the screen reader, however much of it the space cuts. */
+  private modelChipSpoken(): string {
+    return [`${sessionStrings(this.strings.language).model}: ${modelLine(this.modelChipWords())}`, this.speedLabel(), this.effortName()]
+      .filter((part: string): boolean => part.length > 0).join(', ');
+  }
+
+  /** The effort on the button, where neither a speed nor Ultracode stands in its place. */
+  private shownEffort(): string {
+    return this.speedBadge() === null && !ultracodeOn(this.config()) ? this.effortName() : '';
   }
 
   private speedBadge(): string | null {
@@ -1342,25 +1351,13 @@ export struct ComposerBar {
         isDark: this.isDark,
         cardColor: this.palette.card,
       }).flexShrink(0);
-      if (this.activeProvider !== null && this.activeProviderName.length > 0) {
-        Text(this.activeProviderName)
-          .fontSize(11.5)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(this.palette.ink3)
-          .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-          .borderRadius(5)
-          .backgroundColor(this.palette.subtle)
-          .maxLines(1)
-          .constraintSize({ maxWidth: 82 })
-          .textOverflow({ overflow: TextOverflow.Ellipsis });
-      }
-      Text(this.modelChipName())
-        .fontSize(14)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(this.noModelSourcesActive() ? this.palette.warning : this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .flexShrink(1);
+      ModelNameLine({
+        words: this.modelChipWords(),
+        note: this.shownEffort(),
+        nameWeight: FontWeight.Medium,
+        nameColor: this.noModelSourcesActive() ? this.palette.warning : this.palette.ink,
+        originColor: this.palette.threadMuted,
+      }).flexShrink(1);
       if (this.speedBadge() !== null) {
         Row({ space: 2.5 }) {
           KettuIcon({ icon: 'bolt', iconSize: 11, tint: this.speedBadge() === 'ultrafast' ? this.palette.warning : this.palette.control });
@@ -1373,13 +1370,6 @@ export struct ComposerBar {
         .height(18)
         .borderRadius(5)
         .backgroundColor(this.speedBadge() === 'ultrafast' ? this.palette.warningTint : this.palette.controlTint);
-      } else if (this.effortName().length > 0 && !ultracodeOn(this.config())) {
-        Text(this.effortName())
-          .fontSize(14)
-          .fontColor(this.palette.threadMuted)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .flexShrink(1);
       }
       KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint }).flexShrink(0);
     }
@@ -1389,6 +1379,7 @@ export struct ComposerBar {
     .clip(true)
     .backgroundColor(this.openCard === 'model' ? this.palette.subtle : Color.Transparent)
     .onClick((): void => this.onCardToggle('model'))
-    .accessibilityText(sessionStrings(this.strings.language).model);
+    .accessibilityGroup(true)
+    .accessibilityText(this.modelChipSpoken());
   }
 }

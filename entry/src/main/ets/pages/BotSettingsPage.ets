@@ -8,6 +8,7 @@
 //   guardrails & limits, Move home computer, Export .zip, Reset default chat, and BotDeleteSheet.
 
 import { common } from '@kit.AbilityKit';
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   allBotChats,
   BOT_DEFAULT_CHAT_LEVEL,
@@ -31,6 +32,7 @@ import {
   MEMORY_DRAFT_DESCRIPTION_CHARS,
   MEMORY_DRAFT_TITLE_CHARS,
   mergeBotGrants,
+  modelNameOnly,
   normalizeBotSettingsTab,
   parseMarkdown,
   preservingMcpToolGrants,
@@ -61,6 +63,8 @@ import type {
   ConfigChoice,
   HostSummary,
   MemoryDraft,
+  ModelWords,
+  NamedModelChoice,
   Routine,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -97,6 +101,7 @@ import { BotNewWebhookSheet, BotWebhookSecretSheet } from './BotWebhookDetailPag
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
 import { BackArrow, BackStep } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { ModelMenuItem, ModelNameLine } from '../components/ComposerParts';
 
 type BotLimitField = 'concurrent' | 'daily' | 'time' | 'rounds';
 type BotSettingsSectionKey =
@@ -401,10 +406,11 @@ export struct BotSettingsPage {
     return opt.config.find((c): boolean => c.category === 'thought_level')?.choices ?? [];
   }
 
-  private currentModelLabel(bot: BotView): string {
-    if (bot.model === undefined || bot.model.length === 0) return botV2Strings(this.lang()).agentDefault;
-    const hit = this.modelChoices(bot).find((c: ConfigChoice): boolean => c.value === bot.model);
-    return hit !== undefined ? hit.name : bot.model;
+  private currentModelWords(bot: BotView): ModelWords {
+    if (bot.model === undefined || bot.model.length === 0) {
+      return modelNameOnly(botV2Strings(this.lang()).agentDefault);
+    }
+    return this.store.modelWordsFor(this.hostId, bot.agentId, bot.model);
   }
 
   private currentEffortLabel(bot: BotView): string {
@@ -700,10 +706,11 @@ export struct BotSettingsPage {
   @Builder
   private ModelMenu(bot: BotView) {
     Menu() {
-      MenuItem({ content: ((bot.model?.length ?? 0) === 0 ? '✓ ' : '') + botV2Strings(this.lang()).agentDefault })
+      MenuItem(ModelMenuItem('', modelNameOnly(botV2Strings(this.lang()).agentDefault),
+        (bot.model?.length ?? 0) === 0, this.palette))
         .onClick((): void => { void this.patchBot({ clearModel: true, clearEffort: true }); });
-      ForEach(this.modelChoices(bot), (choice: ConfigChoice) => {
-        MenuItem({ content: (bot.model === choice.value ? '✓ ' : '') + choice.name })
+      ForEach(this.store.startModelWords(this.hostId, bot.agentId), (choice: NamedModelChoice) => {
+        MenuItem(ModelMenuItem('', choice.words, bot.model === choice.value, this.palette))
           .onClick((): void => {
             const hidesEffort = this.agentOptionsFor(bot.agentId)?.noLevels?.includes(choice.value) === true;
             void this.patchBot({
@@ -711,7 +718,7 @@ export struct BotSettingsPage {
               clearEffort: hidesEffort ? true : undefined,
             });
           });
-      }, (c: ConfigChoice): string => `sm-${c.value}`);
+      }, (c: NamedModelChoice): string => `sm-${c.value}`);
     }
   }
 
@@ -1390,15 +1397,19 @@ export struct BotSettingsPage {
 
         if (this.modelChoices(bot).length > 0) {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
-          Row({ space: 8 }) {
+          Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(8) } }) {
             Text(botV2Strings(this.lang()).modelLabel)
               .fontSize(scaledFont(14, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
-              .layoutWeight(1);
-            Text(this.currentModelLabel(bot))
-              .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-              .fontColor(this.palette.ink3);
-            KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint });
+              .flexGrow(1)
+              .flexShrink(0);
+            ModelNameLine({
+              words: this.currentModelWords(bot),
+              textSize: scaledFont(13.5, this.store.textSizeIndex),
+              nameColor: this.palette.ink2,
+              originColor: this.palette.ink3,
+            }).flexShrink(1);
+            KettuIcon({ icon: 'chevron-down', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 13, bottom: 13 })

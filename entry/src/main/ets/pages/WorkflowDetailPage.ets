@@ -137,7 +137,9 @@ export struct WorkflowDetailPage {
     if (pick === undefined) return workflowCopy(this.lang).taskStepsAuto;
     const agName = this.store.agentDisplayName(this.hostId, pick.agentId);
     const parts: string[] = [agName];
-    if (pick.model !== null && pick.model.length > 0) parts.push(pick.model);
+    if (pick.model !== null && pick.model.length > 0) {
+      parts.push(this.store.modelLineFor(this.hostId, pick.agentId, pick.model));
+    }
     if (pick.effort !== null && pick.effort.length > 0) parts.push(pick.effort);
     return parts.join(' · ');
   }

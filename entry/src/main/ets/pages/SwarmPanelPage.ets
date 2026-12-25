@@ -2,7 +2,9 @@
 // sharing one focused member between both sections.
 
 import type {
+  RanModel,
   SwarmBoardMessage,
+  SwarmLaneAgent,
   SwarmLaneTask,
   SwarmLanesResult,
   SwarmPendingApproval,
@@ -357,6 +359,18 @@ export struct SwarmPanelPage {
     return this.derivedMessages(snap, this.approvals());
   }
 
+  /** The members' models by their IDs, as the coordinator's menus name them. */
+  private memberModels(): Record<string, RanModel> {
+    const coordinatorId = this.store.swarmCoordinatorIdFor(this.sessionId) ?? this.sessionId;
+    const named: Record<string, RanModel> = {};
+    this.liveLanes().agents.forEach((agent: SwarmLaneAgent): void => {
+      if (agent.model !== undefined && agent.model.length > 0) {
+        named[agent.model] = this.store.ranModelOf(coordinatorId, agent.model);
+      }
+    });
+    return named;
+  }
+
   @Builder
   private UnifiedLanesAndBoard() {
     Column({ space: 12 }) {
@@ -364,6 +378,7 @@ export struct SwarmPanelPage {
       SwarmLanesView({
         title: this.liveTitle(),
         lanes: this.liveLanes(),
+        models: this.memberModels(),
         spanMs: computeSwarmTimelineSpan(
           this.liveLanes(),
           this.panelWidthVp >= 700,
@@ -400,6 +415,7 @@ export struct SwarmPanelPage {
       Column() {
         SwarmBoardView({
           agents: this.liveLanes().agents,
+          models: this.memberModels(),
           messages: this.liveMessages(),
           focusAgent: this.focusAgent(this.snapshot()),
           live: this.liveLanes().workingCount > 0 || this.liveLanes().needsYouCount > 0,

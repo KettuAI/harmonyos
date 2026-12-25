@@ -17,7 +17,7 @@ import type {
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
   McpToolRef, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
-  MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
+  MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, ModelAccount, NewWorktree, NoProject,
   OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals,
   PendingSessionProvider, PermissionOption, PinScope,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
@@ -148,6 +148,7 @@ export interface LiveAgent {
   forkSession?: boolean;
   capabilities?: AgentCapabilities;
   accountEmail?: string;
+  account?: ModelAccount;
 }
 
 export interface LiveAgentStatus {
@@ -5118,6 +5119,7 @@ export class LiveSessions {
           (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) {
           const entry: LiveAgent = { id, name };
           if (accountEmail !== undefined) entry.accountEmail = accountEmail;
+          if (accountObj !== undefined) entry.account = { kind: text(accountObj.kind), label: text(accountObj.label) };
           if (capabilities !== undefined) {
             if (typeof capabilities.forkSession === 'boolean') entry.forkSession = capabilities.forkSession;
             entry.capabilities = {

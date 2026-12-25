@@ -10,6 +10,7 @@ import type {
   DiffFile,
   DiffLine,
   MobileDeviceInfo,
+  RanModel,
   SessionBrowserTab,
   SessionSummary,
   TerminalInfoFull,
@@ -19,6 +20,7 @@ import {
   browserTabSubtitle,
   directSubagentsOf,
   isSessionAtWork,
+  modelNameOnly,
   pullRequestIcon,
   pullRequestStateLabel,
   rawSessionIdOf,
@@ -48,6 +50,7 @@ import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { ArtifactPreview } from './ArtifactPreview';
 import { ChangesPage } from './ChangesPage';
+import { ModelNameLine } from './ComposerParts';
 import { DiffBlock } from './DiffBlock';
 import { FilesPage } from './FilesPage';
 import { BackgroundDots } from './BackgroundWait';
@@ -282,6 +285,11 @@ export struct SessionPanelSheet {
     } finally {
       this.taskOutputBusy = false;
     }
+  }
+
+  private requestModel(req: ModelRequestSummaryItem): RanModel {
+    if (req.model !== undefined && req.model.length > 0) return this.store.ranModelOf(this.sessionId, req.model);
+    return { words: modelNameOnly(this.reqPage?.source || 'Model'), effort: '' };
   }
 
   private async toggleRequestRaw(req: ModelRequestSummaryItem): Promise<void> {
@@ -1077,12 +1085,17 @@ export struct SessionPanelSheet {
               ForEach(turn.requests, (req: ModelRequestSummaryItem) => {
                 Column({ space: 6 }) {
                   Row({ space: 8 }) {
-                    Text(req.model || this.reqPage?.source || 'Model')
-                      .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                      .fontWeight(FontWeight.Medium)
-                      .fontColor(this.palette.ink)
-                      .maxLines(1)
-                      .layoutWeight(1);
+                    Row() {
+                      ModelNameLine({
+                        words: this.requestModel(req).words,
+                        note: this.requestModel(req).effort,
+                        textSize: scaledFont(13.5, this.store.textSizeIndex),
+                        nameWeight: FontWeight.Medium,
+                        nameColor: this.palette.ink,
+                        originColor: this.palette.ink3,
+                      });
+                    }
+                    .layoutWeight(1);
                     Text(req.status)
                       .fontSize(scaledFont(11.5, this.store.textSizeIndex))
                       .fontColor(req.status === 'failed' ? this.palette.dangerStrong : this.palette.ink3);

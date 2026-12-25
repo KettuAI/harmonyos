@@ -11,6 +11,7 @@ import type {
   GitPanelStatus,
   HostSummary,
   MediaItem,
+  ModelWords,
   OpenRequest,
   BotRequest,
   OutlineEntry,
@@ -22,6 +23,7 @@ import type {
   SessionProviderView,
   SessionSummary,
   SessionViewer,
+  StepCheckPickItem,
   SwarmActivityCounts,
   SwarmPendingApproval,
   ThreadEntry,
@@ -48,8 +50,8 @@ import {
   mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
-  resolveSessionProviderModelLabel,
   sessionContinuesAtOf,
+  stepCheckDataOf,
   AnswerPause,
   askedRequestOf,
   DockPlace,
@@ -123,6 +125,7 @@ import {
   BotWorkHeaderPill,
   ComputerUseLiveBanner,
 } from '../components/ThreadParityCards';
+import type { StepPickName } from '../components/ThreadParityCards';
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -1339,16 +1342,9 @@ export struct SessionDetailPage {
     return false;
   }
 
-  private activeProviderName(): string {
-    const prov = this.activeSessionProvider();
-    if (prov === null) return '';
-    return this.store.providerForHost(this.resolvedHostId(), prov.providerId)?.name ?? prov.providerId;
-  }
-
-  private activeProviderModelName(): string {
-    const prov = this.activeSessionProvider();
-    if (prov === null) return '';
-    return resolveSessionProviderModelLabel(prov, this.store.providersForHost(this.resolvedHostId()));
+  private chosenModelWords(): ModelWords | null {
+    return this.store.chosenModelWords(this.resolvedHostId(), this.resolvedAgentId(), this.activeSessionProvider(),
+      this.store.activeThread.config ?? []);
   }
 
   private parentSessionSummary(): SessionSummary | undefined {
@@ -1628,6 +1624,16 @@ export struct SessionDetailPage {
       kind === 'artifact' || kind === 'ref';
   }
 
+  /** Who the picks of a step check name, by the agents and the models of the session's computer. */
+  private stepPickNames(entry: ThreadEntry | undefined): StepPickName[] {
+    const hostId = this.resolvedHostId();
+    return (stepCheckDataOf(entry)?.picks ?? []).map((pick: StepCheckPickItem): StepPickName => ({
+      agent: this.store.agentDisplayName(hostId, pick.agentId),
+      model: pick.model !== undefined && pick.model.length > 0
+        ? this.store.modelWordsFor(hostId, pick.agentId, pick.model) : undefined,
+    }));
+  }
+
   private nonDuplicateCarriedRefs(entry: ThreadEntry | undefined): CarriedContentRef[] {
     if (entry === undefined || entry.carriedRefs === undefined || entry.carriedRefs.length === 0) return [];
     const hasImages = (entry.images?.length ?? 0) > 0 || (entry.imageBlobs?.length ?? 0) > 0;
@@ -1850,6 +1856,7 @@ export struct SessionDetailPage {
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     canFork: this.canForkSession(),
+                    pickNames: this.stepPickNames(row.entries[0]),
                     blobUrls: this.store.sessionBlobsByKey,
                     blobsRevision: this.store.sessionBlobsRevision,
                     onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),
@@ -2255,8 +2262,7 @@ export struct SessionDetailPage {
               ? this.store.projectIsRepo(this.store.activeSummary.hostId, this.store.activeSummary.projectPath)
               : false,
             activeProvider: this.activeSessionProvider(),
-            activeProviderName: this.activeProviderName(),
-            activeProviderModelName: this.activeProviderModelName(),
+            modelWords: this.chosenModelWords(),
             officialDisabled: this.sessionOfficialDisabled(),
             hasUsableProvider: this.sessionBoundProviders().length > 0,
             items: this.store.activeTiles,
@@ -2352,6 +2358,7 @@ export struct SessionDetailPage {
           parentSession: this.parentSessionSummary(),
           agentDisplayName: this.store.agentNameForHost(
             this.resolvedHostId(), this.store.activeThread.agentId || this.store.activeSummary?.agentId || ''),
+          modelWords: this.chosenModelWords(),
           hostAgents: this.store.hostAgentsByHost[this.resolvedHostId()] ?? [],
           viewers: this.store.viewersForSession(this.sessionId),
           gitStatus: this.currentGitStatus(),
@@ -2455,6 +2462,7 @@ export struct SessionDetailPage {
         agents: this.store.activeSummary !== undefined ? [{
           id: this.store.activeSummary.agentId,
           name: this.store.activeSummary.agentName,
+          account: this.store.agentAccount(this.resolvedHostId(), this.store.activeSummary.agentId),
         }] : [],
         agentId: this.store.activeSummary?.agentId ?? '',
         config: this.store.activeThread.config ?? [],
@@ -2572,6 +2580,7 @@ export struct SessionDetailPage {
       ContextSheet({
         store: this.store,
         sessionId: this.sessionId,
+        modelWords: this.chosenModelWords(),
         metricsKey: this.infoMetricsKey(),
         palette: this.palette,
         strings: this.strings,

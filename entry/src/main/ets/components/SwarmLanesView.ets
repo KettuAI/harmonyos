@@ -6,18 +6,20 @@
 
 import { LengthMetricsUnit } from '@kit.ArkUI';
 import type {
+  RanModel,
   SwarmLaneAgent,
   SwarmLaneTask,
   SwarmLaneTaskStatus,
   SwarmLanesResult,
 } from '@kettu/kit';
-import { textShownWhole } from '@kettu/kit';
+import { modelLine, textShownWhole } from '@kettu/kit';
 import { formatSwarmDuration } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import type { WorkbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { requestStrings } from '../theme/RequestStrings';
+import { ModelNameLine } from './ComposerParts';
 import { ExpandableCode } from './PermissionTargetBox';
 import { SwarmMemberMark } from './SwarmMarks';
 
@@ -61,6 +63,8 @@ function fmtTemplate(template: string, key: string, value: string): string {
 export struct SwarmLanesView {
   @Prop title: string = '';
   @Prop @Watch('scheduleCanvasRedraw') lanes: SwarmLanesResult;
+  /** The members' models by their IDs. */
+  @Prop models: Record<string, RanModel> = {};
   @Prop @Watch('scheduleCanvasRedraw') spanMs: number = 12 * 60_000;
   @Prop @Watch('scheduleCanvasRedraw') focusAgent: string | null = null;
   @Prop openedTaskId: string | null = null;
@@ -83,6 +87,16 @@ export struct SwarmLanesView {
 
   private copy(): WorkbenchSwarmCopy {
     return workbenchSwarmCopy(this.language);
+  }
+
+  private modelOf(agent: SwarmLaneAgent): RanModel | undefined {
+    return agent.model !== undefined ? this.models[agent.model] : undefined;
+  }
+
+  private laneKey(agent: SwarmLaneAgent): string {
+    const model = this.modelOf(agent);
+    return [agent.id, agent.colorKey, model !== undefined ? modelLine(model.words) : '', model?.effort ?? '',
+      this.agentStateKind(agent.id), this.focusAgent === agent.id ? '1' : '0'].join(':');
   }
 
   private isNarrow(): boolean {
@@ -702,13 +716,14 @@ export struct SwarmLanesView {
                   .width('100%')
                   .alignItems(VerticalAlign.Center);
 
-                  if (agent.model !== undefined && agent.model.length > 0) {
-                    Text(agent.model)
-                      .fontSize(11)
-                      .fontColor(this.palette.ink3)
-                      .maxLines(1)
-                      .textOverflow({ overflow: TextOverflow.Ellipsis })
-                      .width('100%');
+                  if (this.modelOf(agent) !== undefined) {
+                    ModelNameLine({
+                      words: this.modelOf(agent)!.words,
+                      note: this.modelOf(agent)!.effort,
+                      textSize: 11,
+                      nameColor: this.palette.ink2,
+                      originColor: this.palette.ink3,
+                    });
                   }
                 }
                 .layoutWeight(1)
@@ -725,7 +740,7 @@ export struct SwarmLanesView {
               this.onSelectTask(null);
               this.onFocusAgent(this.focusAgent === agent.id ? null : agent.id);
             });
-          }, (a: SwarmLaneAgent): string => `${a.id}:${a.colorKey}:${a.model ?? ''}:${this.agentStateKind(a.id)}:${this.focusAgent === a.id ? 1 : 0}`);
+          }, (agent: SwarmLaneAgent): string => this.laneKey(agent));
         }
         .width(this.nameColWidth());
 

@@ -17,6 +17,7 @@ import type {
   ArtifactSummary,
   BoundModelProvider,
   HostSummary,
+  ModelWords,
   SessionCommand,
   SessionConfig,
   SessionProviderView,
@@ -30,7 +31,6 @@ import type {
 import {
   insertMentionSign,
   isBooleanOption,
-  resolveSessionProviderModelLabel,
   resolveDraftSessionConfig,
   sanitizeDraftPicks,
   smartSwitchComputerSelection,
@@ -383,16 +383,8 @@ export struct NewSessionPage {
     return this.isOfficialDisabled() && this.effectiveProvider() === null && this.boundProviders().length === 0;
   }
 
-  private activeProviderName(): string {
-    const prov = this.effectiveProvider();
-    if (prov === null) return '';
-    return this.store.providerForHost(this.hostId, prov.providerId)?.name ?? prov.providerId;
-  }
-
-  private activeProviderModelName(): string {
-    const prov = this.effectiveProvider();
-    if (prov === null) return '';
-    return resolveSessionProviderModelLabel(prov, this.store.providersForHost(this.hostId));
+  private chosenModelWords(): ModelWords | null {
+    return this.store.chosenModelWords(this.hostId, this.agentId, this.effectiveProvider(), this.effectiveConfig());
   }
 
   private handlePickProvider(provider: SessionProviderView | null, officialModelId?: string): void {
@@ -1298,8 +1290,7 @@ export struct NewSessionPage {
           agentId: this.agentId,
           config: this.effectiveConfig(),
           activeProvider: this.effectiveProvider(),
-          activeProviderName: this.activeProviderName(),
-          activeProviderModelName: this.activeProviderModelName(),
+          modelWords: this.chosenModelWords(),
           officialDisabled: this.isOfficialDisabled(),
           hasUsableProvider: this.boundProviders().length > 0,
           starting: this.starting,

@@ -3,9 +3,9 @@
 // session MCP servers with actions, live prompt cache countdown, output speed sparkline & stats,
 // account plan limits, and session token totals/cost. Parts unsupported by older hosts stay out.
 
-import { isBooleanOption, shownEffortName } from '@kettu/kit';
+import { isBooleanOption, modelLine, shownEffortName } from '@kettu/kit';
 import type {
-  ConfigChoice, OutputSpeed, OutputSpeedReading, OutputSpeedTotals, PromptCacheDrop, SessionConfig,
+  ModelWords, OutputSpeed, OutputSpeedReading, OutputSpeedTotals, PromptCacheDrop, SessionConfig,
   SessionTokenTotals, SessionUsage,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
@@ -75,6 +75,8 @@ interface McpStateDisplay {
 export struct ContextSheet {
   @ObjectLink store: AppStore;
   @Prop sessionId: string = '';
+  /** The words for the model the session runs on; null while unknown. */
+  @Prop modelWords: ModelWords | null = null;
   @Prop @Watch('onMetricsChanged') metricsKey: string = '';
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
@@ -316,9 +318,7 @@ export struct ContextSheet {
     const summary = this.store.activeSummary;
     if (!summary) return '';
     const config = this.store.activeThread.config ?? [];
-    const modelOption = config.find((opt: SessionConfig): boolean => opt.category === 'model' && !isBooleanOption(opt));
-    const modelChoice = modelOption?.choices.find((c: ConfigChoice): boolean => c.value === modelOption.value);
-    const modelName = modelChoice?.name ?? (typeof modelOption?.value === 'string' && modelOption.value.length > 0 ? modelOption.value : summary.model);
+    const modelName = this.modelWords !== null ? modelLine(this.modelWords) : summary.model;
     const effortOption = config.find((opt: SessionConfig): boolean => opt.category === 'thought_level' && !isBooleanOption(opt));
     const effortName = effortOption ? (shownEffortName(effortOption) ?? '') : '';
     const modelAndEffort = [modelName, effortName].filter((part: string): boolean => part.length > 0).join(' ');
@@ -600,7 +600,7 @@ export struct ContextSheet {
               Text(this.headingSubtitle())
                 .fontSize(this.font(12.5))
                 .fontColor(this.palette.ink3)
-                .maxLines(1)
+                .maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis });
             }
           }

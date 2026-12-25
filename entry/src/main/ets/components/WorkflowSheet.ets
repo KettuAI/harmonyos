@@ -202,7 +202,8 @@ export struct TaskStepsCard {
     const pick = this.effectivePick(step);
     if (pick === undefined) return workflowCopy(this.lang).taskStepsAuto;
     const name = this.store.agentDisplayName(this.hostId, pick.agentId);
-    return pick.model !== null && pick.model.length > 0 ? `${name} · ${pick.model}` : name;
+    return pick.model !== null && pick.model.length > 0
+      ? `${name} · ${this.store.modelLineFor(this.hostId, pick.agentId, pick.model)}` : name;
   }
 
   build() {
@@ -309,8 +310,10 @@ export struct TaskStepsCard {
                   Text(this.actorLabel(step))
                     .fontSize(12.5)
                     .fontColor(this.effectivePick(step) !== undefined ? this.palette.control : this.palette.ink3)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis });
+                    .maxLines(2)
+                    .textAlign(TextAlign.End)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: '60%' });
                   if (step.by !== 'you') {
                     KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.faint });
                   }
