@@ -155,6 +155,7 @@ import {
   GenUiStateMap,
   GitHubStarState,
   GitPanelStatus,
+  HarmonyChannelCompression,
   HarmonyTransportDialer,
   healPairedHostRelay,
   HOST_LOAD_RENEW_MS,
@@ -9450,7 +9451,7 @@ export class AppStore {
           return;
         }
         this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform, isOwn, ownRelayLabel);
-      });
+      }, new HarmonyChannelCompression());
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
