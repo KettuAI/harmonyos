@@ -100,7 +100,10 @@ export struct OverviewPage {
   onOpenBot?: (hostId: string, botId: string) => void;
   onOpenArtifact?: (art: ArtifactSummary) => void;
   onOpenDocument?: (hostId: string, artifactId: string, title: string, version?: number) => void;
-  onOpenDetail?: (rowId: string, hostId: string) => void;
+  /** `filter` is the one in effect, which the item's page keeps to. */
+  onOpenDetail?: (rowId: string, hostId: string, filter: OverviewReviewFilter) => void;
+  /** The page is built anew when the user comes back to it, so the filter picked is kept outside it. */
+  onPickFilter?: (filter: OverviewReviewFilter) => void;
   onOpenUsage?: () => void;
   onOpenComputers?: () => void;
   onOpenHostAgents?: (hostId: string) => void;
@@ -188,6 +191,7 @@ export struct OverviewPage {
 
   private pickFilter(kind: OverviewReviewFilter): void {
     this.reviewFilter = kind;
+    if (this.onPickFilter !== undefined) this.onPickFilter(kind);
     if (!this.visibleReview().some((item: UnifiedReviewItem): boolean => item.key === this.selectedKey)) {
       this.selectedKey = '';
       this.selectFirstWhenWide();
@@ -333,6 +337,9 @@ export struct OverviewPage {
           3,
         );
       }
+      const goneText = this.store.requestsGoneText();
+      const gone = Object.values(outcome.failures).filter((text: string): boolean => text === goneText).length;
+      if (gone > 0) this.store.showToast(this.store.requestsGoneText(gone));
       this.exitSelection();
       this.store.refreshPendingAsks();
     } finally {
@@ -350,7 +357,7 @@ export struct OverviewPage {
       return;
     }
     if (this.onOpenDetail !== undefined) {
-      this.onOpenDetail(item.key, item.hostId);
+      this.onOpenDetail(item.key, item.hostId, this.filterInEffect());
     }
   }
 
@@ -397,7 +404,7 @@ export struct OverviewPage {
     items.push({
       value: s.menuRefresh,
       action: (): void => {
-        this.store.refreshPendingAsks();
+        this.store.requestsCameUp();
         void this.store.refreshAgentInbox(scope);
         this.store.ensureOverviewUsageLimits();
         this.store.showToast(s.toastRefreshed);
@@ -621,9 +628,12 @@ export struct OverviewPage {
     Row({ space: 5 }) {
       Text(label)
         .fontSize(scaledFont(13.5, this.textStep()))
+        .minFontSize(9)
+        .maxFontSize(scaledFont(13.5, this.textStep()))
         .fontWeight(this.activeTab === tab ? FontWeight.Medium : FontWeight.Regular)
         .fontColor(this.activeTab === tab ? this.palette.ink : this.palette.ink3)
-        .maxLines(1);
+        .maxLines(1)
+        .flexShrink(1);
       if (tab === 'review' && this.review.length > 0) {
         Text(this.review.length > 99 ? '99+' : `${this.review.length}`)
           .fontSize(scaledFont(11, this.textStep()))
@@ -634,7 +644,11 @@ export struct OverviewPage {
           .backgroundColor(this.grouped().blocking.length > 0 ? this.palette.attDot : this.palette.subtle);
       }
     }
-    .layoutWeight(1)
+    // As wide as its words need, then an equal share of what is left: a third is too narrow for the
+    // longest one at a large text size.
+    .flexGrow(1)
+    .flexShrink(1)
+    .padding({ left: 4, right: 4 })
     .height(32)
     .justifyContent(FlexAlign.Center)
     .alignItems(VerticalAlign.Center)

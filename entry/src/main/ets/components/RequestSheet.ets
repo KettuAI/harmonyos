@@ -3,6 +3,8 @@
 
 import {
   AnswerNotShown,
+  AnswerPause,
+  askedRequestOf,
   DrawnItem,
   extractLastAgentMessage,
   inboxFilterMatches,
@@ -14,6 +16,7 @@ import {
 } from '@kettu/kit';
 import type {
   AnswerCheck,
+  AskedRequest,
   DecisionEntry,
   ElicitationFormValue,
   GenUiStateMap,
@@ -23,6 +26,7 @@ import type {
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
 import { overviewStrings } from '../theme/OverviewStrings';
@@ -33,6 +37,7 @@ import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { DecisionCompareSheet } from './DecisionCards';
 import { ElicitationCard } from './ElicitationCards';
@@ -71,6 +76,18 @@ export struct RequestSheet {
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
   @State activeIndex: number = 0;
+  /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @State titleOpacity: number = 1;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+    const item = this.current();
+    if (waits && item !== undefined) {
+      const summary = needItemSummary(item, this.askStateFor(item), this.taskViewFor(item), this.lang);
+      showSwitchedTitle(this.getUIContext(), `${item.title}, ${summary}`, this.store.reduceMotion,
+        (opacity: number): void => { this.titleOpacity = opacity; });
+    }
+  });
   /** `NeedItem.id` of the item shown: it stays while others come and go around it. */
   @State shownId: string = '';
   /** The item on the screen, as its title tells; see `ReviewItemTitle`. */
@@ -99,6 +116,7 @@ export struct RequestSheet {
     }
     this.shownId = this.current()?.id ?? '';
     this.secondTap.choose(this.shownAnswerId());
+    this.pauseIfMoved();
     this.ensureJustSaidLoaded();
   }
 
@@ -107,11 +125,27 @@ export struct RequestSheet {
     const index = this.safeIndex();
     const id = this.items()[index]?.id ?? '';
     if (this.activeIndex !== index) this.activeIndex = index;
+    this.pauseIfMoved();
     if (this.shownId === id) return;
     this.shownId = id;
     this.secondTap.show(this.shownAnswerId(), Date.now());
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  private pauseIfMoved(): void {
+    const item = this.current();
+    this.pause.show(item === undefined ? undefined : this.askedOf(item));
+  }
+
+  private askedOf(item: NeedItem): AskedRequest {
+    const req = this.activeRequestOf(item);
+    if (req !== undefined) return askedRequestOf(item.sessionId ?? item.id, req);
+    return { key: item.id, answers: [], loading: true };
   }
 
   private items(): NeedItem[] {
@@ -142,6 +176,8 @@ export struct RequestSheet {
     this.activeIndex = next;
     this.shownId = this.items()[next].id;
     this.secondTap.choose(this.shownAnswerId());
+    this.pause.choose();
+    this.pauseIfMoved();
     this.justSaidExpanded = false;
     this.ensureJustSaidLoaded();
   }
@@ -574,7 +610,8 @@ export struct RequestSheet {
             titleSize: 15,
             weight: FontWeight.Medium,
             drawn: this.drawn,
-          });
+          })
+            .opacity(this.titleOpacity);
           Row({ space: 5 }) {
             HostIcon({
               platform: item.hostPlatform,
@@ -604,6 +641,8 @@ export struct RequestSheet {
           this.NeedBody(item);
         }
         .width('100%')
+        .enabled(!this.answersWait)
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
         .padding({ left: 16, right: 16, bottom: 12 });
       }
       .scrollBar(BarState.Off)

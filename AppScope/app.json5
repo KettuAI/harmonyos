@@ -2,9 +2,30 @@
   "app": {
     "bundleName": "sh.kettu.harmonyos",
     "vendor": "KettuAI",
-    "versionCode": 27,
-    "versionName": "0.1.25",
+    "versionCode": 28,
+    "versionName": "0.1.26",
     "icon": "$media:app_icon",
-    "label": "$string:app_name"
+    "alternateIcons": [
+      { "name": "ink", "icon": "$media:app_icon_ink" },
+      { "name": "paper", "icon": "$media:app_icon_paper" },
+      { "name": "orange-flat", "icon": "$media:app_icon_orange_flat" },
+      { "name": "ink-sheets", "icon": "$media:app_icon_ink_sheets" },
+      { "name": "paper-sheets", "icon": "$media:app_icon_paper_sheets" },
+      { "name": "origami-kettu", "icon": "$media:app_icon_origami_kettu" },
+      { "name": "origami-warm", "icon": "$media:app_icon_origami_warm" },
+      { "name": "origami-orange", "icon": "$media:app_icon_origami_orange" },
+      { "name": "origami-ink", "icon": "$media:app_icon_origami_ink" },
+      { "name": "origami-paper", "icon": "$media:app_icon_origami_paper" },
+      { "name": "origami-night", "icon": "$media:app_icon_origami_night" },
+      { "name": "origami-sage", "icon": "$media:app_icon_origami_sage" },
+      { "name": "origami-indigo", "icon": "$media:app_icon_origami_indigo" },
+      { "name": "origami-rose", "icon": "$media:app_icon_origami_rose" },
+      { "name": "curled-warm", "icon": "$media:app_icon_curled_warm" },
+      { "name": "curled-night", "icon": "$media:app_icon_curled_night" },
+      { "name": "curled-snow", "icon": "$media:app_icon_curled_snow" },
+      { "name": "curled-ink", "icon": "$media:app_icon_curled_ink" }
+    ],
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration"
   }
 }

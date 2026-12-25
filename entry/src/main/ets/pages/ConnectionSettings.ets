@@ -538,7 +538,7 @@ export struct ConnectionSettings {
           }
           .groupCard();
 
-          // Official Relay (Pro) group
+          // Official Relay group
           if (this.groupedPickerRows().official.length > 0) {
             Column({ space: 6 }) {
               Row({ space: 6 }) {
@@ -546,13 +546,6 @@ export struct ConnectionSettings {
                   .fontSize(scaledFont(KettuType.section.size, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink3);
-                Text(relayComboStrings(this.strings.language).officialBadgePro)
-                  .fontSize(scaledFont(10.5, this.store.textSizeIndex))
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.palette.control)
-                  .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                  .backgroundColor(this.palette.controlTint)
-                  .borderRadius(999);
               }
               .width('100%')
               .padding({ left: 6, right: 6 })

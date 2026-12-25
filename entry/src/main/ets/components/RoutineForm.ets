@@ -6,11 +6,16 @@
 // - RoutineTimeLimitRow (time limit presets)
 
 import {
+  modelLine,
+  modelNameOnly,
+  originText,
   showingConfigOptions,
 } from '@kettu/kit';
 import type {
   ConfigChoice,
   HostSummary,
+  ModelWords,
+  NamedModelChoice,
   PermissionScope,
   PermissionScopeLevel,
   Project,
@@ -30,6 +35,7 @@ import {
 } from '../theme/RoutineStrings';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { ModelNameLine } from './ComposerParts';
 
 export interface RoutineWhereSelection {
   hostId: string;
@@ -122,6 +128,21 @@ export struct RoutineWhereRows {
   private effortConfig(): SessionConfig | undefined {
     const list = resolveShownConfigs(this.store, this.hostId, this.agentId, this.options);
     return list.find((cfg: SessionConfig): boolean => cfg.category === 'thought_level' && cfg.choices.length > 0);
+  }
+
+  private pickedModelWords(): ModelWords {
+    const picked = optionValue(this.options, this.modelConfig()?.id ?? '');
+    if (picked.length === 0) return modelNameOnly(routineCopy(this.lang).fieldDefault);
+    return this.store.modelWordsFor(this.hostId, this.agentId, picked);
+  }
+
+  /** The rows of a list of choices; only a model has an origin. */
+  private choiceWords(cfg: SessionConfig): NamedModelChoice[] {
+    if (cfg.category === 'model') return this.store.startModelWords(this.hostId, this.agentId);
+    return cfg.choices.map((ch: ConfigChoice): NamedModelChoice => {
+      const row: NamedModelChoice = { value: ch.value, words: modelNameOnly(ch.name) };
+      return row;
+    });
   }
 
   private choiceLabel(cfg: SessionConfig, rawVal: string): string {
@@ -354,11 +375,12 @@ export struct RoutineWhereRows {
             .fontSize(14)
             .fontColor(this.palette.ink);
           Column().layoutWeight(1);
-          Text(this.choiceLabel(this.modelConfig()!, optionValue(this.options, this.modelConfig()!.id)))
-            .fontSize(14)
-            .fontColor(this.palette.ink2)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          ModelNameLine({
+            words: this.pickedModelWords(),
+            textSize: 14,
+            nameColor: this.palette.ink2,
+            originColor: this.palette.ink3,
+          }).constraintSize({ maxWidth: '66%' });
           KettuIcon({
             icon: this.expandedPicker === 'model' ? 'chevron-up' : 'chevron-down',
             iconSize: 14,
@@ -431,20 +453,31 @@ export struct RoutineWhereRows {
       });
 
       ForEach(
-        cfg.choices,
-        (ch: ConfigChoice) => {
+        this.choiceWords(cfg),
+        (ch: NamedModelChoice) => {
           Row({ space: 10 }) {
-            Text(ch.name)
+            Text(ch.words.name)
               .fontSize(13.5)
               .fontWeight(optionValue(this.options, cfg.id) === ch.value ? 600 : 400)
               .fontColor(optionValue(this.options, cfg.id) === ch.value ? this.palette.control : this.palette.ink)
               .layoutWeight(1);
+            if (originText(ch.words).length > 0) {
+              Text(originText(ch.words))
+                .fontSize(12)
+                .fontColor(this.palette.ink3)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .constraintSize({ maxWidth: '45%' });
+            }
             if (optionValue(this.options, cfg.id) === ch.value) {
               KettuIcon({ icon: 'check', iconSize: 14, tint: this.palette.control });
             }
           }
           .width('100%')
           .padding({ left: 40, right: 14, top: 9, bottom: 9 })
+          .accessibilityGroup(true)
+          .accessibilityText(modelLine(ch.words))
+          .accessibilitySelected(optionValue(this.options, cfg.id) === ch.value)
           .onClick((): void => {
             let nextOpts = withRoutineOption(this.options, cfg.id, ch.value);
             if (clearsIncompatibleEffort) {
@@ -460,7 +493,7 @@ export struct RoutineWhereRows {
             this.emit(this.hostId, this.projectPath, this.agentId, nextOpts);
           });
         },
-        (ch: ConfigChoice): string => ch.value,
+        (ch: NamedModelChoice): string => `${ch.value}:${modelLine(ch.words)}`,
       );
     }
     .width('100%')

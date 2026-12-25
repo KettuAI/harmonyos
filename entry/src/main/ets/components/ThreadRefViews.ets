@@ -5,7 +5,7 @@ import { text } from '@kit.ArkGraphics2D';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { image } from '@kit.ImageKit';
 import { threadRefMark } from '@kettu/kit';
-import type { ConfigChoice, SessionConfig, ThreadRefMark, ThreadRefRecord, ThreadRefTarget } from '@kettu/kit';
+import type { ThreadRefMark, ThreadRefRecord, ThreadRefTarget } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { botStrings } from '../theme/BotStrings';
@@ -252,9 +252,7 @@ export struct ThreadRefDetailsSheet {
     if (record === null) return '';
     const agentId = this.agentId();
     const modelId = record.session?.model || record.request?.model || '';
-    const choices = (this.store.agentOptionsByHost[record.hostId] ?? []).find((o): boolean => o.agentId === agentId)
-      ?.config.find((c: SessionConfig): boolean => c.category === 'model')?.choices ?? [];
-    const model = choices.find((c: ConfigChoice): boolean => c.value === modelId)?.name ?? modelId;
+    const model = modelId.length > 0 ? this.store.modelLineFor(record.hostId, agentId, modelId) : '';
     return [this.store.agentNameForHost(record.hostId, agentId), model]
       .filter((part: string): boolean => part.length > 0).join(' · ');
   }

@@ -11,10 +11,13 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import {
   elapsed,
   formatToolShortName,
+  modelLine,
+  originText,
 } from '@kettu/kit';
 import type {
   FromKettuEvent,
   HostSummary,
+  ModelWords,
   RemoteDelegationEntry,
   SessionSummary,
   SessionViewer,
@@ -785,10 +788,18 @@ export struct UnknownEntryCard {
 // 5. StepCheckCard: workflow report_step / pick_step_agents (NO left stripe!)
 // ============================================================================
 
+/** Who a pick of a step check names: its agent and, when it has one of its own, the model. */
+export interface StepPickName {
+  agent: string;
+  model?: ModelWords;
+}
+
 @Component
 export struct StepCheckCard {
   @Prop toolTitle: string = '';
   @Prop checkData: StepCheckData;
+  /** The names for each of its picks, in their order. */
+  @Prop pickNames: StepPickName[] = [];
   @Prop durationLabel: string = '';
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -796,6 +807,11 @@ export struct StepCheckCard {
 
   @State private open: boolean = true;
   @State private showAnswer: boolean = false;
+
+  private pickLine(at: number): string {
+    const name = this.pickNames[at];
+    return name === undefined ? '' : [name.agent, name.model !== undefined ? modelLine(name.model) : ''].join(' · ');
+  }
 
   private cardTitle(): string {
     const s = sessionStrings(this.lang);
@@ -925,7 +941,19 @@ export struct StepCheckCard {
           if (this.checkData.picks.length > 0) {
             ForEach(this.checkData.picks, (item: StepCheckPickItem, idx: number) => {
               Column({ space: 4 }) {
-                Text(`${item.agentId}${item.model !== undefined ? ` · ${item.model}` : ''}${item.effort !== undefined ? ` · ${item.effort}` : ''} · ${item.step}`)
+                Text() {
+                  Span(this.pickNames[idx]?.agent ?? item.agentId);
+                  if (this.pickNames[idx]?.model !== undefined) {
+                    Span(' · ');
+                    if (originText(this.pickNames[idx].model!).length > 0) {
+                      Span(`${originText(this.pickNames[idx].model!)}  `)
+                        .fontWeight(FontWeight.Regular)
+                        .fontColor(this.palette.threadMuted);
+                    }
+                    Span(this.pickNames[idx].model!.name);
+                  }
+                  Span(`${item.effort !== undefined ? ` · ${item.effort}` : ''} · ${item.step}`);
+                }
                   .fontSize(scaledFont(13, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.threadInk);
@@ -942,7 +970,7 @@ export struct StepCheckCard {
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start);
-            }, (item: StepCheckPickItem, idx: number): string => `pick:${idx}:${item.step}`);
+            }, (item: StepCheckPickItem, idx: number): string => `pick:${idx}:${item.step}:${this.pickLine(idx)}`);
           }
 
           if (this.checkData.lines.length > 0) {

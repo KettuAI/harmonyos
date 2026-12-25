@@ -25,7 +25,6 @@ import { resolveEffectiveDeviceName } from '../state/DeviceNameModel';
 import { ACCOUNT_STATE_KEY, accountMessage, accountSession, confirmAccountSignOut, openAccountDevices,
   refreshAccount, signInAccount } from '../state/AccountState';
 import {
-  APPEARANCE_KEY_APP_ICON,
   APPEARANCE_KEY_READING_FONT,
   loadStoredStringPref,
   writeAppearancePref,
@@ -35,7 +34,7 @@ import {
   accountDisplayName, accountHasDistinctName, AccountLimitSummary, AccountViewState,
   computeAccountLimits, initialAccountState,
 } from '@kettu/kit';
-import { AccountAvatar, AccountLimitBar, AccountPill } from '../components/AccountParts';
+import { AccountAvatar, AccountLimitBar } from '../components/AccountParts';
 import { HostIcon } from '../components/HostIcon';
 import { AccountPage } from './AccountPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
@@ -65,10 +64,17 @@ import {
   resolvePalette,
   resolveProtectedPalette,
 } from '../theme/Palette';
-import { marketplaceStrings } from '../theme/MarketplaceStrings';
 import {
   APP_ICON_CATALOG,
+  APP_ICON_GROUPS,
+  AppIconGroup,
   AppIconOption,
+  canChangeAppIcon,
+  changeAppIcon,
+  currentAppIcon,
+} from '../state/AppIcon';
+import { marketplaceStrings } from '../theme/MarketplaceStrings';
+import {
   HELP_FAQ_ITEMS,
   HelpFaqItem,
   providersThemesStrings,
@@ -100,9 +106,7 @@ export type YouSubPage =
   'none' | 'account' | 'appearance' | 'language' | 'about' | 'storage' | 'help' | 'connection' | 'security' | 'input' | 'whatsNew'
   | 'notifications' | 'hostNotifications' | 'themeLibrary' | 'appIcon' | 'report';
 
-type AppIconGroup = 'classic' | 'origami';
 const READING_FONT_CHOICES: ReadingFontChoice[] = ['system', 'serif', 'mono'];
-const APP_ICON_GROUPS: AppIconGroup[] = ['classic', 'origami'];
 
 interface ReleaseNoteEntry {
   version: string;
@@ -112,6 +116,28 @@ interface ReleaseNoteEntry {
 }
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
+  {
+    version: '0.1.26',
+    date: '2026-12',
+    itemsEn: [
+      'Home adds a cross-computer Pinned section with three pin places: in project, on this computer, and globally (#336).',
+      'Choose from 19 home-screen app icons, including four Curled Fox designs by @yepyeel on HarmonyOS 7 and later (#331).',
+      'Open the terminals of a Bot chat on the phone, and fix menus not opening in Bot settings (#313, #354).',
+      'Model names and sources follow one shared rule across pickers and sessions, and Account no longer shows a plan name (#346, #353).',
+      'Requests wait briefly before accepting taps, show only the active request, and clear stale notifications after a restart (#275, #301, #310, #312).',
+      'Session timers, countdowns, and reply auto-follow stay accurate across clock differences, and new terminals draw their first output once (#286, #299, #321, #322).',
+      'Usage checks each limit pool independently, Swarm panels follow the active session, and computer settings, SSH, remote access, and cloud sync match the host protocol (#268, #270, #271, #272, #273, #283, #325).',
+    ],
+    itemsZh: [
+      '首页新增跨电脑「置顶」区块，支持固定到项目内、固定到此电脑和全局固定（#336）。',
+      '支持更换 19 款主屏应用图标，包含 @yepyeel 设计的四款卷尾狐图标（需 HarmonyOS 7 及以上）（#331）。',
+      '支持在手机上打开 Bot 对话的终端，并修复 Bot 设置页菜单点不开的问题（#313、#354）。',
+      '各处模型名称与来源统一按同一规则显示，账号页不再显示方案名称（#346、#353）。',
+      '待确认请求刚出现时会短暂停顿以防误触，仅显示当前等待的请求，并在重启后清理失效通知（#275、#301、#310、#312）。',
+      '手机与电脑时钟不同时运行时间与倒计时依然准确，发送消息后保持跟随回复，新终端不再重复绘制首屏输出（#286、#299、#321、#322）。',
+      '用量按独立配额池判断，Swarm 面板跟随当前会话，电脑设置、SSH、远程访问与云同步对齐宿主机协议（#268、#270、#271、#272、#273、#283、#325）。',
+    ],
+  },
   {
     version: '0.1.25',
     date: '2026-12',
@@ -432,7 +458,7 @@ const STORAGE_COLORS: StorageColors = {
 @Component
 export struct SettingsPage {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
-  @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
+  @StorageLink(SYSTEM_FONT_SCALE_KEY) @Watch('placeSlider') systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
   @StorageLink(APP_UPDATE_STATE_KEY) appUpdate: HarmonyUpdateSnapshot = emptyHarmonyUpdateSnapshot(getAppVersionName());
@@ -476,25 +502,32 @@ export struct SettingsPage {
   @State previewWidth: number = 0;
   @State installedThemes: InstalledTheme[] = [];
   @State readingFont: ReadingFontChoice = 'system';
-  @State selectedAppIconId: string = 'classic-light';
+  @State selectedAppIcon: AppIconOption = APP_ICON_CATALOG[0];
   @State expandedFaqId: string = 'offline';
   @State diagCopied: boolean = false;
   @State reinstallingBrokenTheme: boolean = false;
 
   private readonly scrollers: Map<YouSubPage, Scroller> = new Map();
 
+  /** The slider stands at the size the app shows, also when the system's changes while the page is open. */
+  placeSlider(): void {
+    this.sliderPos = this.store.textSizeFollowsSystem ?
+      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+  }
+
   aboutToAppear(): void {
     themeStore.initialize();
     this.installedThemes = themeStore.installed.slice();
     this.readingFont = normalizeReadingFontChoice(loadStoredStringPref(APPEARANCE_KEY_READING_FONT, 'system'));
-    this.selectedAppIconId = loadStoredStringPref(APPEARANCE_KEY_APP_ICON, 'classic-light') || 'classic-light';
+    void currentAppIcon().then((icon: AppIconOption): void => {
+      this.selectedAppIcon = icon;
+    });
     void themeStore.refresh(this.store).then((): void => {
       this.installedThemes = themeStore.installed.slice();
     }).catch((): void => {});
     void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
     this.measureStorage();
-    this.sliderPos = this.store.textSizeFollowsSystem ?
-      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+    this.placeSlider();
     if (this.effectiveSubPage() === 'about') {
       void appUpdateStore.checkForUpdates(false, true);
     }
@@ -521,23 +554,27 @@ export struct SettingsPage {
     return this.palette;
   }
 
-  private selectedIconOption(): AppIconOption {
-    for (let i = 0; i < APP_ICON_CATALOG.length; i++) {
-      if (APP_ICON_CATALOG[i].id === this.selectedAppIconId) return APP_ICON_CATALOG[i];
-    }
-    return APP_ICON_CATALOG[0];
-  }
-
   private selectReadingFont(choice: ReadingFontChoice): void {
     this.readingFont = choice;
     setActiveReadingFont(choice);
     writeAppearancePref(APPEARANCE_KEY_READING_FONT, choice);
   }
 
-  private selectAppIcon(icon: AppIconOption): void {
-    this.selectedAppIconId = icon.id;
-    writeAppearancePref(APPEARANCE_KEY_APP_ICON, icon.id);
-    this.toast(this.isZh() ? icon.nameZh : icon.nameEn);
+  private async selectAppIcon(icon: AppIconOption): Promise<void> {
+    if (!canChangeAppIcon() || icon.id === this.selectedAppIcon.id) return;
+    try {
+      await changeAppIcon(icon);
+      this.selectedAppIcon = icon;
+      this.toast(this.isZh() ? icon.nameZh : icon.nameEn);
+    } catch {
+      this.toast(providersThemesStrings(this.strings.language).appIconFailed);
+    }
+  }
+
+  private appIconGroupTitle(group: AppIconGroup): string {
+    const copy = providersThemesStrings(this.strings.language);
+    if (group === 'classic') return copy.appIconClassicSection;
+    return group === 'origami' ? copy.appIconOrigamiSection : copy.appIconCurledSection;
   }
 
   private isZh(): boolean {
@@ -2159,24 +2196,12 @@ export struct SettingsPage {
             avatarSize: 56,
           });
           Column({ space: 2 }) {
-            Row({ space: 8 }) {
-              Text(accountDisplayName(this.account.reading.account))
-                .fontSize(scaledFont(18, this.store.textSizeIndex))
-                .fontWeight(FontWeight.Bold)
-                .fontColor(this.palette.ink)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .constraintSize({ maxWidth: this.account.reading.plan ? '72%' : '100%' });
-              if (this.account.reading.plan !== null && this.account.reading.plan !== undefined) {
-                AccountPill({
-                  label: this.account.reading.plan.name,
-                  palette: this.palette,
-                  textSizeIndex: this.store.textSizeIndex,
-                });
-              }
-            }
-            .width('100%')
-            .alignItems(VerticalAlign.Center);
+            Text(accountDisplayName(this.account.reading.account))
+              .fontSize(scaledFont(18, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
 
             if (accountHasDistinctName(this.account.reading.account)) {
               Text(this.account.reading.account.email)
@@ -2686,15 +2711,12 @@ export struct SettingsPage {
     .width('100%');
   }
 
-  // 15-icon App Icon Catalog (Classic 6 + Origami 9)
   @Builder
   private AppIconCatalogContent() {
     ForEach(APP_ICON_GROUPS, (groupKey: AppIconGroup) => {
       Column() {
         SettingsGroupHeader({
-          text: groupKey === 'classic'
-          ? providersThemesStrings(this.strings.language).appIconClassicSection
-          : providersThemesStrings(this.strings.language).appIconOrigamiSection,
+          text: this.appIconGroupTitle(groupKey),
           palette: this.livePalette(),
           textSizeIndex: this.store.textSizeIndex,
         });
@@ -2704,32 +2726,16 @@ export struct SettingsPage {
               (opt: AppIconOption) => {
                 Column({ space: 6 }) {
                   Stack({ alignContent: Alignment.TopEnd }) {
-                    Stack({ alignContent: Alignment.Center }) {
-                      Column()
-                        .width(56)
-                        .height(56)
-                        .borderRadius(14)
-                        .backgroundColor(opt.bgHex)
-                        .border({
-                          width: this.selectedAppIconId === opt.id ? 2 : 0.75,
-                          color: this.selectedAppIconId === opt.id ? this.livePalette().control : this.livePalette().line,
-                        });
-                      KettuIcon({
-                        icon: opt.group === 'origami' ? 'sparkles' : 'apps',
-                        iconSize: 24,
-                        tint: opt.markHex,
+                    Image(opt.preview)
+                      .width(56)
+                      .height(56)
+                      .borderRadius(14)
+                      .border({
+                        width: this.selectedAppIcon.id === opt.id ? 2 : 0.75,
+                        color: this.selectedAppIcon.id === opt.id ? this.livePalette().control : this.livePalette().line,
                       });
-                      Column()
-                        .width(8)
-                        .height(8)
-                        .borderRadius(4)
-                        .backgroundColor(opt.accentHex)
-                        .position({ x: 38, y: 10 });
-                    }
-                    .width(56)
-                    .height(56);
 
-                    if (this.selectedAppIconId === opt.id) {
+                    if (this.selectedAppIcon.id === opt.id) {
                       Stack() {
                         KettuIcon({ icon: 'check', iconSize: 10, tint: '#FFFFFF' });
                       }
@@ -2745,15 +2751,17 @@ export struct SettingsPage {
 
                   Text(this.isZh() ? opt.nameZh : opt.nameEn)
                     .fontSize(scaledFont(12, this.store.textSizeIndex))
-                    .fontWeight(this.selectedAppIconId === opt.id ? 600 : FontWeight.Normal)
+                    .fontWeight(this.selectedAppIcon.id === opt.id ? 600 : FontWeight.Normal)
                     .fontColor(this.livePalette().ink)
                     .maxLines(1)
                     .textOverflow({ overflow: TextOverflow.Ellipsis });
                 }
-                .width('33.3%')
+                .width(groupKey === 'curled' ? '50%' : '33.3%')
                 .alignItems(HorizontalAlign.Center)
                 .padding({ top: 10, bottom: 10 })
-                .onClick((): void => this.selectAppIcon(opt));
+                .onClick((): void => {
+                  void this.selectAppIcon(opt);
+                });
               }, (opt: AppIconOption): string => opt.id);
           }
           .width('100%');
@@ -2765,7 +2773,9 @@ export struct SettingsPage {
     }, (groupKey: string): string => groupKey);
 
     SettingsGroupFooter({
-      text: providersThemesStrings(this.strings.language).appIconHarmonyNote,
+      text: canChangeAppIcon()
+        ? providersThemesStrings(this.strings.language).appIconNote
+        : providersThemesStrings(this.strings.language).appIconNeedsUpdate,
       palette: this.livePalette(),
       textSizeIndex: this.store.textSizeIndex,
     });
@@ -2968,7 +2978,7 @@ export struct SettingsPage {
           .fontColor(this.palette.control)
           .onClick(() => {
             this.store.followSystemTextSize();
-            this.sliderPos = systemScaleStepIndex(this.systemFontScale);
+            this.placeSlider();
           });
       }
     }
@@ -3079,22 +3089,12 @@ export struct SettingsPage {
         .fontSize(scaledFont(16, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink)
         .layoutWeight(1);
-      Stack({ alignContent: Alignment.Center }) {
-        Column()
-          .width(22)
-          .height(22)
-          .borderRadius(6)
-          .backgroundColor(this.selectedIconOption().bgHex)
-          .border({ width: 0.5, color: this.livePalette().line });
-        KettuIcon({
-          icon: this.selectedIconOption().group === 'origami' ? 'sparkles' : 'apps',
-          iconSize: 12,
-          tint: this.selectedIconOption().markHex,
-        });
-      }
-      .width(22)
-      .height(22);
-      Text(this.isZh() ? this.selectedIconOption().nameZh : this.selectedIconOption().nameEn)
+      Image(this.selectedAppIcon.preview)
+        .width(22)
+        .height(22)
+        .borderRadius(6)
+        .border({ width: 0.5, color: this.livePalette().line });
+      Text(this.isZh() ? this.selectedAppIcon.nameZh : this.selectedAppIcon.nameEn)
         .fontSize(scaledFont(14, this.store.textSizeIndex))
         .fontColor(this.livePalette().ink2);
       KettuIcon({ icon: 'chevron-right', iconSize: 16, tint: this.livePalette().faint });

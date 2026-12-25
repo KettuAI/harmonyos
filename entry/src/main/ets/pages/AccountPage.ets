@@ -332,52 +332,35 @@ export struct AccountPage {
           }
         }
 
-        // 2. Plan & limits section ("套餐" + pill, Devices & Cloud storage bars).
-        if (this.account.reading?.plan !== null && this.account.reading?.plan !== undefined) {
+        // 2. Limits section (Devices & Cloud storage bars), without the name of the plan they come from.
+        if (this.limits() !== null) {
           ListItem() {
             Column({ space: 0 }) {
-              Row({ space: 8 }) {
-                Text(this.strings.accountPlanHeader)
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink3);
-                Blank();
-                AccountPill({
-                  label: this.account.reading?.plan?.name ?? '',
+              Column({ space: 14 }) {
+                AccountLimitBar({
+                  title: this.strings.accountDevicesLimit,
+                  value: this.limits()!.devicesCount,
+                  fraction: this.limits()!.devicesFraction,
+                  tone: this.limits()!.devicesTone,
+                  large: true,
+                  palette: this.palette,
+                  textSizeIndex: this.store.textSizeIndex,
+                });
+                AccountLimitBar({
+                  title: this.strings.accountCloudStorageLimit,
+                  value: this.limits()!.storageText,
+                  fraction: this.limits()!.storageFraction,
+                  tone: this.limits()!.storageTone,
+                  large: true,
                   palette: this.palette,
                   textSizeIndex: this.store.textSizeIndex,
                 });
               }
               .width('100%')
-              .padding({ left: 6, right: 2, bottom: 8 })
-              .alignItems(VerticalAlign.Center);
-
-              if (this.limits() !== null) {
-                Column({ space: 14 }) {
-                  AccountLimitBar({
-                    title: this.strings.accountDevicesLimit,
-                    value: this.limits()!.devicesCount,
-                    fraction: this.limits()!.devicesFraction,
-                    tone: this.limits()!.devicesTone,
-                    large: true,
-                    palette: this.palette,
-                    textSizeIndex: this.store.textSizeIndex,
-                  });
-                  AccountLimitBar({
-                    title: this.strings.accountCloudStorageLimit,
-                    value: this.limits()!.storageText,
-                    fraction: this.limits()!.storageFraction,
-                    tone: this.limits()!.storageTone,
-                    large: true,
-                    palette: this.palette,
-                    textSizeIndex: this.store.textSizeIndex,
-                  });
-                }
-                .width('100%')
-                .padding(14)
-                .borderRadius(15)
-                .backgroundColor(this.palette.card)
-                .border({ width: 0.5, color: this.palette.line });
-              }
+              .padding(14)
+              .borderRadius(15)
+              .backgroundColor(this.palette.card)
+              .border({ width: 0.5, color: this.palette.line });
 
               Text(this.strings.accountPlanFooter)
                 .fontSize(scaledFont(12.5, this.store.textSizeIndex))

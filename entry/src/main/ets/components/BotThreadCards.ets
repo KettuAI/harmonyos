@@ -916,6 +916,7 @@ export struct BotChangeCard {
           }
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt,
+            clockOffset: this.store.onPhoneClock(this.hostId, 0),
             closes: true,
             palette: this.palette,
             lang: this.lang,

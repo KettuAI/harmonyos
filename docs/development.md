@@ -5,8 +5,8 @@
 1. **For `@kettu/kit` protocol & model tests (no IDE required)**
    - Node.js 22+ (provides WebCrypto X25519, Ed25519, AES-256-GCM, SHA-256, HMAC-SHA256, and `node:test`).
 2. **For building & running the HarmonyOS HAP**
-   - [DevEco Studio 6.1.0+](https://developer.huawei.com/consumer/en/deveco-studio/) or HarmonyOS Command Line Tools (`ohpm`, `hvigorw`, `hdc`).
-   - HarmonyOS NEXT SDK **API 23** (`6.1.0(23)`) or newer.
+   - [DevEco Studio 26.0+](https://developer.huawei.com/consumer/en/deveco-studio/) or HarmonyOS Command Line Tools (`ohpm`, `hvigorw`, `hdc`).
+   - HarmonyOS SDK **API 26** (`26.0.1`) or newer. The app still runs from HarmonyOS 6.1.0 (API 23) on; what needs a newer system, such as changing the app icon, checks for it first.
    - A HarmonyOS 6.1.0+ emulator (arm64 / x86_64) or a HarmonyOS 6.1.0+ device with Developer Mode enabled.
 
 ## Running `@kettu/kit` Tests
@@ -19,7 +19,7 @@ npm test --prefix kettu_kit
 
 ## Building in DevEco Studio
 
-1. Open `/path/to/harmonyos` in **DevEco Studio 6.1.0+**.
+1. Open `/path/to/harmonyos` in **DevEco Studio 26.0+**.
 2. Let DevEco Studio sync `oh-package.json5` workspaces (`@kettu/kit` and `entry`).
 3. Configure automatic signing under **File › Project Structure › Project › Signing Configs** for local debugging (never commit `.p12`, `.p7b`, `.cer`, or passwords).
 4. Select the `entry` run configuration and launch on the HarmonyOS emulator or a physical device.
@@ -40,6 +40,10 @@ For emulator validation, install the built debug HAP and inspect the current lay
 With the paired computer, send an idle prompt and a running follow-up, answer permissions/questions, change an available model/mode option, stop a turn, and edit/remove/send a queued item. Load older history while new patches arrive. Interrupt the network during a request, restore it, and verify ordered delivery and the absence of duplicated prompts. Repeat with background/foreground and Wi-Fi/cellular changes. Automated in-memory tests and HAP compilation are complemented by this device and production-host check.
 
 Drafts (text, attachments, mentions and the options chosen with them) and messages held during reconnection are stored locally per session, per empty Bot chat and for New session, until they are sent or emptied. `ComposerDrafts` owns them; a text area reports its changes through `typeDraft`, which only counts for the open session. A restored draft with an uncertain-delivery message requires checking the conversation before sending again. Long-press the send control to send the current draft immediately or queue it while a turn runs. On a connected computer advertising the byte-stream capability, the composer's **+** menu accepts photos, camera captures and files. Pick up to 20 attachments per message. Each appears in the draft while it uploads. When every attachment is ready, send or queue the message with or without text. The same menu is available for the first message of a new session. Restored attachment drafts are checked against their owning computer before sending. Local conversation history caching is follow-up work.
+
+## Terminals
+
+[terminals.md](./terminals.md) has the rule for joining a terminal's replay with the output that follows it.
 
 ## Signing in and chatting
 

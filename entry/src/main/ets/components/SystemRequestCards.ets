@@ -409,6 +409,7 @@ export struct McpChangeCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop clockOffset: number = 0;
   /** How much of the commands is on the screen, for the buttons at the bottom of the session. */
   private sight: TargetSight = new TargetSight();
   @State busy: boolean = false;
@@ -682,6 +683,7 @@ export struct McpChangeCard {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt,
+            clockOffset: this.clockOffset,
             closes: true,
             palette: this.palette,
             lang: this.lang,
@@ -709,6 +711,7 @@ export struct SettingsChangeCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop clockOffset: number = 0;
   @State busy: boolean = false;
   @State expandedSettled: boolean = false;
   onAnswer: (entryId: string, decision: SettingsChangeDecision) => Promise<void> = async () => {};
@@ -885,6 +888,7 @@ export struct SettingsChangeCard {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             closes: true,
             palette: this.palette,
             lang: this.lang,

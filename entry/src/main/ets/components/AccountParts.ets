@@ -60,7 +60,7 @@ export struct AccountAvatar {
   }
 }
 
-/** Neutral tinted pill used for plan name ("Free") and current-device badge ("这台设备"). */
+/** Neutral tinted pill used for the current-device badge ("这台设备"). */
 @Component
 export struct AccountPill {
   @Prop label: string = '';

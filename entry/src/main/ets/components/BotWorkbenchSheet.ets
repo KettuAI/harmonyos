@@ -1,6 +1,7 @@
 // 4-segment Bot Workbench sheet (Work / Files / Channels / Details) + Workspace File Preview & ROLE.md Editor —
 // 1:1 port of Kettu for iOS BotWorkbenchSheet.swift.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
   authorizedBotTargets,
@@ -19,18 +20,16 @@ import type {
   BotWorkspaceEntry,
   BotWorkspaceFileContent,
   BotWorkspaceList,
-  ConfigChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { formatBytes } from '../state/DeviceCache';
-import type { AgentStartOptions } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botPermissionLabel, botPlural, botStrings } from '../theme/BotStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { formatRelativeClock } from '../pages/HomeSessionsTab';
 import { BotAvatarView } from './BotAvatarView';
-import { BotMiniTag, botProjectsChipLabel, BotSourceBadge } from './BotBadges';
+import { BotMiniTag, botModelWords, botProjectsChipLabel, BotSourceBadge } from './BotBadges';
 import { BotChannelsGroupCard } from './BotChannelCardView';
 import { BotChannelConfigSheet } from './BotChannelConfigSheet';
 import { BotEditorSheet } from './BotEditorSheet';
@@ -39,6 +38,7 @@ import { BotQuickDispatchSheet } from './BotQuickDispatchSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
+import { ModelNameLine } from './ComposerParts';
 
 export type BotWorkbenchTab = 'work' | 'files' | 'channels' | 'details';
 
@@ -463,18 +463,6 @@ export struct BotWorkbenchSheet {
       this.onDeleted();
     } catch { /* ignore */ }
     this.maintenanceBusy = false;
-  }
-
-  private resolvedModelDisplay(): string {
-    const lb = this.liveBot();
-    if (lb.model !== undefined && lb.model.length > 0) {
-      const options = (this.store.agentOptionsByHost[this.hostId] ?? [])
-        .find((o: AgentStartOptions): boolean => o.agentId === lb.agentId);
-      const choice = options?.config.find((c): boolean => c.category === 'model')
-        ?.choices.find((c: ConfigChoice): boolean => c.value === lb.model);
-      return choice !== undefined ? choice.name : lb.model;
-    }
-    return this.store.agentNameForHost(this.hostId, lb.agentId);
   }
 
   @Builder
@@ -1501,11 +1489,17 @@ export struct BotWorkbenchSheet {
             Text(botStrings(this.strings.language).defaultModel)
               .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
             Blank();
-            Row({ space: 4 }) {
-              Text(this.resolvedModelDisplay())
-                .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink).maxLines(1);
-              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+            Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+              ModelNameLine({
+                words: botModelWords(this.liveBot(), this.store, this.hostId),
+                textSize: scaledFont(13.5, this.store.textSizeIndex),
+                nameColor: this.palette.ink,
+                originColor: this.palette.ink3,
+              }).flexShrink(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
             }
+            .width('auto')
+            .constraintSize({ maxWidth: '72%' })
           }
           .width('100%').constraintSize({ minHeight: 46 }).padding({ left: 14, right: 14 })
           .onClick((): void => { this.editorOpen = true; });

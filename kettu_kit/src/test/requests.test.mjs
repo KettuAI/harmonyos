@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   batchAllowOnceOption,
@@ -26,6 +27,7 @@ import {
   inboxFilterMatches,
   inboxNeedCategoryOf,
   isBatchSafePermission,
+  replyStandsBelow,
   isDestructivePermission,
   isNewMarketListing,
   isNewMarketVersion,
@@ -38,6 +40,7 @@ import {
   planBuildOptions,
   planDiffStats,
   planFeedbackOption,
+  rejectOnceFirst,
   preferredPlanOptionId,
   projectMcpIsWhole,
   projectMcpWaits,
@@ -724,4 +727,23 @@ test('a question that ended without an answer says why, and offers nothing to pi
   const { questionEnd: _absent, ...without } = ended(null, 'withdrawn');
   assert.deepEqual(read(ended('melted', 'withdrawn')), read(without));
   assert.deepEqual(read(ended(null, 'withdrawn')), read(without));
+});
+
+test('a line that wraps in large text gets the room of the button beside it', () => {
+  assert.equal(replyStandsBelow(1, false, true, 6), true);
+  assert.equal(replyStandsBelow(1, false, true, 2), false);
+  // A line that is cut needs no more room, and with a pager or a countdown the button never stands there.
+  assert.equal(replyStandsBelow(1, false, false, 6), false);
+  assert.deepEqual([replyStandsBelow(2, false, false, 2), replyStandsBelow(1, true, false, 2)], [true, true]);
+  const dock = readFileSync(new URL('../../../entry/src/main/ets/components/RequestDock.ets', import.meta.url), 'utf8');
+  assert.equal(dock.split('this.replyBelow()').length - 1, 2);
+});
+
+test('rejecting once comes before rejecting for good, whatever order the agent sends', () => {
+  const option = (kind) => ({ optionId: kind, label: kind, kind, tone: 'secondary' });
+  const ordered = (...kinds) => rejectOnceFirst(kinds.map(option)).map((opt) => opt.kind);
+  assert.deepEqual(ordered('reject_always', 'allow_always', 'reject_once', 'allow_once'),
+    ['reject_once', 'allow_always', 'reject_always', 'allow_once']);
+  assert.deepEqual(ordered('allow_once', 'reject_once', 'reject_always'), ['allow_once', 'reject_once', 'reject_always']);
+  assert.deepEqual(ordered('reject_always', 'allow_once'), ['reject_always', 'allow_once']);
 });

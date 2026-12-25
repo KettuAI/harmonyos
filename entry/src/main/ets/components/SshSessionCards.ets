@@ -783,6 +783,7 @@ export struct SshAccessCard {
         if (this.answersInDock) {
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt,
+            clockOffset: this.store.onPhoneClock(this.hostId, 0),
             closes: true,
             palette: this.palette,
             lang: this.lang,
@@ -817,6 +818,7 @@ export struct SshExecCard {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  @Prop clockOffset: number = 0;
 
   @State useCanary: boolean = false;
   @State canaryAlias: string = '';
@@ -1231,6 +1233,7 @@ export struct SshExecCard {
         if (this.answersInDock) {
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             closes: true,
             palette: this.palette,
             lang: this.lang,
@@ -1469,6 +1472,7 @@ export struct SshExecCard {
         if (this.answersInDock) {
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             closes: true,
             palette: this.palette,
             lang: this.lang,

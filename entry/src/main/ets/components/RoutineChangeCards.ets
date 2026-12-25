@@ -189,7 +189,7 @@ function formatAgentWithModel(
   store: AppStore,
 ): string {
   const parts: string[] = [store.agentDisplayName(hostId, agentId)];
-  if (model !== undefined && model.length > 0) parts.push(model);
+  if (model !== undefined && model.length > 0) parts.push(store.modelLineFor(hostId, agentId, model));
   if (effort !== undefined && effort.length > 0) parts.push(effort);
   return parts.join(' · ');
 }

@@ -5,13 +5,14 @@ import {
   botActiveChannels,
   botManagedProjectsSummary,
   botSortTimestamp,
+  buildPinMenuModel,
 } from '@kettu/kit';
-import type { BotChannelView, BotStatus, BotView } from '@kettu/kit';
+import type { BotChannelView, BotStatus, BotView, PinMenuModel } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { pinStrings } from '../theme/PinStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
-import { botV2Strings } from '../theme/BotV2Strings';
 import { scaledFont } from '../theme/Typography';
 import { formatRelativeClock } from '../pages/HomeSessionsTab';
 import { BotAvatarView } from './BotAvatarView';
@@ -60,16 +61,40 @@ export struct BotCompactRow {
     return this.store.botAvatarUrl(this.bot.hostId, this.bot.id);
   }
 
+  private pinMenuModel(): PinMenuModel {
+    return buildPinMenuModel({
+      kind: 'bot',
+      currentScope: this.store.effectiveBotPinScope(this.bot.hostId, this.bot.id),
+      showComputerPlace: this.store.showsComputerPinPlace(),
+      supportsSidebarPins: this.store.hostSupportsSidebarPins(this.bot.hostId),
+      hostName: this.hostName(),
+      pinnable: true,
+    });
+  }
+
+  private pinMenuOpensPlaces(): boolean {
+    const m = this.pinMenuModel();
+    return !m.singlePlace || (!m.showUnpin && m.options.length === 1 && m.options[0].disabled);
+  }
+
   @Builder
   private ContextMenu() {
     Menu() {
       if (this.showPinAction) {
-        MenuItem({
-          content: this.isPinned
-            ? botV2Strings(this.strings.language).unpinAction
-            : botV2Strings(this.strings.language).pinAction,
-        })
-          .onClick((): void => this.onTogglePin());
+        if (this.pinMenuOpensPlaces()) {
+          MenuItem({
+            content: pinStrings(this.strings.language).pinAction,
+            labelInfo: '›',
+          })
+            .onClick((): void => this.onTogglePin());
+        } else {
+          MenuItem({
+            content: this.pinMenuModel().showUnpin
+              ? pinStrings(this.strings.language).unpinAction
+              : pinStrings(this.strings.language).pinAction,
+          })
+            .onClick((): void => this.onTogglePin());
+        }
       }
       MenuItem({
         content: this.bot.paused

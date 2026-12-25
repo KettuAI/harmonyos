@@ -31,10 +31,13 @@ import type {
   NotificationDeepLinkParams,
   NotificationSoundScenario,
   PairingQueueNotificationSummary,
+  QuestionChoice,
   TurnNoticeKind,
 } from '@kettu/kit';
 import { noticeActionOf, NoticeSubjects, typedReply } from './NotificationAnswers';
 import type { NoticePress, NoticeSubject } from './NotificationAnswers';
+import { PublishedNotices } from './PublishedNotices';
+import type { PublishedNotice } from './PublishedNotices';
 import type { NeedItem } from './RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletStrings';
@@ -52,6 +55,7 @@ const KEY_SHOW_DETAILS: string = 'notifShowDetails';
 const KEY_REQUIRE_AUTH_ALLOW: string = 'notifRequireAuthAllow';
 const KEY_REQUESTED_ONCE: string = 'notifRequestedOnce';
 const KEY_SUBJECTS: string = 'notifSubjects';
+const KEY_PUBLISHED: string = 'notifPublished';
 
 const GROUP_WAITING: string = 'kettu.waiting';
 const GROUP_EVENTS: string = 'kettu.events';
@@ -156,8 +160,11 @@ class NotificationController {
   private activeWaitingCount: number = 0;
   private rev: number = 0;
   private publishedWaitingIds: Map<string, number> = new Map();
+  /** The same across restarts, so that what an earlier run left in the shade can be taken away. */
+  private notices: PublishedNotices = new PublishedNotices((text: string): void => this.writePref(KEY_PUBLISHED, text));
   private publishedSessionKeys: Map<string, Set<string>> = new Map();
-  private summaryPublished: boolean = false;
+  /** True at first: an earlier run may have left it in the shade. */
+  private summaryPublished: boolean = true;
   private lastPairingCardKey: string = '';
   private subjects: NoticeSubjects = new NoticeSubjects(
     (text: string): void => this.writePref(KEY_SUBJECTS, text),
@@ -174,6 +181,7 @@ class NotificationController {
     this.prefs = this.readPrefs();
     this.permissionRequested = this.readBoolean(KEY_REQUESTED_ONCE, false);
     this.restoreSubjects();
+    this.restoreNotices();
     this.loaded = true;
     this.syncEnabledSync();
     this.publishState();
@@ -289,7 +297,8 @@ class NotificationController {
    * Reconciles active waiting NeedItems and pending pairing requests against HarmonyOS
    * local notifications and app icon badge count.
    * - Publishes new approval/question notifications (Deny first, then Allow once; inline reply on questions)
-   * - Withdraws resolved notifications immediately
+   * - Withdraws resolved notifications immediately, and those an earlier run left once `known` says that
+   *   what waits there has been read
    * - Updates unified waiting count badge & live summary notification
    */
   async syncWaitingItems(
@@ -298,6 +307,7 @@ class NotificationController {
     isForeground: boolean,
     language: AppLanguage,
     activeSessionId: string | null = null,
+    known: (notice: PublishedNotice) => boolean = (): boolean => false,
   ): Promise<void> {
     const totalWaiting = unifiedWaitingCount(items.length, pendingPairingCount);
     if (totalWaiting !== this.activeWaitingCount) {
@@ -316,6 +326,13 @@ class NotificationController {
       activeKeys.add(items[i].id);
     }
 
+    // Told before anything is awaited, as `items` and what is known go together.
+    const leftBehind = this.notices.gone(activeKeys, known);
+    for (const notice of leftBehind) {
+      this.notices.remove(notice.key);
+      await this.cancelById(notice.id);
+    }
+
     // Withdraw any notifications whose waiting request was already answered or dismissed.
     const existingEntries = Array.from(this.publishedWaitingIds.entries());
     for (let i = 0; i < existingEntries.length; i++) {
@@ -323,6 +340,7 @@ class NotificationController {
       const notifId = existingEntries[i][1];
       if (!activeKeys.has(key)) {
         this.publishedWaitingIds.delete(key);
+        this.notices.remove(key);
         this.untrackSessionNotification(key);
         await this.cancelById(notifId);
       }
@@ -523,6 +541,7 @@ class NotificationController {
       const id = this.publishedWaitingIds.get(list[i]);
       if (id !== undefined) {
         this.publishedWaitingIds.delete(list[i]);
+        this.notices.remove(list[i]);
         await this.cancelById(id);
       }
     }
@@ -535,6 +554,7 @@ class NotificationController {
     if (notice === undefined) return null;
     const subject = this.subjects.take(notice, action);
     if (subject === null || action === undefined) return null;
+    this.notices.removeId(subject.id);
     void this.cancelById(subject.id);
     const option = Number(params[PARAM_OPTION] ?? '');
     return {
@@ -544,11 +564,13 @@ class NotificationController {
       entryId: subject.entryId,
       replyText: typedReply(params, NOTIFICATION_INLINE_REPLY_KEY),
       optionIndex: params[PARAM_OPTION] !== undefined && Number.isInteger(option) ? option : undefined,
+      optionLabel: params[PARAM_OPTION] !== undefined ? subject.choices?.[option] : undefined,
     };
   }
 
   async cancelAll(): Promise<void> {
     this.publishedWaitingIds.clear();
+    this.notices.clear();
     this.publishedSessionKeys.clear();
     this.subjects.clear();
     this.summaryPublished = false;
@@ -646,7 +668,9 @@ class NotificationController {
         (question.prompts === undefined || question.prompts.length <= 1);
       if (canInlineReply) {
         // Inline reply uses HarmonyOS NotificationUserInput (API 23+); requires no unlock like Deny.
-        const notice = this.subjects.keep(subject(question.requestId, ['reply']));
+        const asked = subject(question.requestId, ['reply']);
+        asked.choices = question.choices.map((choice: QuestionChoice): string => choice.label.trim());
+        const notice = this.subjects.keep(asked);
         const replyAgent = await this.createWantAgent(sessionPage, notifId + 3, { notice, action: 'reply' });
         if (replyAgent !== undefined) {
           const userInput: notificationManager.NotificationUserInput = {
@@ -715,6 +739,9 @@ class NotificationController {
       const scenario = resolveWaitingItemSoundScenario(item.kind, item.session?.origin);
       void themeSoundPlayer.playScenario(scenario);
       this.publishedWaitingIds.set(item.id, notifId);
+      const hostIds: string[] = [item.hostId];
+      if (item.botHomeHostId !== undefined && item.botHomeHostId !== item.hostId) hostIds.push(item.botHomeHostId);
+      this.notices.add({ key: item.id, id: notifId, hostIds, sessionId: item.sessionId ?? '' });
       if (item.sessionId !== undefined && item.sessionId.length > 0) {
         let set = this.publishedSessionKeys.get(item.sessionId);
         if (set === undefined) {
@@ -968,6 +995,26 @@ class NotificationController {
       if (typeof saved === 'string' && saved.length > 0) this.subjects.restore(saved);
     } catch {
       // The buttons of earlier notifications open their session then.
+    }
+  }
+
+  private restoreNotices(): void {
+    try {
+      const saved = this.prefsStore?.getSync(KEY_PUBLISHED, '');
+      if (typeof saved === 'string' && saved.length > 0) this.notices.restore(saved);
+    } catch {
+      return;
+    }
+    void this.forgetDismissed();
+  }
+
+  private async forgetDismissed(): Promise<void> {
+    if (!canIUse('SystemCapability.Notification.Notification')) return;
+    try {
+      const shown = await notificationManager.getActiveNotifications();
+      this.notices.keepShown(shown.map((request: notificationManager.NotificationRequest): number => request.id ?? 0));
+    } catch {
+      // They stay listed; taking one away that is not shown does nothing.
     }
   }
 

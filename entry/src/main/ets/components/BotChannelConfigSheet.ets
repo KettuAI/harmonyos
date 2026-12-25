@@ -121,7 +121,7 @@ export struct BotChannelConfigSheet {
   }
 
   private remainingTimer(expiresAt: number): string {
-    const diffSec = Math.max(0, Math.floor((expiresAt - this.nowMs) / 1000));
+    const diffSec = Math.max(0, Math.floor((this.store.onPhoneClock(this.channel.hostId, expiresAt) - this.nowMs) / 1000));
     if (diffSec <= 0) return '';
     const mins = Math.floor(diffSec / 60);
     const secs = diffSec % 60;

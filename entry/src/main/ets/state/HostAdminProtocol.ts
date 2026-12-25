@@ -27,19 +27,13 @@ import type {
   HostNotificationChoices,
   HostNotificationsPatch,
   HostNotificationsState,
-  HostPairingLinkState,
-  HostRemoteOverview,
   HostSettings,
   HostSettingsPatch,
   HostUpdateStateKind,
   HostUpdateStatus,
-  IdleReleaseRule,
   IdleReleaseState,
   InstalledKettuPlugin,
-  OwnRelayCheck,
   OwnRelayConfig,
-  PairedDeviceInfo,
-  PendingPairingRequest,
   PluginContents,
   PluginHeldUpdate,
   PluginItem,
@@ -187,14 +181,11 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
   const gen = obj(o.general) ?? {};
-  const lightObj = obj(gen.lightModel);
   const har = obj(o.harness) ?? {};
   const proxy = obj(o.proxy) ?? {};
   const term = obj(o.terminal) ?? {};
   const git = obj(o.git) ?? {};
-  const mcp = obj(o.mcp) ?? {};
   const upd = obj(o.updates) ?? {};
-  const usage = obj(o.usage) ?? {};
   const rem = obj(o.remote) ?? {};
   const idle = obj(o.idleSessions);
   const wf = obj(o.workflow);
@@ -225,13 +216,10 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       locale: str(gen.locale),
       theme: str(gen.theme) || 'system',
       themeId: str(gen.themeId),
-      shellPath: str(gen.shellPath),
       defaultAgent: str(gen.defaultAgent),
+      defaultAgentUnset: optStr(gen.defaultAgentUnset),
       sessionSort: str(gen.sessionSort),
       showAgentInList: bool(gen.showAgentInList, true),
-      lightModel: lightObj !== undefined
-        ? { agent: optStr(lightObj.agent), model: optStr(lightObj.model) }
-        : undefined,
       promptSuggestions: optBool(gen.promptSuggestions),
       sessionTitles: optBool(gen.sessionTitles),
     },
@@ -248,41 +236,35 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       effort: strMap(har.effort),
     },
     addedAgents,
+    disabledAgents: strArray(o.disabledAgents),
+    startModes: strMap(o.startModes),
     proxy: {
-      mode: str(proxy.mode) || 'system',
+      mode: str(proxy.mode) || 'environment',
       url: str(proxy.url),
+      noProxy: str(proxy.noProxy),
+      applyToBrowser: bool(proxy.applyToBrowser, false),
     },
     terminal: {
-      shell: str(term.shell),
-      fontSize: num(term.fontSize, 13),
+      shellPath: str(term.shellPath),
     },
     git: {
       commitStyle: str(git.commitStyle),
       prStyle: str(git.prStyle),
-      worktreeDirectory: str(git.worktreeDirectory),
-      defaultBranch: str(git.defaultBranch),
-    },
-    mcp: {
-      enabled: bool(mcp.enabled, true),
-      disabledTools: strArray(mcp.disabledTools),
+      worktreeRoot: str(git.worktreeRoot),
     },
     updates: {
-      autoDownload: bool(upd.autoDownload, true),
+      automatic: str(upd.automatic),
       channel: str(upd.channel) || 'stable',
-    },
-    usage: {
-      enabled: bool(usage.enabled, true),
-      alert: bool(usage.alert, true),
     },
     remote: {
       enabled: bool(rem.enabled, true),
       relay: bool(rem.relay, true),
-      direct: bool(rem.direct, true),
-      directAddresses: strArray(rem.directAddresses),
-      directPort: Math.round(num(rem.directPort, 0)),
-      lan: bool(rem.lan, true),
+      direct: bool(obj(rem.direct)?.enabled ?? rem.direct, true),
+      directAddresses: strArray(obj(rem.direct)?.addresses ?? rem.directAddresses),
+      directPort: Math.round(num(obj(rem.direct)?.port ?? rem.directPort, 0)),
+      lan: bool(obj(rem.direct)?.web ?? rem.lan, false),
       terminal: optBool(rem.terminal),
-      preventSleep: optBool(rem.preventSleep),
+      preventSleep: rem.preventSleep === 'ac' || rem.preventSleep === 'always' ? rem.preventSleep : 'off',
       name: optStr(rem.name),
       discoverable: optBool(rem.discoverable),
       ownRelayEnabled: optBool(rem.ownRelayEnabled),
@@ -306,9 +288,7 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       } : undefined,
     },
     idleSessions: idle !== undefined ? {
-      enabled: bool(idle.enabled, true),
-      minutes: Math.round(num(idle.minutes, 30)),
-      maxLive: optNum(idle.maxLive),
+      release: str(idle.release),
     } : undefined,
     workflow: wf !== undefined ? { enabled: bool(wf.enabled, true) } : undefined,
     cloud: cloud !== undefined ? { enabled: bool(cloud.enabled, true) } : undefined,
@@ -329,75 +309,50 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.general.locale !== undefined) g.locale = patch.general.locale;
     if (patch.general.theme !== undefined) g.theme = patch.general.theme;
     if (patch.general.themeId !== undefined) g.themeId = patch.general.themeId;
-    if (patch.general.shellPath !== undefined) g.shellPath = patch.general.shellPath;
     if (patch.general.defaultAgent !== undefined) g.defaultAgent = patch.general.defaultAgent;
+    if (patch.general.defaultAgentUnset !== undefined) g.defaultAgentUnset = patch.general.defaultAgentUnset;
     if (patch.general.sessionSort !== undefined) g.sessionSort = patch.general.sessionSort;
     if (patch.general.showAgentInList !== undefined) g.showAgentInList = patch.general.showAgentInList;
-    if (patch.general.lightModel !== undefined) g.lightModel = patch.general.lightModel;
     if (patch.general.promptSuggestions !== undefined) g.promptSuggestions = patch.general.promptSuggestions;
     if (patch.general.sessionTitles !== undefined) g.sessionTitles = patch.general.sessionTitles;
     out.general = g;
   }
   if (patch.proxy !== undefined) {
-    const p: WireObject = {};
-    if (patch.proxy.mode !== undefined) p.mode = patch.proxy.mode;
-    if (patch.proxy.url !== undefined) p.url = patch.proxy.url;
+    const p: WireObject = { mode: patch.proxy.mode };
+    if (patch.proxy.mode === 'custom') {
+      p.url = patch.proxy.url ?? '';
+      p.noProxy = patch.proxy.noProxy ?? '';
+      if (patch.proxy.applyToBrowser === true) p.applyToBrowser = true;
+    }
     out.proxy = p;
   }
   if (patch.git !== undefined) {
     const g: WireObject = {};
     if (patch.git.commitStyle !== undefined) g.commitStyle = patch.git.commitStyle;
     if (patch.git.prStyle !== undefined) g.prStyle = patch.git.prStyle;
-    if (patch.git.worktreeDirectory !== undefined) g.worktreeDirectory = patch.git.worktreeDirectory;
-    if (patch.git.defaultBranch !== undefined) g.defaultBranch = patch.git.defaultBranch;
+    if (patch.git.worktreeRoot !== undefined) g.worktreeRoot = patch.git.worktreeRoot;
     out.git = g;
   }
-  if (patch.mcp !== undefined) {
-    const m: WireObject = {};
-    if (patch.mcp.enabled !== undefined) m.enabled = patch.mcp.enabled;
-    if (patch.mcp.disabledTools !== undefined) m.disabledTools = patch.mcp.disabledTools;
-    out.mcp = m;
-  }
+  if (patch.terminal !== undefined) out.terminal = { shellPath: patch.terminal.shellPath };
   if (patch.updates !== undefined) {
     const u: WireObject = {};
-    if (patch.updates.autoDownload !== undefined) u.autoDownload = patch.updates.autoDownload;
+    if (patch.updates.automatic !== undefined) u.automatic = patch.updates.automatic;
     if (patch.updates.channel !== undefined) u.channel = patch.updates.channel;
     out.updates = u;
   }
-  if (patch.usage !== undefined) {
-    const u: WireObject = {};
-    if (patch.usage.enabled !== undefined) u.enabled = patch.usage.enabled;
-    if (patch.usage.alert !== undefined) u.alert = patch.usage.alert;
-    out.usage = u;
-  }
   if (patch.remote !== undefined) {
     const r: WireObject = {};
-    if (patch.remote.enabled !== undefined) r.enabled = patch.remote.enabled;
-    if (patch.remote.relay !== undefined) r.relay = patch.remote.relay;
-    if (patch.remote.direct !== undefined) r.direct = patch.remote.direct;
-    if (patch.remote.lan !== undefined) r.lan = patch.remote.lan;
-    if (patch.remote.terminal !== undefined) r.terminal = patch.remote.terminal;
-    if (patch.remote.preventSleep !== undefined) r.preventSleep = patch.remote.preventSleep;
-    if (patch.remote.discoverable !== undefined) r.discoverable = patch.remote.discoverable;
-    if (patch.remote.ownRelayEnabled !== undefined) r.ownRelayEnabled = patch.remote.ownRelayEnabled;
-    if (patch.remote.relayMode !== undefined) r.relayMode = patch.remote.relayMode;
-    if (patch.remote.officialRelay !== undefined) r.officialRelay = patch.remote.officialRelay;
-    if (patch.remote.communityRelay !== undefined) r.communityRelay = patch.remote.communityRelay;
-    if (patch.remote.relayOrder !== undefined) r.relayOrder = patch.remote.relayOrder;
-    if (patch.remote.webhookRelayId !== undefined) r.webhookRelayId = patch.remote.webhookRelayId;
-    if (patch.remote.directPort !== undefined) r.directPort = patch.remote.directPort;
-    if (patch.remote.directAddresses !== undefined) r.directAddresses = patch.remote.directAddresses;
     if (patch.remote.name !== undefined) r.name = patch.remote.name;
     if (patch.remote.allowUserForwards !== undefined) r.allowUserForwards = patch.remote.allowUserForwards;
     if (patch.remote.allowLanForwards !== undefined) r.allowLanForwards = patch.remote.allowLanForwards;
     if (patch.remote.inboxRequireConfirm !== undefined) r.inbox = { requireConfirm: patch.remote.inboxRequireConfirm };
     out.remote = r;
   }
+  if (patch.disabledAgents !== undefined) out.disabledAgents = patch.disabledAgents;
+  if (patch.startModes !== undefined) out.startModes = patch.startModes;
   if (patch.idleSessions !== undefined) {
     const idle: WireObject = {};
-    if (patch.idleSessions.enabled !== undefined) idle.enabled = patch.idleSessions.enabled;
-    if (patch.idleSessions.minutes !== undefined) idle.minutes = patch.idleSessions.minutes;
-    if (patch.idleSessions.maxLive !== undefined) idle.maxLive = patch.idleSessions.maxLive;
+    if (patch.idleSessions.release !== undefined) idle.release = patch.idleSessions.release;
     out.idleSessions = idle;
   }
   if (patch.workflow !== undefined) {
@@ -405,14 +360,9 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.workflow.enabled !== undefined) wf.enabled = patch.workflow.enabled;
     out.workflow = wf;
   }
-  if (patch.cloud !== undefined) {
-    const c: WireObject = {};
-    if (patch.cloud.enabled !== undefined) c.enabled = patch.cloud.enabled;
-    out.cloud = c;
-  }
   if (patch.diagnostics !== undefined) {
     const d: WireObject = {};
-    if (patch.diagnostics.verbose !== undefined) d.verbose = patch.diagnostics.verbose;
+    if (patch.diagnostics.verboseUntil !== undefined) d.verboseUntil = patch.diagnostics.verboseUntil;
     out.diagnostics = d;
   }
   return out;
@@ -451,7 +401,7 @@ export function parseHostDiagnosticsStatus(raw: unknown): HostDiagnosticsStatus 
     recording: rec !== undefined && optNum(rec.startedAt) !== undefined
       ? { startedAt: num(rec.startedAt), sessionId: optStr(rec.sessionId) }
       : undefined,
-    verboseUntil: optNum(o.verboseUntil),
+    canClearVerbose: o.canClearVerbose === true,
     logsPath: optStr(o.logsPath),
     debugMode,
   };
@@ -991,93 +941,23 @@ export function parseInstalledPlugins(raw: unknown): InstalledKettuPlugin[] {
 // remote.* (Overview, Pairing, Activity, Relays, Own Relay)
 // ---------------------------------------------------------------------------
 
-export function parseHostRemoteOverview(raw: unknown): HostRemoteOverview {
-  const o = obj(raw) ?? {};
-  const relayObj = obj(o.relay);
-  const directObj = obj(o.direct);
-  const pairingObj = obj(o.pairing);
-
-  const devices: PairedDeviceInfo[] = [];
-  const rawDevices = Array.isArray(o.devices) ? o.devices : [];
-  for (let i = 0; i < rawDevices.length; i++) {
-    const d = obj(rawDevices[i]);
-    if (d === undefined) continue;
-    const id = optStr(d.id);
-    if (id === undefined) continue;
-    devices.push({
-      id,
-      name: str(d.name) || id,
-      model: str(d.model),
-      appVersion: str(d.appVersion),
-      osVersion: str(d.osVersion),
-      pairedAt: num(d.pairedAt, 0),
-      lastSeenAt: num(d.lastSeenAt, 0),
-      online: bool(d.online, false),
-      thisDevice: bool(d.thisDevice, false),
-      via: optStr(d.via),
-    });
-  }
-
-  const pendingRequests: PendingPairingRequest[] = [];
-  const rawPending = Array.isArray(o.pendingRequests) ? o.pendingRequests
-    : (Array.isArray(o.pending) ? o.pending : []);
-  for (let i = 0; i < rawPending.length; i++) {
-    const p = obj(rawPending[i]);
-    if (p === undefined) continue;
-    const id = optStr(p.id);
-    if (id === undefined) continue;
-    pendingRequests.push({
-      id,
-      deviceName: str(p.deviceName) || str(p.name) || id,
-      deviceModel: str(p.deviceModel) || str(p.model),
-      osVersion: str(p.osVersion),
-      appVersion: str(p.appVersion),
-      requestedAt: num(p.requestedAt, 0),
-      code: optStr(p.code),
-    });
-  }
-
-  const pairing: HostPairingLinkState | undefined = pairingObj !== undefined && optStr(pairingObj.url) !== undefined ? {
-    url: str(pairingObj.url),
-    expiresAt: num(pairingObj.expiresAt, 0),
-    code: optStr(pairingObj.code),
-  } : undefined;
-
-  return {
-    enabled: bool(o.enabled, true),
-    relay: typeof o.relay === 'boolean' ? o.relay : bool(relayObj?.enabled, true),
-    direct: typeof o.direct === 'boolean' ? o.direct : bool(directObj?.enabled, true),
-    lan: bool(o.lan, true),
-    relayState: optStr(relayObj?.state) ?? optStr(o.relayState),
-    relayUrl: optStr(relayObj?.url) ?? optStr(o.relayUrl),
-    relayError: optStr(relayObj?.error) ?? optStr(o.relayError),
-    ownRelay: optStr(o.ownRelay) ?? optStr(relayObj?.ownUrl),
-    ownRelayPin: optStr(o.ownRelayPin) ?? optStr(relayObj?.ownPin),
-    ownRelayAccessKeySet: optBool(o.ownRelayAccessKeySet) ?? optBool(relayObj?.ownAccessKeySet),
-    ownRelayInsecure: optBool(o.ownRelayInsecure) ?? optBool(relayObj?.ownInsecure),
-    directAddresses: strArray(o.directAddresses ?? directObj?.addresses),
-    directPort: Math.round(num(o.directPort ?? directObj?.port, 0)),
-    devices,
-    pairing,
-    pendingRequests,
-  };
-}
-
-export function parseDeviceActivityList(raw: unknown): DeviceActivityEntry[] {
-  const list = Array.isArray(raw) ? raw : (Array.isArray(obj(raw)?.entries) ? (obj(raw)!.entries as unknown[]) : []);
+/** The activity of one device, as the computer answers `remote.activity` for it. */
+export function parseDeviceActivityList(raw: unknown, deviceId: string, deviceName: string): DeviceActivityEntry[] {
+  const list = Array.isArray(raw) ? raw : [];
   const out: DeviceActivityEntry[] = [];
   for (let i = 0; i < list.length; i++) {
     const item = obj(list[i]);
-    if (item === undefined) continue;
-    const time = num(item.time ?? item.at, 0);
-    const kind = str(item.kind ?? item.type) || 'event';
+    const kind = str(item?.kind);
+    if (item === undefined || kind.length === 0) continue;
     out.push({
-      id: optStr(item.id) ?? `${time}-${i}`,
-      time,
+      at: num(item.at, 0),
       kind,
-      deviceId: optStr(item.deviceId),
-      deviceName: optStr(item.deviceName),
-      detail: optStr(item.detail) ?? optStr(item.message),
+      deviceId,
+      deviceName,
+      title: str(item.title),
+      projectPath: str(item.projectPath),
+      from: str(item.from),
+      to: str(item.to),
     });
   }
   return out;
@@ -1105,24 +985,6 @@ function parseOwnRelayConfigs(raw: unknown): OwnRelayConfig[] | undefined {
     });
   }
   return out;
-}
-
-export function parseOwnRelayCheck(raw: unknown): OwnRelayCheck {
-  const o = obj(raw) ?? {};
-  const features = strArray(o.features);
-  const problem = optStr(o.problem);
-  return {
-    ok: bool(o.ok, false),
-    id: optStr(o.id),
-    url: optStr(o.url),
-    version: optStr(o.version),
-    pin: optStr(o.pin),
-    tls: optBool(o.tls),
-    features: features.length > 0 ? features : undefined,
-    problem,
-    error: optStr(o.error) ?? optStr(o.message) ?? problem,
-    code: optStr(o.code) ?? problem,
-  };
 }
 
 export function parseRelayRegionSamples(
@@ -1226,25 +1088,9 @@ export function encodeNotificationsPatch(patch: HostNotificationsPatch): WireObj
 // ---------------------------------------------------------------------------
 
 export function parseIdleReleaseState(raw: unknown): IdleReleaseState {
-  const o = obj(raw) ?? {};
-  const rules: IdleReleaseRule[] = [];
-  if (Array.isArray(o.rules)) {
-    for (let i = 0; i < o.rules.length; i++) {
-      const r = obj(o.rules[i]);
-      if (r === undefined) continue;
-      rules.push({
-        id: optStr(r.id) ?? `rule-${i}`,
-        label: str(r.label) || str(r.name),
-        active: bool(r.active, true),
-      });
-    }
-  }
+  const rule = obj(obj(raw)?.rule);
+  if (rule === undefined) return {};
   return {
-    enabled: bool(o.enabled, true),
-    minutes: Math.round(num(o.minutes, 30)),
-    maxLive: optNum(o.maxLive),
-    liveCount: Math.max(0, Math.round(num(o.liveCount, 0))),
-    releasedCount: Math.max(0, Math.round(num(o.releasedCount, 0))),
-    rules,
+    rule: { outOfView: num(rule.outOfView, 0), inView: num(rule.inView, 0), limit: optNum(rule.limit) ?? null },
   };
 }
