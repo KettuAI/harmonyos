@@ -26,6 +26,7 @@ import {
   isBooleanOption,
   mentionQueryAt,
   modelLine,
+  modelNameOnly,
   replaceMentionQuery,
   shownEffortName,
   ultracodeOn,
@@ -524,6 +525,7 @@ export struct NewSessionComposer {
         }).flexShrink(0);
         ModelNameLine({
           words: this.modelChipWords(),
+          note: this.shownEffort(),
           nameWeight: FontWeight.Medium,
           nameColor: this.noModelSources() ? this.palette.warning : this.palette.ink,
           originColor: this.palette.threadMuted,
@@ -540,14 +542,6 @@ export struct NewSessionComposer {
           .height(18)
           .borderRadius(5)
           .backgroundColor(this.speedBadge() === 'ultrafast' ? this.palette.warningTint : this.palette.controlTint);
-        } else if (this.effortName().length > 0 && !ultracodeOn(this.config)) {
-          Text(this.effortName())
-            .fontSize(14)
-            .fontColor(this.palette.threadMuted)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .constraintSize({ maxWidth: 56 })
-            .flexShrink(0);
         }
         KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint }).flexShrink(0);
       }
@@ -568,17 +562,22 @@ export struct NewSessionComposer {
 
   private modelChipWords(): ModelWords {
     if (this.noModelSources()) {
-      return { source: '', upstream: '', name: providersThemesStrings(this.strings.language).providersNoModelSourcesBadge };
+      return modelNameOnly(providersThemesStrings(this.strings.language).providersNoModelSourcesBadge);
     }
     if (this.modelWords !== null) return this.modelWords;
     const agentName = this.agents.find((agent: LiveAgent): boolean => agent.id === this.agentId)?.name;
-    return { source: '', upstream: '', name: agentName ?? this.agentId };
+    return modelNameOnly(agentName ?? this.agentId);
   }
 
   /** The whole button for the screen reader, however much of it the space cuts. */
   private modelChipSpoken(): string {
     return [`${this.strings.nsModel}: ${modelLine(this.modelChipWords())}`, this.speedLabel(), this.effortName()]
       .filter((part: string): boolean => part.length > 0).join(', ');
+  }
+
+  /** The effort on the button, where neither a speed nor Ultracode stands in its place. */
+  private shownEffort(): string {
+    return this.speedBadge() === null && !ultracodeOn(this.config) ? this.effortName() : '';
   }
 
   private speedBadge(): string | null {

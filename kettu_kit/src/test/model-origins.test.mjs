@@ -3,10 +3,12 @@ import test from 'node:test';
 
 import {
   encodeProviderModelChoice,
+  fitModelLine,
   gatewayName,
   modelLine,
   modelWords,
   originText,
+  ranModel,
   readOwnModels,
   readProviderModels,
   resolveModelOrigins,
@@ -117,4 +119,53 @@ test('names a model of a provider kept by its value', () => {
   const own = [{ value: 'claude-opus-5-6', name: 'Claude Opus 5.6' }];
   assert.equal(modelWords(encodeProviderModelChoice('p3', 'claude-opus-5-6'), own,
     [provider('p3', 'Proxy', [{ id: 'claude-opus-5-6' }])]).name, 'Claude Opus 5.6');
+});
+
+test('names a model that ran by what its session offers, and by its ID when that is all there is', () => {
+  const magpie = provider('p1', 'Magpie', [
+    { id: 'opencode/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+    { id: 'workbuddy/deepseek-v4.1-flash', name: 'DeepSeek V4.1 Flash' },
+  ]);
+  const menu = {
+    choices: [
+      { value: 'default', name: 'Default (recommended)', modelId: 'claude-opus-5-5' },
+      { value: 'opus', name: 'Opus 5.5', modelId: 'claude-opus-5-5' },
+      { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+    ],
+    efforts: [{ value: 'high', name: 'High' }, { value: 'xhigh', name: 'Extra high' }],
+    providerId: 'p1', providers: [magpie], account: { kind: 'account', label: 'Claude Max' },
+  };
+  const line = (id, over = {}) => {
+    const { words, effort } = ranModel(id, { ...menu, ...over });
+    return [modelLine(words), effort];
+  };
+  assert.deepEqual(line('opencode/deepseek-v4.1-flash'), ['Magpie · opencode · DeepSeek V4.1 Flash', '']);
+  assert.deepEqual(line('workbuddy/deepseek-v4.1-flash-high'), ['Magpie · workbuddy · DeepSeek V4.1 Flash', 'High']);
+  assert.deepEqual(line(encodeProviderModelChoice('p1', 'opencode/deepseek-v4.1-flash'), { providerId: '' }),
+    ['Magpie · opencode · DeepSeek V4.1 Flash', '']);
+  assert.deepEqual(line('claude-opus-5-5-20261001'), ['Opus 5.5', '']);
+  assert.deepEqual(line('gemini-4-neon-xhigh'), ['Gemini 4 Neon', 'Extra high']);
+  assert.deepEqual(line('glm-5-high'), ['glm-5-high', '']);
+  assert.deepEqual(line('gemini-4-neon-high', { efforts: [] }), ['Gemini 4 Neon', 'high']);
+  assert.deepEqual(line('gemini-4-neon-max', { efforts: [] }), ['gemini-4-neon-max', '']);
+  assert.deepEqual(line('opencode/deepseek-v4.1-flash', { providerId: '' }), ['opencode/deepseek-v4.1-flash', '']);
+});
+
+test('cuts the source first, then leaves out the note, and keeps some of the upstream before the name', () => {
+  const slots = [
+    { part: 'source', width: 50, least: 40 }, { part: 'upstream', width: 60, least: 40 },
+    { part: 'name', width: 130, least: 40 }, { part: 'note', width: 30, least: 30 },
+  ];
+  const fit = (room, of = slots) => fitModelLine(of, room, 4);
+  assert.deepEqual(fit(282), [50, 60, 130, 30]);
+  assert.deepEqual(fit(275), [43, 60, 130, 30]);
+  // Less than a few letters of the source says nothing.
+  assert.deepEqual(fit(271), [0, 60, 130, 30]);
+  assert.deepEqual(fit(227), [0, 60, 130, 0]);
+  assert.deepEqual(fit(180), [0, 46, 130, 0]);
+  assert.deepEqual(fit(150), [0, 40, 106, 0]);
+  assert.deepEqual(fit(70), [0, 0, 70, 0]);
+  assert.deepEqual(fit(150, [slots[2], slots[3]]), [130, 0]);
+  assert.deepEqual(fit(150, [slots[0], slots[2]]), [0, 130]);
+  assert.deepEqual(fit(30, [{ part: 'agent', width: 60, least: 40 }]), [30]);
 });

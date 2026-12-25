@@ -634,9 +634,9 @@ import type { AnswerCheck } from '@kettu/kit';
 import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import {
-  decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords,
+  decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords, ranModel,
 } from '@kettu/kit';
-import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice } from '@kettu/kit';
+import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice, RanModel } from '@kettu/kit';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -7455,6 +7455,23 @@ export class AppStore {
     }
     if (typeof option?.value !== 'string' || option.value.length === 0) return null;
     return modelWords(option.value, choices, [], this.agentAccount(hostId, agentId));
+  }
+
+  /** Names a model that ran for a session, a turn's, a sub-agent's or a swarm member's, by that session's menus. */
+  ranModelOf(sessionId: string, id: string): RanModel {
+    const hostId = sessionId.slice(0, Math.max(0, sessionId.indexOf('/')));
+    const agentId = this.findSession(sessionId)?.agentId ?? '';
+    const config = this.getThread(sessionId).config ?? [];
+    const choicesOf = (category: string): ConfigChoice[] | undefined =>
+      config.find((c: SessionConfig): boolean => c.category === category && !isBooleanOption(c))?.choices;
+    const providerId = this.effectiveSessionProvider(sessionId)?.providerId ?? '';
+    return ranModel(id, {
+      choices: choicesOf('model') ?? this.startModelChoices(hostId, agentId),
+      efforts: choicesOf('thought_level') ?? [],
+      providerId,
+      providers: this.menuProviders(hostId, agentId, providerId),
+      account: this.agentAccount(hostId, agentId),
+    });
   }
 
   isOfficialDisabled(hostId: string, agentId: string): boolean {

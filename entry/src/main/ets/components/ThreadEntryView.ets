@@ -97,6 +97,7 @@ import {
   TurnFooter,
   UnknownEntryCard,
 } from './ThreadParityCards';
+import type { StepPickName } from './ThreadParityCards';
 import {
   ThreadArtifactCard,
   ThreadCarriedRefsView,
@@ -126,6 +127,8 @@ export struct ThreadEntryView {
   @Prop hostId: string = '';
   @Prop isSubagentSession: boolean = false;
   @Prop parentAgentName: string = '';
+  /** The names for the picks of a step check. */
+  @Prop pickNames: StepPickName[] = [];
   @Prop blobUrls: Record<string, string> = {};
   @Prop blobsRevision: number = 0;
   onEditFromHere: (entryId: string) => void = () => {};
@@ -314,6 +317,7 @@ export struct ThreadEntryView {
         StepCheckCard({
           toolTitle: this.row.entries[0].tool?.name ?? 'report_step',
           checkData: stepCheckDataOf(this.row.entries[0])!,
+          pickNames: this.pickNames,
           durationLabel: this.row.entries[0].tool?.durationMs !== undefined
             ? stepTime(this.row.entries[0].tool.durationMs, this.strings.language === 'zh-CN')
             : '',

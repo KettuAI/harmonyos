@@ -23,6 +23,7 @@ import type {
   SessionProviderView,
   SessionSummary,
   SessionViewer,
+  StepCheckPickItem,
   SwarmActivityCounts,
   SwarmPendingApproval,
   ThreadEntry,
@@ -50,6 +51,7 @@ import {
   needsRewindConfirmation,
   rawSessionIdOf,
   sessionContinuesAtOf,
+  stepCheckDataOf,
   AnswerPause,
   askedRequestOf,
   DockPlace,
@@ -123,6 +125,7 @@ import {
   BotWorkHeaderPill,
   ComputerUseLiveBanner,
 } from '../components/ThreadParityCards';
+import type { StepPickName } from '../components/ThreadParityCards';
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
@@ -1621,6 +1624,16 @@ export struct SessionDetailPage {
       kind === 'artifact' || kind === 'ref';
   }
 
+  /** Who the picks of a step check name, by the agents and the models of the session's computer. */
+  private stepPickNames(entry: ThreadEntry | undefined): StepPickName[] {
+    const hostId = this.resolvedHostId();
+    return (stepCheckDataOf(entry)?.picks ?? []).map((pick: StepCheckPickItem): StepPickName => ({
+      agent: this.store.agentDisplayName(hostId, pick.agentId),
+      model: pick.model !== undefined && pick.model.length > 0
+        ? this.store.modelWordsFor(hostId, pick.agentId, pick.model) : undefined,
+    }));
+  }
+
   private nonDuplicateCarriedRefs(entry: ThreadEntry | undefined): CarriedContentRef[] {
     if (entry === undefined || entry.carriedRefs === undefined || entry.carriedRefs.length === 0) return [];
     const hasImages = (entry.images?.length ?? 0) > 0 || (entry.imageBlobs?.length ?? 0) > 0;
@@ -1843,6 +1856,7 @@ export struct SessionDetailPage {
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     canFork: this.canForkSession(),
+                    pickNames: this.stepPickNames(row.entries[0]),
                     blobUrls: this.store.sessionBlobsByKey,
                     blobsRevision: this.store.sessionBlobsRevision,
                     onEnsureBlob: (hash: string): void => this.store.ensureSessionBlob(this.sessionId, hash),

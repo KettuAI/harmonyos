@@ -20,7 +20,7 @@ import {
   isBotChatOutsideGroup,
   isBotDefaultChat,
   isBotPermissionModeAllowed,
-  originText,
+  modelNameOnly,
   sessionFolderOf,
   utf8Encode,
 } from '@kettu/kit';
@@ -77,7 +77,7 @@ import { SurfacesPage } from './SurfacesPage';
 import { BOTTOM_INSET_KEY, SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
-import { ModelNameLine } from '../components/ComposerParts';
+import { ModelMenuItem, ModelNameLine } from '../components/ComposerParts';
 
 let botChatScreenSeq: number = 0;
 const LONG_PASTE_THRESHOLD: number = 10000;
@@ -461,11 +461,12 @@ export struct BotChatPage {
   }
 
   private firstModelWords(bot: BotView): ModelWords {
-    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : (bot.model ?? '');
+    const botModel = this.effectiveAgentId() === bot.agentId ? (bot.model ?? '') : '';
+    const activeModel = this.pickedModel.length > 0 ? this.pickedModel : botModel;
     if (activeModel.length > 0 && this.modelConfig() !== undefined) {
       return this.store.modelWordsFor(this.hostId, this.effectiveAgentId(), activeModel);
     }
-    return { source: '', upstream: '', name: this.store.agentNameForHost(this.hostId, this.effectiveAgentId()) };
+    return modelNameOnly(this.store.agentNameForHost(this.hostId, this.effectiveAgentId()));
   }
 
   private chatDisplayTitle(bot: BotView): string {
@@ -812,9 +813,8 @@ export struct BotChatPage {
   private FirstModelMenu() {
     Menu() {
       ForEach(this.store.hostAgentsByHost[this.hostId] ?? [], (agent: LiveAgent) => {
-        MenuItem({
-          content: (this.effectiveAgentId() === agent.id && this.pickedModel.length === 0 ? '✓ ' : '') + agent.name,
-        })
+        MenuItem(ModelMenuItem('', modelNameOnly(agent.name),
+          this.effectiveAgentId() === agent.id && this.pickedModel.length === 0, this.palette))
           .onClick((): void => {
             this.pickedAgentId = agent.id;
             this.pickedModel = '';
@@ -826,11 +826,7 @@ export struct BotChatPage {
         ForEach(
           this.store.startModelWords(this.hostId, agent.id),
           (choice: NamedModelChoice) => {
-            MenuItem({
-              content: (this.effectiveAgentId() === agent.id && this.pickedModel === choice.value ? '✓ ' : '') +
-                `${agent.name} · ${choice.words.name}`,
-              labelInfo: originText(choice.words),
-            })
+            MenuItem(ModelMenuItem(agent.name, choice.words, this.effectiveAgentId() === agent.id && this.pickedModel === choice.value, this.palette))
               .onClick((): void => {
                 this.pickedAgentId = agent.id;
                 this.pickedModel = choice.value;

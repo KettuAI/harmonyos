@@ -8,6 +8,7 @@
 import {
   computeTaskFlowLayout,
   computeTaskStepFacts,
+  modelNameOnly,
   TASK_FLOW_END_SIZE,
   workflowStepDisplayName,
 } from '@kettu/kit';
@@ -268,7 +269,7 @@ export struct TaskFlowchart {
   private stepModelWords(stepId: string, narrow: boolean): ModelWords {
     const pick = computeTaskStepFacts(this.taskView, stepId)?.pick;
     if (narrow || pick === undefined || pick.model === null || pick.model.length === 0) {
-      return { source: '', upstream: '', name: '' };
+      return modelNameOnly('');
     }
     return this.store.modelWordsFor(this.hostId, pick.agentId, pick.model);
   }

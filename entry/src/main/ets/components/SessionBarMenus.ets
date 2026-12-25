@@ -25,6 +25,7 @@ import {
   isSessionRunning,
   isWorktreeLive,
   menuPullRequestsOf,
+  modelNameOnly,
   panelBoardRunningCount,
   panelChangesDisplay,
   panelSubSessionsDisplay,
@@ -275,7 +276,7 @@ export struct SessionBarMenuLayer {
   }
 
   private headerModelWords(): ModelWords {
-    return this.modelWords ?? { source: '', upstream: '', name: this.summary?.model ?? '' };
+    return this.modelWords ?? modelNameOnly(this.summary?.model ?? '');
   }
 
   private headerTokens(): string {

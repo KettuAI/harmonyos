@@ -47,6 +47,11 @@ export interface ModelWords {
   name: string;
 }
 
+/** The words for one whose origin is not known, or needs no telling. */
+export function modelNameOnly(name: string): ModelWords {
+  return { source: '', upstream: '', name };
+}
+
 export interface NamedModelChoice {
   value: string;
   words: ModelWords;
@@ -364,5 +369,110 @@ export function modelWords(
   const chosen = decodeProviderModelChoice(value);
   if (chosen !== null) return providerModelWords(chosen.providerId, chosen.modelId, providers, choices);
   const own = namedModelChoices(choices, account).find((one: NamedModelChoice): boolean => one.value === value);
-  return own?.words ?? { source: '', upstream: '', name: value };
+  return own?.words ?? modelNameOnly(value);
+}
+
+// MARK: Models that ran
+
+/** What a session offers, by which the models that ran for it are named. */
+export interface RanModelMenu {
+  choices: ConfigChoice[];
+  /** The efforts an ID can end with, as in `gemini-4-neon-xhigh`. */
+  efforts: ConfigChoice[];
+  /** The provider the session runs on, or an empty string. */
+  providerId: string;
+  providers: HostModelProvider[];
+  account?: ModelAccount;
+}
+
+export interface RanModel {
+  words: ModelWords;
+  /** The effort the ID ends with, or an empty string. */
+  effort: string;
+}
+
+/** A model ID without a window in brackets or a release date, which one model has or has not. */
+function bareModelId(id: string): string {
+  return id.trim().replace(/\[[^\]]*\]$/, '').replace(/-\d{8}$/, '').toLowerCase();
+}
+
+function offeredModelWords(id: string, menu: RanModelMenu): ModelWords | null {
+  const bare = bareModelId(id);
+  const own = menu.choices.filter((choice: ConfigChoice): boolean => !isDefaultChoice(choice));
+  const choice = own.find((one: ConfigChoice): boolean => one.value === id || one.modelId === id) ??
+    own.find((one: ConfigChoice): boolean => one.modelId !== undefined && bareModelId(one.modelId) === bare) ??
+    own.find((one: ConfigChoice): boolean => bareModelId(one.value) === bare);
+  const chosen = decodeProviderModelChoice(choice?.value ?? id);
+  const provider = menu.providers.find((one: HostModelProvider): boolean =>
+    one.id === (chosen?.providerId ?? menu.providerId));
+  const ids: string[] = [chosen?.modelId ?? '', choice?.modelId ?? '', choice?.value ?? '', id].map(bareModelId);
+  const served = provider?.models.find((one: ProviderModel): boolean => ids.includes(bareModelId(one.id)));
+  if (provider !== undefined && served !== undefined) {
+    return providerModelWords(provider.id, served.id, menu.providers, menu.choices);
+  }
+  if (choice === undefined && chosen === null) return null;
+  return modelWords(choice?.value ?? id, menu.choices, menu.providers, menu.account);
+}
+
+/** Efforts an ID can end with when the session names none; `-max` is part of some models' names. */
+const EFFORT_ENDS: ConfigChoice[] = ['minimal', 'low', 'medium', 'high', 'xhigh']
+  .map((value: string): ConfigChoice => ({ value, name: value }));
+
+/** Names a model by the ID it ran under, which is all there is when the session offers none such. */
+export function ranModel(id: string, menu: RanModelMenu): RanModel {
+  const whole = offeredModelWords(id, menu);
+  if (whole !== null) return { words: whole, effort: '' };
+  for (const effort of menu.efforts.concat(EFFORT_ENDS)) {
+    const end = `-${effort.value.toLowerCase()}`;
+    if (id.length <= end.length || !id.toLowerCase().endsWith(end)) continue;
+    const words = offeredModelWords(id.slice(0, -end.length), menu);
+    if (words !== null) return { words, effort: effort.name };
+  }
+  return { words: modelNameOnly(id), effort: '' };
+}
+
+// MARK: One line in a narrow space
+
+/** The note stands after the name, as the effort does. */
+export type ModelLinePart = 'agent' | 'source' | 'upstream' | 'name' | 'note';
+
+/** A part of a model's line, with the dot after it. */
+export interface ModelLineSlot {
+  part: ModelLinePart;
+  /** What it takes whole. */
+  width: number;
+  /** What it takes cut to its first letters, fewer of which say nothing. */
+  least: number;
+}
+
+/**
+ * The width of each part in `room`, 0 for one left out. The source is cut first and then left out,
+ * then the note goes, then the upstream is cut, then the agent, and the name last.
+ */
+export function fitModelLine(slots: ModelLineSlot[], room: number, gap: number): number[] {
+  const widths = slots.map((slot: ModelLineSlot): number => slot.width);
+  const indexOf = (part: ModelLinePart): number => slots.findIndex((slot: ModelLineSlot): boolean => slot.part === part);
+  const over = (): number => {
+    const shown = widths.filter((width: number): boolean => width > 0);
+    const all = shown.reduce((sum: number, width: number): number => sum + width, gap * Math.max(0, shown.length - 1));
+    return all - room > 0.01 ? all - room : 0;
+  };
+  const cut = (part: ModelLinePart): void => {
+    const at = indexOf(part);
+    if (at >= 0) widths[at] = Math.max(Math.min(slots[at].least, widths[at]), widths[at] - over());
+  };
+  const leaveOut = (part: ModelLinePart): void => {
+    const at = indexOf(part);
+    if (at >= 0 && over() > 0) widths[at] = 0;
+  };
+  cut('source');
+  leaveOut('source');
+  leaveOut('note');
+  cut('upstream');
+  cut('agent');
+  cut('name');
+  if (over() === 0) return widths;
+  // There is room for one part only.
+  const last = indexOf('name') >= 0 ? indexOf('name') : indexOf('agent');
+  return slots.map((slot: ModelLineSlot, at: number): number => at === last ? Math.min(slot.width, Math.max(0, room)) : 0);
 }

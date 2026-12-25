@@ -1,15 +1,16 @@
 // Native quick-dispatch sheet for launching a scoped Bot work session on the Home Host
 // or any authorized paired remote computer — 1:1 port of Kettu for iOS BotQuickDispatchSheet.swift.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import {
   authorizedBotTargets,
   botPermissionCapInfo,
   botTargetId,
   compactBotPath,
   derivedBotTaskTitle,
+  modelNameOnly,
   normalizeBotHostId,
   normalizeBotProjectPath,
-  originText,
   unassignedRemoteBotHosts,
 } from '@kettu/kit';
 import type {
@@ -20,6 +21,7 @@ import type {
   BotPermissionCapInfo,
   BotRequest,
   BotView,
+  ModelWords,
   NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
@@ -37,6 +39,7 @@ import { BotAvatarView } from './BotAvatarView';
 import { BotMiniTag } from './BotBadges';
 import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
+import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
 
@@ -164,23 +167,22 @@ export struct BotQuickDispatchSheet {
     return sh.hostId ?? this.hostId;
   }
 
-  private agentSelectionLabel(): string {
-    const lb = this.liveBot();
-    const s = botStrings(this.lang);
+  private selectionWords(): ModelWords {
+    const bot = this.liveBot();
     if (this.customAgentId.length === 0) {
-      const agentName = this.store.agentNameForHost(this.hostId, lb.agentId);
-      if (lb.model !== undefined && lb.model.length > 0) {
-        const ml = this.store.modelLineFor(this.resolvedModelHostId(), lb.agentId, lb.model);
-        return this.lang === 'zh-CN' ? `Bot 默认 (${ml})` : `Bot default (${ml})`;
-      }
-      return this.lang === 'zh-CN' ? `Bot 默认 (${agentName})` : `Bot default (${agentName})`;
+      return bot.model !== undefined && bot.model.length > 0
+        ? this.store.modelWordsFor(this.resolvedModelHostId(), bot.agentId, bot.model)
+        : modelNameOnly(this.store.agentNameForHost(this.hostId, bot.agentId));
     }
-    const foundAgent = this.targetAgents().find((a: BotHostAgent): boolean => a.id === this.customAgentId);
-    const agentName = foundAgent?.name ?? this.store.agentNameForHost(this.resolvedModelHostId(), this.customAgentId);
     if (this.customModel.length > 0) {
-      return `${agentName} · ${this.store.modelLineFor(this.resolvedModelHostId(), this.customAgentId, this.customModel)}`;
+      return this.store.modelWordsFor(this.resolvedModelHostId(), this.customAgentId, this.customModel);
     }
-    return agentName.length > 0 ? agentName : s.useBotDefault;
+    return modelNameOnly(this.pickedAgentName());
+  }
+
+  private pickedAgentName(): string {
+    return this.targetAgents().find((agent: BotHostAgent): boolean => agent.id === this.customAgentId)?.name ??
+      this.store.agentNameForHost(this.resolvedModelHostId(), this.customAgentId);
   }
 
   private syncDefaultSelection(preserveCurrent: boolean): void {
@@ -330,22 +332,21 @@ export struct BotQuickDispatchSheet {
   @Builder
   private AgentPickerMenu() {
     Menu() {
-      MenuItem({ content: (this.customAgentId.length === 0 ? '✓ ' : '') + botStrings(this.lang).useBotDefault })
+      MenuItem(ModelMenuItem('', modelNameOnly(botStrings(this.lang).useBotDefault),
+        this.customAgentId.length === 0, this.palette))
         .onClick((): void => {
           this.customAgentId = '';
           this.customModel = '';
         });
       ForEach(this.targetAgents(), (agent: BotHostAgent) => {
-        MenuItem({ content: (this.customAgentId === agent.id && this.customModel.length === 0 ? '✓ ' : '') + `${agent.name} (${botStrings(this.lang).agentDefault})` })
+        MenuItem(ModelMenuItem('', modelNameOnly(`${agent.name} (${botStrings(this.lang).agentDefault})`),
+          this.customAgentId === agent.id && this.customModel.length === 0, this.palette))
           .onClick((): void => {
             this.customAgentId = agent.id;
             this.customModel = '';
           });
         ForEach(this.store.startModelWords(this.resolvedModelHostId(), agent.id), (c: NamedModelChoice) => {
-          MenuItem({
-            content: (this.customAgentId === agent.id && this.customModel === c.value ? '✓ ' : '') + `${agent.name} · ${c.words.name}`,
-            labelInfo: originText(c.words),
-          })
+          MenuItem(ModelMenuItem(agent.name, c.words, this.customAgentId === agent.id && this.customModel === c.value, this.palette))
             .onClick((): void => {
               this.customAgentId = agent.id;
               this.customModel = c.value;
@@ -898,20 +899,24 @@ export struct BotQuickDispatchSheet {
             .width('100%');
 
           Column({ space: 0 }) {
-            Row({ space: 12 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
               Text(botStrings(this.lang).agentAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink);
-              Blank();
-              Row({ space: 4 }) {
-                Text(this.agentSelectionLabel())
-                  .fontSize(scaledFont(13.5, this.store.textSizeIndex))
-                  .fontColor(this.palette.ink2)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint });
+                .fontColor(this.palette.ink)
+                .flexShrink(0);
+              Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
+                ModelNameLine({
+                  agentName: this.customModel.length > 0 ? this.pickedAgentName() : '',
+                  words: this.selectionWords(),
+                  note: this.customAgentId.length > 0 ? '' : (this.lang === 'zh-CN' ? 'Bot 默认' : 'Bot default'),
+                  textSize: scaledFont(13.5, this.store.textSizeIndex),
+                  nameColor: this.palette.ink2,
+                  originColor: this.palette.ink3,
+                }).flexShrink(1);
+                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
               }
-              .constraintSize({ maxWidth: '58%' })
+              .width('auto')
+              .flexShrink(1)
               .bindMenu(this.AgentPickerMenu);
             }
             .width('100%')

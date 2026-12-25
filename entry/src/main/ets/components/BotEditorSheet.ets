@@ -7,7 +7,7 @@ import {
   botAvatarPaperColor,
   defaultBotPalette,
   LEGACY_COMPATIBLE_BOT_AVATAR_PRESETS,
-  originText,
+  modelNameOnly,
   PERMISSION_SCOPE_LEVELS,
   resolveBotAvatarPreset,
   sanitizeBotHandleInput,
@@ -40,7 +40,7 @@ import type { BotStarterTemplate } from './BotBadges';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { KettuButton } from './KettuControls';
 import { KettuIcon } from './KettuIcon';
-import { ModelNameLine } from './ComposerParts';
+import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 
 @Component
 export struct BotEditorSheet {
@@ -151,7 +151,7 @@ export struct BotEditorSheet {
 
   private harnessModelWords(): ModelWords {
     if (this.model.length > 0) return this.store.modelWordsFor(this.targetHostId(), this.agentId, this.model);
-    return { source: '', upstream: '', name: this.store.agentNameForHost(this.targetHostId(), this.agentId) };
+    return modelNameOnly(this.store.agentNameForHost(this.targetHostId(), this.agentId));
   }
 
   private projectsSummaryLabel(): string {
@@ -292,16 +292,14 @@ export struct BotEditorSheet {
   private AgentModelMenu() {
     Menu() {
       ForEach(this.availableAgents(), (agent: LiveAgent) => {
-        MenuItem({ content: (this.agentId === agent.id && this.model.length === 0 ? '✓ ' : '') + `${agent.name} (${botStrings(this.lang).defaultLabel})` })
+        MenuItem(ModelMenuItem('', modelNameOnly(`${agent.name} (${botStrings(this.lang).defaultLabel})`),
+          this.agentId === agent.id && this.model.length === 0, this.palette))
           .onClick((): void => {
             this.agentId = agent.id;
             this.model = '';
           });
         ForEach(this.store.startModelWords(this.targetHostId(), agent.id), (choice: NamedModelChoice) => {
-          MenuItem({
-            content: (this.agentId === agent.id && this.model === choice.value ? '✓ ' : '') + `${agent.name} · ${choice.words.name}`,
-            labelInfo: originText(choice.words),
-          })
+          MenuItem(ModelMenuItem(agent.name, choice.words, this.agentId === agent.id && this.model === choice.value, this.palette))
             .onClick((): void => {
               this.agentId = agent.id;
               this.model = choice.value;
@@ -638,11 +636,11 @@ export struct BotEditorSheet {
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
             // Harness & model
-            Row({ space: 12 }) {
+            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
               Text(botStrings(this.lang).harnessAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
-                .fontColor(this.palette.ink);
-              Blank();
+                .fontColor(this.palette.ink)
+                .flexShrink(0);
               Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
                 ModelNameLine({
                   words: this.harnessModelWords(),
@@ -653,7 +651,7 @@ export struct BotEditorSheet {
                 KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
               }
               .width('auto')
-              .constraintSize({ maxWidth: '58%' })
+              .flexShrink(1)
               .bindMenu(this.AgentModelMenu);
             }
             .width('100%')

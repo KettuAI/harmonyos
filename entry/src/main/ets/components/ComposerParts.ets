@@ -1,49 +1,70 @@
 // Shared parts of the composer's floating menu cards, ported from Kettu for iOS
 // (MenuCard.swift, ComposerParts.swift, ComposerTray.swift): the folder marks, the tray item,
-// menu rows and rules, the segmented control and the agent online mark.
+// menu rows and rules, a model's line and menu row, the segmented control and the agent online mark.
 
 import { LengthMetrics, LengthMetricsUnit } from '@kit.ArkUI';
-import { modelLine } from '@kettu/kit';
-import type { ModelWords } from '@kettu/kit';
+import { fitModelLine, modelLine, originText } from '@kettu/kit';
+import type { ModelLinePart, ModelLineSlot, ModelWords } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 
 interface LinePart {
+  part: ModelLinePart;
   text: string;
   color: string;
   weight: FontWeight;
-  /** The part with the lowest rank is cut first. */
-  rank: number;
+  /** A dot between this part and the next, which stays when the part is cut. */
+  dot: boolean;
 }
 
 const PART_GAP: number = 4;
-/** Less room than this shows nothing of a part but its ellipsis. */
-const PART_MIN_WIDTH: number = 24;
+/** The letters a part that is cut keeps before the ellipsis. */
+const PART_LEAST: number = 3;
 
-/** Texts on one line, each as wide as it needs until the space ends, which it does by their rank. */
+/** The parts of a model's line, each a text and the dot after it, in the widths `fitModelLine` gives. */
 @Component
-struct RankedLine {
+struct FittedLine {
   @Prop parts: LinePart[] = [];
   @Prop textSize: number = 14;
 
+  private leastWidth(part: LinePart | undefined): number {
+    if (part === undefined) return 0;
+    const ui = this.getUIContext();
+    const size = ui.getMeasureUtils().measureTextSize({
+      textContent: `${part.text.slice(0, PART_LEAST)}…`, fontSize: this.textSize, fontWeight: part.weight, maxLines: 1,
+    });
+    return ui.px2vp(Number(size.width)) + 1;
+  }
+
   onMeasureSize(_self: GeometryInfo, children: Array<Measurable>, constraint: ConstraintSizeOptions): SizeResult {
-    const byRank = children.map((_child: Measurable, index: number): number => index)
-      .sort((a: number, b: number): number => (this.parts[b]?.rank ?? 0) - (this.parts[a]?.rank ?? 0));
-    let room = typeof constraint.maxWidth === 'number' ? constraint.maxWidth : Number.MAX_SAFE_INTEGER;
+    const measure = (child: number, width: number): SizeResult =>
+      children[child].measure({ minWidth: 0, maxWidth: width, minHeight: 0, maxHeight: constraint.maxHeight });
+    const whole = 10000;
+    const texts: number[] = [];
+    const dots: number[] = [];
+    for (let at = 0; at < children.length; at += 2) {
+      texts.push(measure(at, whole).width);
+      const dot = this.parts[at / 2]?.dot === true ? measure(at + 1, whole).width : 0;
+      dots.push(dot > 0 ? dot + PART_GAP : 0);
+    }
+    const slots = texts.map((width: number, at: number): ModelLineSlot =>
+      ({ part: this.parts[at]?.part ?? 'name', width: width + dots[at], least: this.leastWidth(this.parts[at]) + dots[at] }));
+    const room = typeof constraint.maxWidth === 'number' ? constraint.maxWidth : whole;
+    const fitted = fitModelLine(slots, room, PART_GAP);
     let width = 0;
     let height = 0;
-    for (const index of byRank) {
-      const gap = width > 0 ? PART_GAP : 0;
-      const free = width > 0 && room - gap < PART_MIN_WIDTH ? 0 : Math.max(0, room - gap);
-      const size = children[index].measure({ minWidth: 0, maxWidth: free, minHeight: 0, maxHeight: constraint.maxHeight });
+    for (let at = 0; at < fitted.length; at++) {
+      // A text measured to the width it was measured at is cut when that was rounded.
+      const free = fitted[at] >= slots[at].width ? texts[at] + 1 : fitted[at] - dots[at];
+      const size = measure(at * 2, Math.max(0, free));
+      const dot = measure(at * 2 + 1, fitted[at] > 0 && dots[at] > 0 ? dots[at] : 0);
       if (size.width <= 0) continue;
-      width += size.width + gap;
-      room -= size.width + gap;
+      width += size.width + (dot.width > 0 ? PART_GAP + dot.width : 0) + (width > 0 ? PART_GAP : 0);
       height = Math.max(height, size.height);
     }
-    return { width, height };
+    return { width: Math.min(width, room), height };
   }
 
   onPlaceChildren(self: GeometryInfo, children: Array<Layoutable>, _constraint: ConstraintSizeOptions): void {
@@ -56,65 +77,109 @@ struct RankedLine {
 
   build() {
     ForEach(this.parts, (part: LinePart) => {
-      Text(part.text)
-        .fontSize(this.textSize)
-        .fontWeight(part.weight)
-        .fontColor(part.color)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis });
-    }, (part: LinePart): string => `${part.rank}:${part.text}:${part.color}:${part.weight}:${this.textSize}`);
+      this.Part(part, part.text);
+      this.Part(part, part.dot ? '·' : '');
+    }, (part: LinePart): string =>
+      `${part.part}:${part.text}:${part.color}:${part.weight}:${part.dot}:${this.textSize}`);
+  }
+
+  @Builder
+  private Part(part: LinePart, text: string) {
+    Text(text)
+      .fontSize(this.textSize)
+      .fontWeight(part.weight)
+      .fontColor(part.color)
+      .maxLines(1)
+      .textOverflow({ overflow: TextOverflow.Ellipsis });
   }
 }
 
 /**
- * A model on one line: `source · upstream` muted before its name, and an agent before them. In a
- * narrow space the source is cut first, then the upstream, and the name last.
+ * A model on one line: `source · upstream` muted before its name, an agent before them and a note,
+ * such as the effort, after them. In a narrow space the source is cut first and then left out, next
+ * goes the note, then the upstream is cut, and the name last.
  */
 @Component
 export struct ModelNameLine {
   @Prop words: ModelWords;
   @Prop agentName: string = '';
+  @Prop note: string = '';
   @Prop textSize: number = 14;
   @Prop nameWeight: FontWeight = FontWeight.Normal;
   @Prop nameColor: string = '';
   @Prop originColor: string = '';
-  /** A dot before the name too, where its color does not set it apart. */
+  /** A dot before the name and the note too, where their color does not set them apart. */
   @Prop dotted: boolean = false;
 
   private lineParts(): LinePart[] {
-    const origin = [this.words.source, this.words.upstream].filter((text: string): boolean => text.length > 0);
     const parts: LinePart[] = [];
-    if (this.agentName.length > 0) {
-      parts.push({
-        text: this.words.name.length > 0 ? `${this.agentName} ·` : this.agentName,
-        color: this.nameColor,
-        weight: this.nameWeight,
-        rank: 2,
-      });
-    }
-    origin.forEach((text: string, index: number): void => {
-      const last = index === origin.length - 1;
-      parts.push({
-        text: !last || this.dotted ? `${text} ·` : text,
-        color: this.originColor,
-        weight: FontWeight.Normal,
-        rank: last && this.words.upstream.length > 0 ? 1 : 0,
-      });
-    });
-    if (this.words.name.length > 0) {
-      parts.push({ text: this.words.name, color: this.nameColor, weight: this.nameWeight, rank: 3 });
-    }
+    const add = (part: ModelLinePart, text: string, color: string, weight: FontWeight, dot: boolean): void => {
+      if (text.length > 0) parts.push({ part, text, color, weight, dot });
+    };
+    const named = this.words.name.length > 0;
+    add('agent', this.agentName, this.nameColor, this.nameWeight, named);
+    add('source', this.words.source, this.originColor, FontWeight.Normal, this.dotted || this.words.upstream.length > 0);
+    add('upstream', this.words.upstream, this.originColor, FontWeight.Normal, this.dotted);
+    add('name', this.words.name, this.nameColor, this.nameWeight, this.dotted && this.note.length > 0);
+    add('note', this.note, this.originColor, FontWeight.Normal, false);
     return parts;
   }
 
   build() {
     Row() {
-      RankedLine({ parts: this.lineParts(), textSize: this.textSize });
+      FittedLine({ parts: this.lineParts(), textSize: this.textSize });
     }
     .accessibilityGroup(true)
-    .accessibilityText([this.agentName, modelLine(this.words)]
+    .accessibilityText([this.agentName, modelLine(this.words), this.note]
       .filter((part: string): boolean => part.length > 0).join(' · '));
   }
+}
+
+/** A model's row in a system menu: its name, where it comes from under it, and a tick at the end. */
+@Component
+struct ModelMenuRow {
+  @Prop agentName: string = '';
+  @Prop words: ModelWords;
+  @Prop selected: boolean = false;
+  @Prop palette: ThemePalette;
+
+  private line(origin: string): string {
+    return [this.agentName, origin, this.words.name].filter((part: string): boolean => part.length > 0).join(' · ');
+  }
+
+  build() {
+    Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
+      Column({ space: 1 }) {
+        Text(this.line(''))
+          .fontSize(16)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (originText(this.words).length > 0) {
+          Text(originText(this.words))
+            .fontSize(12.5)
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+      }
+      .alignItems(HorizontalAlign.Start)
+      .flexShrink(1);
+      if (this.selected) {
+        KettuIcon({ icon: 'check', iconSize: 15, tint: this.palette.control }).flexShrink(0);
+      }
+    }
+    .constraintSize({ minWidth: 200, maxWidth: 340, minHeight: 48 })
+    .padding({ left: 16, right: 14, top: 7, bottom: 7 })
+    .accessibilityGroup(true)
+    .accessibilityText(this.line(originText(this.words)))
+    .accessibilitySelected(this.selected);
+  }
+}
+
+@Builder
+export function ModelMenuItem(agentName: string, words: ModelWords, selected: boolean, palette: ThemePalette) {
+  ModelMenuRow({ agentName, words, selected, palette });
 }
 
 /** A project's folder in the system's two blues, with a white git-branch mark for repos. */

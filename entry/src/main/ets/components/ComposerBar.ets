@@ -22,6 +22,7 @@ import {
   isBooleanOption,
   mentionQueryAt,
   modelLine,
+  modelNameOnly,
   previewSuggestionText,
   PromptSuggestionState,
   replaceMentionQuery,
@@ -575,16 +576,21 @@ export struct ComposerBar {
 
   private modelChipWords(): ModelWords {
     if (this.noModelSourcesActive()) {
-      return { source: '', upstream: '', name: providersThemesStrings(this.strings.language).providersNoModelSourcesBadge };
+      return modelNameOnly(providersThemesStrings(this.strings.language).providersNoModelSourcesBadge);
     }
     if (this.modelWords !== null) return this.modelWords;
-    return { source: '', upstream: '', name: this.modelOption() === undefined ? this.session.agentName : this.session.model };
+    return modelNameOnly(this.modelOption() === undefined ? this.session.agentName : this.session.model);
   }
 
   /** The whole button for the screen reader, however much of it the space cuts. */
   private modelChipSpoken(): string {
     return [`${sessionStrings(this.strings.language).model}: ${modelLine(this.modelChipWords())}`, this.speedLabel(), this.effortName()]
       .filter((part: string): boolean => part.length > 0).join(', ');
+  }
+
+  /** The effort on the button, where neither a speed nor Ultracode stands in its place. */
+  private shownEffort(): string {
+    return this.speedBadge() === null && !ultracodeOn(this.config()) ? this.effortName() : '';
   }
 
   private speedBadge(): string | null {
@@ -1347,6 +1353,7 @@ export struct ComposerBar {
       }).flexShrink(0);
       ModelNameLine({
         words: this.modelChipWords(),
+        note: this.shownEffort(),
         nameWeight: FontWeight.Medium,
         nameColor: this.noModelSourcesActive() ? this.palette.warning : this.palette.ink,
         originColor: this.palette.threadMuted,
@@ -1363,14 +1370,6 @@ export struct ComposerBar {
         .height(18)
         .borderRadius(5)
         .backgroundColor(this.speedBadge() === 'ultrafast' ? this.palette.warningTint : this.palette.controlTint);
-      } else if (this.effortName().length > 0 && !ultracodeOn(this.config())) {
-        Text(this.effortName())
-          .fontSize(14)
-          .fontColor(this.palette.threadMuted)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .constraintSize({ maxWidth: 56 })
-          .flexShrink(0);
       }
       KettuIcon({ icon: 'chevron-down', iconSize: 14, tint: this.palette.threadFaint }).flexShrink(0);
     }

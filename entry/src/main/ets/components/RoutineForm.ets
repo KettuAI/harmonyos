@@ -7,6 +7,7 @@
 
 import {
   modelLine,
+  modelNameOnly,
   originText,
   showingConfigOptions,
 } from '@kettu/kit';
@@ -131,7 +132,7 @@ export struct RoutineWhereRows {
 
   private pickedModelWords(): ModelWords {
     const picked = optionValue(this.options, this.modelConfig()?.id ?? '');
-    if (picked.length === 0) return { source: '', upstream: '', name: routineCopy(this.lang).fieldDefault };
+    if (picked.length === 0) return modelNameOnly(routineCopy(this.lang).fieldDefault);
     return this.store.modelWordsFor(this.hostId, this.agentId, picked);
   }
 
@@ -139,7 +140,7 @@ export struct RoutineWhereRows {
   private choiceWords(cfg: SessionConfig): NamedModelChoice[] {
     if (cfg.category === 'model') return this.store.startModelWords(this.hostId, this.agentId);
     return cfg.choices.map((ch: ConfigChoice): NamedModelChoice => {
-      const row: NamedModelChoice = { value: ch.value, words: { source: '', upstream: '', name: ch.name } };
+      const row: NamedModelChoice = { value: ch.value, words: modelNameOnly(ch.name) };
       return row;
     });
   }

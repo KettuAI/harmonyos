@@ -4,6 +4,7 @@
 // the foot about the chosen model. More models and Switch agent are levels inside the card;
 // choosing a model or an agent closes it.
 
+import { LengthMetrics } from '@kit.ArkUI';
 import type {
   BoundModelProvider,
   ConfigChoice,
@@ -663,18 +664,18 @@ export struct ModelMenuCard {
         .width(20);
       Column({ space: 1 }) {
         Row({ space: 10 }) {
-          Row({ space: 4 }) {
+          Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
             Text(entry.title)
               .fontSize(scaledFont(15, this.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(entry.disabled ? this.palette.ink3 : this.palette.ink)
               .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis });
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .flexShrink(1);
             if (this.selectedId() === entry.id) {
-              KettuIcon({ icon: 'check', iconSize: 12, tint: this.palette.control });
+              KettuIcon({ icon: 'check', iconSize: 12, tint: this.palette.control }).flexShrink(0);
             }
           }
-          .alignItems(VerticalAlign.Center)
           .layoutWeight(1);
           this.RowRating(entry);
         }

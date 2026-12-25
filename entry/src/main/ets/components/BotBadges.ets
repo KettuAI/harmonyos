@@ -6,6 +6,7 @@ import {
   botChannelTitle,
   botTargetDisplayName,
   isBotRequestWorking,
+  modelNameOnly,
   standardBotLimits,
 } from '@kettu/kit';
 import type {
@@ -310,7 +311,7 @@ export function botStatusSubtitle(
 /** The words for a Bot's own model, or its agent's name while it takes the agent's default. */
 export function botModelWords(bot: BotView, store: AppStore, hostId: string): ModelWords {
   if (bot.model !== undefined && bot.model.length > 0) return store.modelWordsFor(hostId, bot.agentId, bot.model);
-  return { source: '', upstream: '', name: store.agentNameForHost(hostId, bot.agentId) };
+  return modelNameOnly(store.agentNameForHost(hostId, bot.agentId));
 }
 
 @Component
