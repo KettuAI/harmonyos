@@ -4524,10 +4524,11 @@ export class LiveSessions {
     if (request.method === 'sessions.idleRelease') {
       return { idleRelease: parseIdleReleaseState(result) };
     }
-    if (request.method === 'diagnostics.status' || request.method === 'diagnostics.startRecording' ||
-      request.method === 'diagnostics.clearVerbose') {
+    if (request.method === 'diagnostics.status' || request.method === 'diagnostics.startRecording') {
       return { diagnosticsStatus: parseHostDiagnosticsStatus(result) };
     }
+    // The computer only says that it is done.
+    if (request.method === 'diagnostics.clearVerbose') return {};
     if (request.method === 'diagnostics.stopRecording') {
       const stopped = parseDiagnosticsStopResult(result);
       return { diagnosticsStopResult: stopped, diagnosticsStatus: stopped.status };

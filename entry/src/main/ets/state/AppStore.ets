@@ -848,6 +848,9 @@ interface AnswerOutcome {
   failure?: string;
 }
 
+/** The computer takes a day at most, so this leaves room for a phone whose clock runs ahead. */
+const VERBOSE_MS: number = 24 * 60 * 60 * 1000 - 10 * 60 * 1000;
+
 @Observed
 export class AppStore {
   themePreference: ThemePreference = 'system';
@@ -10697,7 +10700,12 @@ export class AppStore {
     return res.hostSettings;
   }
 
+  /** Empty goes back to the computer's own shell. */
   async setHostShellPath(hostId: string, shellPath: string): Promise<void> {
+    if (shellPath.length === 0) {
+      await this.updateHostSettingsPatch(hostId, { terminal: { shellPath: null } });
+      return;
+    }
     const client = this.requireHostClient(hostId);
     await client.call(client.wire.setShellPath(shellPath));
     await client.call(client.wire.getHostSettings()).catch((): void => {});
@@ -10734,19 +10742,14 @@ export class AppStore {
     return res.diagnosticsStopResult;
   }
 
-  async clearDiagnosticsVerbose(hostId: string): Promise<HostDiagnosticsStatus | undefined> {
+  /** Deletes the detailed records the computer has kept. It refuses while it still keeps them. */
+  async clearDiagnosticsVerbose(hostId: string): Promise<void> {
     const client = this.requireHostClient(hostId);
-    const res = await client.call(client.wire.diagnosticsClearVerbose());
-    return res.diagnosticsStatus;
+    await client.call(client.wire.diagnosticsClearVerbose());
   }
 
   async setDiagnosticsVerbose(hostId: string, verbose: boolean): Promise<void> {
-    if (verbose) {
-      await this.updateHostSettingsPatch(hostId, { diagnostics: { verbose: true } });
-    } else {
-      await this.clearDiagnosticsVerbose(hostId);
-    }
-    await this.refreshHostDiagnostics(hostId).catch((): void => {});
+    await this.updateHostSettingsPatch(hostId, { diagnostics: { verboseUntil: verbose ? Date.now() + VERBOSE_MS : null } });
   }
 
   async restartHostNormally(hostId: string): Promise<void> {

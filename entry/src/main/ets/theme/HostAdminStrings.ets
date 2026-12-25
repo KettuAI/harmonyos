@@ -128,8 +128,6 @@ export interface HostAdminStrings {
   proxyDirect: string;
   proxyCustom: string;
   proxyUrlPlaceholder: string;
-  mcpSectionTitle: string;
-  mcpEnabledLabel: string;
   dangerZoneTitle: string;
   removeAllSessions: string;
   removeAllSessionsConfirm: string;
@@ -230,7 +228,6 @@ export interface HostAdminStrings {
   updateOffPkg: string;
   updateManualDaemon: string;
   updateLinkOnly: string;
-  updateAutoDownload: string;
   updateChannelLabel: string;
   updateReleaseNotes: string;
 
@@ -374,13 +371,30 @@ export interface HostAdminStrings {
   generalPromptSuggestionsHint: string;
   generalDefaultAgent: string;
   generalShellPath: string;
-  generalLightModel: string;
   generalIdleRelease: string;
   generalIdleMinutes: string;
   generalGitSection: string;
-  generalDefaultBranch: string;
   generalWorktreeDir: string;
-  generalUsageAlerts: string;
+  generalLastUsedAgent: string;
+  generalIdleAuto: string;
+  generalIdleCustom: string;
+  generalIdleNever: string;
+  generalIdleRule: string;
+  generalShellOwn: string;
+  generalWorktreeBeside: string;
+  generalShellHint: string;
+  generalWorktreeHint: string;
+  generalSaved: string;
+  generalNotSaved: string;
+  generalRefused: string;
+  generalOnComputerOnly: string;
+  generalOn: string;
+  generalOff: string;
+  updateAutomatic: string;
+  updateAutomaticDownload: string;
+  updateAutomaticRestart: string;
+  updateAutomaticNotify: string;
+  updateAutomaticOff: string;
   generalCloudEnabled: string;
   generalWorkflowsEnabled: string;
 
@@ -589,8 +603,6 @@ const EN: HostAdminStrings = {
   proxyDirect: 'Direct',
   proxyCustom: 'Custom URL',
   proxyUrlPlaceholder: 'http://127.0.0.1:7890',
-  mcpSectionTitle: 'Kettu MCP server',
-  mcpEnabledLabel: 'Expose Kettu tools via MCP',
   dangerZoneTitle: 'Danger zone',
   removeAllSessions: 'Remove all sessions',
   removeAllSessionsConfirm: 'Permanently delete every session stored on this computer?',
@@ -689,7 +701,6 @@ const EN: HostAdminStrings = {
   updateOffPkg: 'Managed by package manager',
   updateManualDaemon: 'Run `kettu update` on this daemon',
   updateLinkOnly: 'Manual installer download',
-  updateAutoDownload: 'Auto-download updates',
   updateChannelLabel: 'Release channel',
   updateReleaseNotes: 'Release notes',
 
@@ -829,14 +840,31 @@ const EN: HostAdminStrings = {
   generalPromptSuggestions: 'Prompt suggestions',
   generalPromptSuggestionsHint: 'Suggest the next message after an agent reply.',
   generalDefaultAgent: 'Default agent',
-  generalShellPath: 'Shell PATH override',
-  generalLightModel: 'Lightweight model',
+  generalShellPath: 'Terminal shell',
   generalIdleRelease: 'Idle session release',
   generalIdleMinutes: 'Idle timeout (minutes)',
   generalGitSection: 'Git & Worktrees',
-  generalDefaultBranch: 'Default branch',
   generalWorktreeDir: 'Worktree folder',
-  generalUsageAlerts: 'Plan limit alerts',
+  generalLastUsedAgent: 'Last used',
+  generalIdleAuto: 'Automatic',
+  generalIdleCustom: "Computer's own values",
+  generalIdleNever: 'Never',
+  generalIdleRule: 'After {out} min out of view, or {in} min idle in view',
+  generalShellOwn: "The computer's own shell",
+  generalWorktreeBeside: 'Next to each project',
+  generalShellHint: 'The program the terminal starts, such as /bin/zsh.',
+  generalWorktreeHint: 'Where new worktrees go, such as /Users/me/worktrees.',
+  generalSaved: 'Saved',
+  generalNotSaved: 'Not saved: {fields}',
+  generalRefused: 'The computer refused it without saying why.',
+  generalOnComputerOnly: 'Change it on the computer.',
+  generalOn: 'On',
+  generalOff: 'Off',
+  updateAutomatic: 'Automatic updates',
+  updateAutomaticDownload: 'Download, install on quit',
+  updateAutomaticRestart: 'Download, install when I restart',
+  updateAutomaticNotify: 'Ask before downloading',
+  updateAutomaticOff: 'Off',
   generalCloudEnabled: 'Kettu Cloud features',
   generalWorkflowsEnabled: 'Enable Workflows',
 
@@ -1044,8 +1072,6 @@ const ZH: HostAdminStrings = {
   proxyDirect: '直连',
   proxyCustom: '自定义地址',
   proxyUrlPlaceholder: 'http://127.0.0.1:7890',
-  mcpSectionTitle: 'Kettu MCP 服务',
-  mcpEnabledLabel: '通过 MCP 提供 Kettu 工具',
   dangerZoneTitle: '危险操作',
   removeAllSessions: '清除全部会话',
   removeAllSessionsConfirm: '确定永久删除此电脑上的所有会话记录？',
@@ -1144,7 +1170,6 @@ const ZH: HostAdminStrings = {
   updateOffPkg: '由包管理器维护',
   updateManualDaemon: '请在该主机终端运行 kettu update',
   updateLinkOnly: '需手动下载安装包',
-  updateAutoDownload: '自动下载更新',
   updateChannelLabel: '更新通道',
   updateReleaseNotes: '更新日志',
 
@@ -1284,14 +1309,31 @@ const ZH: HostAdminStrings = {
   generalPromptSuggestions: '下一条消息建议',
   generalPromptSuggestionsHint: '智能体回复后预测你可能要发送的下一条消息。',
   generalDefaultAgent: '默认智能体',
-  generalShellPath: 'Shell PATH 覆盖',
-  generalLightModel: '轻量辅助模型',
+  generalShellPath: '终端 Shell',
   generalIdleRelease: '空闲会话自动释放',
   generalIdleMinutes: '空闲时长（分钟）',
   generalGitSection: 'Git 与 Worktree',
-  generalDefaultBranch: '默认分支',
   generalWorktreeDir: 'Worktree 目录',
-  generalUsageAlerts: '用量配额提醒',
+  generalLastUsedAgent: '上次用的',
+  generalIdleAuto: '自动',
+  generalIdleCustom: '按电脑上设的时间',
+  generalIdleNever: '从不',
+  generalIdleRule: '离开视图 {out} 分钟后，或在视图中空闲 {in} 分钟后',
+  generalShellOwn: '电脑自己的 Shell',
+  generalWorktreeBeside: '放在各项目旁边',
+  generalShellHint: '终端启动的程序，例如 /bin/zsh。',
+  generalWorktreeHint: '新的 Worktree 放在这里，例如 /Users/me/worktrees。',
+  generalSaved: '已保存',
+  generalNotSaved: '没有保存：{fields}',
+  generalRefused: '电脑拒绝了，没有说明原因。',
+  generalOnComputerOnly: '请在电脑上更改。',
+  generalOn: '已开启',
+  generalOff: '已关闭',
+  updateAutomatic: '自动更新',
+  updateAutomaticDownload: '自动下载，退出时安装',
+  updateAutomaticRestart: '自动下载，重启时安装',
+  updateAutomaticNotify: '下载前先问我',
+  updateAutomaticOff: '关闭',
   generalCloudEnabled: 'Kettu 云端功能',
   generalWorkflowsEnabled: '启用工作流',
 
