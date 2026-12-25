@@ -143,7 +143,7 @@ export interface ProvidersThemesCopy {
   sshServerDetailTitle: string;
   sshProbeVerify: string;
   sshProbing: string;
-  sshAliasLabel: string;
+  sshNameLabel: string;
   sshHostLabel: string;
   sshPortLabel: string;
   sshUsernameLabel: string;
@@ -180,6 +180,27 @@ export interface ProvidersThemesCopy {
   sshAuditExported: string;
   sshAuditEmpty: string;
   sshAuditFilterAll: string;
+  sshLoadFailed: string;
+  sshPortInvalid: string;
+  sshConfigSignIn: string;
+  sshCheckSignInFailed: string;
+  sshCheckGitOnly: string;
+  sshCheckUnreachable: string;
+  sshCheckFailed: string;
+  sshCheckEmpty: string;
+  sshCredKeyFile: string;
+  sshCredKeyFilePath: string;
+  sshCredPasswordPlaceholder: string;
+  sshCredSocketPath: string;
+  sshAgentSystem: string;
+  sshAgentCustom: string;
+  sshAuditGrant: string;
+  sshAuditRevoke: string;
+  sshAuditReadFile: string;
+  sshAuditExec: string;
+  sshAuditListPorts: string;
+  sshAuditPortForward: string;
+  sshAuditBlocked: string;
 
   // Cloud Sync
   syncTitle: string;
@@ -259,11 +280,11 @@ export interface ProvidersThemesCopy {
   remoteEnabledTitle: string;
   remoteEnabledSub: string;
   remoteHostNameLabel: string;
-  remoteAllowTerminal: string;
-  remoteAllowTerminalSub: string;
   remoteDiscoverable: string;
   remoteDiscoverableSub: string;
   remotePreventSleep: string;
+  remotePreventSleepAc: string;
+  remotePreventSleepAlways: string;
   remotePreventSleepSub: string;
   remoteOfficialRelay: string;
   remoteOwnRelay: string;
@@ -272,7 +293,7 @@ export interface ProvidersThemesCopy {
   remoteDirectToggle: string;
   remoteLanWebToggle: string;
   remoteDirectPortLabel: string;
-  remoteDirectPortInvalid: string;
+  remoteDirectPortAuto: string;
   remoteDirectAddressesLabel: string;
   remoteForwardsSection: string;
   remoteAllowForwards: string;
@@ -282,16 +303,6 @@ export interface ProvidersThemesCopy {
   remoteInboxSection: string;
   remoteInboxRequireConfirm: string;
   remoteDangerSection: string;
-  remoteResetBtn: string;
-  remoteGuardTitle: string;
-  remoteGuardConfirmBtn: string;
-  remoteGuardDisableRemote: string;
-  remoteGuardDisableRelay: string;
-  remoteGuardDisableOwnRelay: string;
-  remoteGuardDisableDirect: string;
-  remoteGuardChangePort: string;
-  remoteGuardReset: string;
-  remoteGuardRemoveThisDevice: string;
 
   // Computers & You Parity
   localNetworkLabel: string;
@@ -305,7 +316,6 @@ export interface ProvidersThemesCopy {
   sessionTitlesLabel: string;
   sessionTitlesSub: string;
   hostAddedTitle: string;
-  hostAddedNamePlaceholder: string;
   hostAddedNotifySection: string;
   hostAddedDone: string;
   agentExpiredBanner: string;
@@ -473,7 +483,7 @@ const EN: ProvidersThemesCopy = {
   sshServerDetailTitle: 'SSH Server',
   sshProbeVerify: 'Probe & verify host key',
   sshProbing: 'Probing…',
-  sshAliasLabel: 'Alias',
+  sshNameLabel: 'Name',
   sshHostLabel: 'Host',
   sshPortLabel: 'Port',
   sshUsernameLabel: 'Username',
@@ -501,15 +511,36 @@ const EN: ProvidersThemesCopy = {
   sshCredPassword: 'Password',
   sshCredKey: 'Private key',
   sshCredAgent: 'SSH agent',
-  sshCredSecretPlaceholder: 'Paste private key or password…',
+  sshCredSecretPlaceholder: 'Paste private key…',
   sshCredPassphrasePlaceholder: 'Key passphrase (optional)',
   sshCredRotateHint: 'Leave secret empty to keep the existing encrypted credential.',
   sshAuditTitle: 'SSH Audit Log',
   sshAuditSearchPlaceholder: 'Filter by server, command, or agent…',
-  sshAuditExport: 'Copy JSONL',
+  sshAuditExport: 'Copy whole log',
   sshAuditExported: 'Copied audit log JSONL',
   sshAuditEmpty: 'No SSH audit records match this filter.',
   sshAuditFilterAll: 'All',
+  sshLoadFailed: 'Couldn’t read this computer’s SSH servers',
+  sshPortInvalid: 'The port has to be a number from 1 to 65535.',
+  sshConfigSignIn: 'The computer’s SSH config',
+  sshCheckSignInFailed: 'Sign-in failed',
+  sshCheckGitOnly: 'Git only',
+  sshCheckUnreachable: 'Unreachable',
+  sshCheckFailed: 'Check failed',
+  sshCheckEmpty: 'The computer checked nothing. Refresh the list and try again.',
+  sshCredKeyFile: 'Key file',
+  sshCredKeyFilePath: 'Path of the key on the computer, like ~/.ssh/id_ed25519',
+  sshCredPasswordPlaceholder: 'Password',
+  sshCredSocketPath: 'Agent socket path on the computer',
+  sshAgentSystem: 'System',
+  sshAgentCustom: 'Custom',
+  sshAuditGrant: 'Access given',
+  sshAuditRevoke: 'Access taken back',
+  sshAuditReadFile: 'File read',
+  sshAuditExec: 'Command',
+  sshAuditListPorts: 'Ports listed',
+  sshAuditPortForward: 'Port forward',
+  sshAuditBlocked: 'Blocked',
 
   syncTitle: 'Cloud Sync',
   syncStatusCardTitle: 'End-to-End Encrypted Sync',
@@ -585,11 +616,11 @@ const EN: ProvidersThemesCopy = {
   remoteEnabledTitle: 'Remote access',
   remoteEnabledSub: 'Allow paired phones and browsers to connect to this computer.',
   remoteHostNameLabel: 'Computer name',
-  remoteAllowTerminal: 'Allow remote terminals',
-  remoteAllowTerminalSub: 'Let paired devices open interactive shell terminals on this computer.',
   remoteDiscoverable: 'Discoverable on account',
   remoteDiscoverableSub: 'Let your other signed-in devices find this computer automatically.',
   remotePreventSleep: 'Prevent idle sleep',
+  remotePreventSleepAc: 'When plugged in',
+  remotePreventSleepAlways: 'Always',
   remotePreventSleepSub: 'Keep this computer awake while remote sessions are active.',
   remoteOfficialRelay: 'Kettu Relay',
   remoteOwnRelay: 'Own relay',
@@ -597,8 +628,8 @@ const EN: ProvidersThemesCopy = {
   remoteDirectSection: 'Direct Connections',
   remoteDirectToggle: 'Direct connections',
   remoteLanWebToggle: 'Local network web client',
-  remoteDirectPortLabel: 'TCP port (1024–65535)',
-  remoteDirectPortInvalid: 'Port must be between 1024 and 65535 (or 0 for automatic).',
+  remoteDirectPortLabel: 'TCP port',
+  remoteDirectPortAuto: 'Automatic',
   remoteDirectAddressesLabel: 'Advertised addresses',
   remoteForwardsSection: 'Port Tunnels',
   remoteAllowForwards: 'Allow port tunnels',
@@ -608,16 +639,6 @@ const EN: ProvidersThemesCopy = {
   remoteInboxSection: 'File Inbox',
   remoteInboxRequireConfirm: 'Confirm before saving files',
   remoteDangerSection: 'Reset',
-  remoteResetBtn: 'Reset remote access…',
-  remoteGuardTitle: 'This change may disconnect this phone',
-  remoteGuardConfirmBtn: 'Continue anyway',
-  remoteGuardDisableRemote: 'Turning off remote access will immediately disconnect this phone. You will need physical access to the computer to turn it back on.',
-  remoteGuardDisableRelay: 'This phone is currently connected through Kettu Relay (or has no other enabled transport). Turning it off may disconnect you.',
-  remoteGuardDisableOwnRelay: 'This phone is currently connected through your own relay (or has no other enabled transport). Turning it off may disconnect you.',
-  remoteGuardDisableDirect: 'This phone is currently connected directly over the local network (or has no other enabled transport). Turning it off may disconnect you.',
-  remoteGuardChangePort: 'You are currently connected over a direct port. Changing the TCP port will drop this connection while the host rebinds.',
-  remoteGuardReset: 'Resetting remote access regenerates this computer’s identity key and unpairs every device, including this phone.',
-  remoteGuardRemoveThisDevice: 'Removing this phone revokes its pairing immediately. You will need to pair again from the computer.',
 
   localNetworkLabel: 'Local network',
   liveBadge: 'Live',
@@ -629,8 +650,7 @@ const EN: ProvidersThemesCopy = {
   defaultAgentFooter: 'Used when starting a new session on this computer unless you pick another agent.',
   sessionTitlesLabel: 'Generate session titles',
   sessionTitlesSub: 'Automatically summarize new sessions with a short title.',
-  hostAddedTitle: 'Name this computer',
-  hostAddedNamePlaceholder: 'e.g. Studio Mac',
+  hostAddedTitle: 'Computer added',
   hostAddedNotifySection: 'Notifications from this computer',
   hostAddedDone: 'Finish setup',
   agentExpiredBanner: 'Sign-in expired. Re-authenticate on this computer or sign in again below.',
@@ -798,7 +818,7 @@ const ZH: ProvidersThemesCopy = {
   sshServerDetailTitle: 'SSH 服务器',
   sshProbeVerify: '探测并验证主机指纹',
   sshProbing: '探测中…',
-  sshAliasLabel: '别名',
+  sshNameLabel: '名称',
   sshHostLabel: '主机地址',
   sshPortLabel: '端口',
   sshUsernameLabel: '用户名',
@@ -826,15 +846,36 @@ const ZH: ProvidersThemesCopy = {
   sshCredPassword: '密码',
   sshCredKey: '私钥',
   sshCredAgent: 'SSH Agent',
-  sshCredSecretPlaceholder: '粘贴私钥内容或密码…',
+  sshCredSecretPlaceholder: '粘贴私钥内容…',
   sshCredPassphrasePlaceholder: '私钥口令（可选）',
   sshCredRotateHint: '留空则保留现有加密凭据不变。',
   sshAuditTitle: 'SSH 审计日志',
   sshAuditSearchPlaceholder: '按服务器、命令或智能体筛选…',
-  sshAuditExport: '复制 JSONL',
+  sshAuditExport: '复制全部日志',
   sshAuditExported: '已复制审计日志 JSONL',
   sshAuditEmpty: '没有符合筛选条件的 SSH 审计记录。',
   sshAuditFilterAll: '全部',
+  sshLoadFailed: '读不到这台电脑的 SSH 服务器',
+  sshPortInvalid: '端口要填 1 到 65535 之间的数字。',
+  sshConfigSignIn: '用电脑的 SSH 配置',
+  sshCheckSignInFailed: '登录失败',
+  sshCheckGitOnly: '仅限 Git',
+  sshCheckUnreachable: '连不上',
+  sshCheckFailed: '检查失败',
+  sshCheckEmpty: '电脑没有检查任何服务器，请刷新列表后再试。',
+  sshCredKeyFile: '密钥文件',
+  sshCredKeyFilePath: '密钥在电脑上的路径，如 ~/.ssh/id_ed25519',
+  sshCredPasswordPlaceholder: '密码',
+  sshCredSocketPath: '代理套接字在电脑上的路径',
+  sshAgentSystem: '系统',
+  sshAgentCustom: '自定义',
+  sshAuditGrant: '授予访问',
+  sshAuditRevoke: '收回访问',
+  sshAuditReadFile: '读取文件',
+  sshAuditExec: '运行命令',
+  sshAuditListPorts: '查看端口',
+  sshAuditPortForward: '端口转发',
+  sshAuditBlocked: '已拦截',
 
   syncTitle: '云同步',
   syncStatusCardTitle: '端到端加密同步',
@@ -910,11 +951,11 @@ const ZH: ProvidersThemesCopy = {
   remoteEnabledTitle: '远程访问',
   remoteEnabledSub: '允许已配对的手机与浏览器连接此电脑。',
   remoteHostNameLabel: '电脑名称',
-  remoteAllowTerminal: '允许远程终端',
-  remoteAllowTerminalSub: '允许已配对设备在此电脑打开交互式终端。',
   remoteDiscoverable: '同账号自动发现',
   remoteDiscoverableSub: '允许登录同一账号的其他设备自动发现此电脑。',
   remotePreventSleep: '防止闲置休眠',
+  remotePreventSleepAc: '接通电源时',
+  remotePreventSleepAlways: '始终',
   remotePreventSleepSub: '远程会话活跃时保持此电脑唤醒。',
   remoteOfficialRelay: 'Kettu 官方中继',
   remoteOwnRelay: '自建中继',
@@ -922,8 +963,8 @@ const ZH: ProvidersThemesCopy = {
   remoteDirectSection: '直连设置',
   remoteDirectToggle: '局域网直连',
   remoteLanWebToggle: '局域网网页端',
-  remoteDirectPortLabel: 'TCP 端口（1024–65535）',
-  remoteDirectPortInvalid: '端口必须在 1024–65535 之间（填 0 表示自动分配）。',
+  remoteDirectPortLabel: 'TCP 端口',
+  remoteDirectPortAuto: '自动',
   remoteDirectAddressesLabel: '广播地址',
   remoteForwardsSection: '端口转发',
   remoteAllowForwards: '允许端口转发',
@@ -933,16 +974,6 @@ const ZH: ProvidersThemesCopy = {
   remoteInboxSection: '文件收件箱',
   remoteInboxRequireConfirm: '保存文件前需要确认',
   remoteDangerSection: '重置',
-  remoteResetBtn: '重置远程访问…',
-  remoteGuardTitle: '此更改可能导致当前手机断开连接',
-  remoteGuardConfirmBtn: '仍然继续',
-  remoteGuardDisableRemote: '关闭远程访问后，当前手机会立即断开，且只能在电脑本机重新开启。',
-  remoteGuardDisableRelay: '当前手机正通过 Kettu 官方中继连接（或无其他可用通道），关闭后可能会断连。',
-  remoteGuardDisableOwnRelay: '当前手机正通过自建中继连接（或无其他可用通道），关闭后可能会断连。',
-  remoteGuardDisableDirect: '当前手机正通过局域网直连（或无其他可用通道），关闭后可能会断连。',
-  remoteGuardChangePort: '当前手机正在使用直连端口，修改 TCP 端口后主机重新绑定会导致本次连接中断。',
-  remoteGuardReset: '重置远程访问会重新生成电脑身份密钥并解除全部设备配对（包含本机）。',
-  remoteGuardRemoveThisDevice: '移除当前手机会立即撤销配对授权，之后需在电脑端重新配对。',
 
   localNetworkLabel: '局域网',
   liveBadge: '实时',
@@ -954,8 +985,7 @@ const ZH: ProvidersThemesCopy = {
   defaultAgentFooter: '在这台电脑新建会话时默认选中的智能体，也可随时在会话中切换。',
   sessionTitlesLabel: '自动生成会话标题',
   sessionTitlesSub: '根据首轮对话自动提炼简短会话标题。',
-  hostAddedTitle: '为这台电脑命名',
-  hostAddedNamePlaceholder: '例如：Studio Mac',
+  hostAddedTitle: '电脑已添加',
   hostAddedNotifySection: '来自这台电脑的通知',
   hostAddedDone: '完成设置',
   agentExpiredBanner: '登录状态已过期，请在电脑端或下方重新认证。',

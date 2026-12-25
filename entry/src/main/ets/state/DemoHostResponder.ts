@@ -215,7 +215,7 @@ export class DemoHostResponder {
       case 'remote.overview':
         return this.remoteOverview();
       case 'remote.activity':
-        return this.remoteActivity();
+        return this.remoteActivity(String(params.id ?? ''));
       case 'remote.pairingLink':
         return { url: 'https://kettu.sh/pair#demo-harmonyos', shortCode: '482-917', expiresAt: this.baseNow + 300000 };
       case 'remote.pendingDiscovery':
@@ -564,7 +564,7 @@ export class DemoHostResponder {
       case 'ssh.listForwards':
         return [];
       case 'sshVault.queryAudit':
-        return { records: [], hasMore: false };
+        return [];
       case 'sync.status':
         return this.cloudSyncState();
       case 'sync.now':
@@ -721,10 +721,11 @@ export class DemoHostResponder {
     };
   }
 
-  private remoteActivity(): JsonObj[] {
+  private remoteActivity(deviceId: string): JsonObj[] {
+    if (deviceId !== 'demo-harmony-phone') return [];
     return [
-      { id: 'act-1', deviceName: 'HUAWEI Mate 90 Pro', platform: 'harmonyos', action: 'connected', route: this.isMac ? 'lan' : 'relay', at: this.baseNow - 60000 },
-      { id: 'act-2', deviceName: 'iPhone 16 Pro', platform: 'ios', action: 'approved_tool', route: 'relay', at: this.baseNow - 5400000 },
+      { at: this.baseNow - 60000, kind: 'connected' },
+      { at: this.baseNow - 5400000, kind: 'session-created', sessionId: 'demo-activity', title: 'Release checklist' },
     ];
   }
 
@@ -2640,7 +2641,6 @@ export class DemoHostResponder {
     const now = this.baseNow;
     return {
       enabled: true,
-      activeLeasesCount: 1,
       servers: [
         {
           id: 'ssh-prod-sg',
@@ -2650,12 +2650,11 @@ export class DemoHostResponder {
           username: 'deploy',
           tier: 'production',
           credentialId: 'cred-ed25519',
-          group: 'Production',
-          tags: ['relay', 'ap-southeast'],
+          groups: ['Production'],
+          signIn: 'credential',
+          source: 'manual',
           note: 'Primary Singapore relay edge node',
           hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:k8vQ2xM9pR4tW7nL1cB6yH3jD5fS8gA0eZ', verifiedAt: now - 864000000 },
-          lastVerifiedAt: now - 1800000,
-          createdAt: now - 2592000000,
           updatedAt: now - 1800000,
         },
         {
@@ -2666,12 +2665,11 @@ export class DemoHostResponder {
           username: 'builder',
           tier: 'standard',
           credentialId: 'cred-ed25519',
-          group: 'Staging',
-          tags: ['ci', 'arm64'],
+          groups: ['Staging'],
+          signIn: 'credential',
+          source: 'manual',
           note: 'HarmonyOS & Android build runner',
           hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:mN4pL9rK2wQ7xV3bC6zF1hJ8tY5dG0sA2e', verifiedAt: now - 432000000 },
-          lastVerifiedAt: now - 3600000,
-          createdAt: now - 1728000000,
           updatedAt: now - 3600000,
         },
         {
@@ -2682,17 +2680,18 @@ export class DemoHostResponder {
           username: 'mlops',
           tier: 'standard',
           credentialId: 'cred-1p',
-          group: 'Lab',
-          tags: ['cuda', 'local'],
+          groups: ['Lab'],
+          signIn: 'credential',
+          source: 'manual',
           note: 'Local inference & benchmark server',
-          createdAt: now - 864000000,
           updatedAt: now - 86400000,
         },
       ],
       credentials: [
-        { id: 'cred-ed25519', label: 'Kettu Infra Ed25519', authType: 'key', hasSecret: true, createdAt: now - 2592000000, updatedAt: now - 2592000000 },
-        { id: 'cred-1p', label: '1Password SSH Agent', authType: 'agent', agentProvider: '1password', hasSecret: true, createdAt: now - 864000000, updatedAt: now - 864000000 },
+        { id: 'cred-ed25519', name: 'Kettu Infra Ed25519', authType: 'managed_key', keyAlgorithm: 'ssh-ed25519', hasPassphrase: false, updatedAt: now - 2592000000 },
+        { id: 'cred-1p', name: '1Password SSH Agent', authType: 'ssh_agent', agentProvider: '1password', updatedAt: now - 864000000 },
       ],
+      plainTextSecrets: false,
     };
   }
 

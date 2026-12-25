@@ -34,7 +34,9 @@ import {
   routeUpstreamProtocol,
   shouldBlockNewSessionSignIn,
   shouldUseGroupedModelMenu,
+  sshPortFrom,
   sshServerEndpoint,
+  sshVaultServerName,
   supportsModelProviders,
   SYNC_CORE_DOMAIN_KEYS,
   SYNC_OPTIONAL_DOMAIN_KEYS,
@@ -73,12 +75,16 @@ import {
 } from '../../../entry/src/main/ets/state/ProvidersProtocol.ts';
 import { LiveSessions } from '../../../entry/src/main/ets/state/LiveSessions.ts';
 import {
-  parseSshAuditRecords,
-  parseSshLeases,
-  parseSshPortForwards,
+  encodeSshCredentialUpsertInput,
+  encodeSshServerUpsertInput,
+  exportSshAuditJsonl,
+  listSshForwards,
+  listSshLeases,
   parseSshProbeResults,
   parseSshVaultSnapshot,
   probeSshServers,
+  querySshAudit,
+  revokeAllSshLeases,
   trustSshHostKeys,
   upsertSshServer,
 } from '../../../entry/src/main/ets/state/SshVaultProtocol.ts';
@@ -343,94 +349,133 @@ test('Nothing is written when the agents\' providers cannot be read', async () =
   }
 });
 
-test('Managed SSH Vault parsers, endpoint formatting, and SHA256 mismatch confirmation guard', async () => {
-  const snapshot = parseSshVaultSnapshot({
-    enabled: true,
-    mismatchServerIds: ['srv-prod'],
-    servers: [
-      {
-        id: 'srv-prod',
-        alias: 'prod-1',
-        host: '10.0.1.5',
-        port: 2222,
-        username: 'deploy',
-        tier: 'production',
-        hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:AAAA', verifiedAt: 1700000000000 },
-      },
-      {
-        id: 'srv-deleted',
-        alias: 'old',
-        host: '10.0.1.9',
-        port: 22,
-        username: 'root',
-        tier: 'standard',
-        deletedAt: 1700000001000,
-      },
-    ],
-    credentials: [
-      { id: 'c1', label: 'Prod Key', authType: 'key', hasSecret: true },
-      { id: 'c2', label: 'Old Key', authType: 'password', hasSecret: true, deletedAt: 1700000002000 },
-    ],
-  });
-
-  const activeSrvs = activeSshVaultServers(snapshot.servers);
-  assert.equal(activeSrvs.length, 1);
-  assert.equal(sshServerEndpoint(activeSrvs[0]), 'deploy@10.0.1.5:2222');
-  assert.equal(activeSshVaultCredentials(snapshot.credentials).length, 1);
-
-  const probes = parseSshProbeResults([
+// Answers as the computer gives them.
+const SSH_SNAPSHOT = {
+  enabled: true,
+  plainTextSecrets: false,
+  servers: [
     {
-      serverId: 'srv-new',
-      alias: 'staging',
-      endpoint: 'ubuntu@10.0.2.4',
-      status: 'unverified',
-      receivedAlgorithm: 'ssh-ed25519',
-      receivedFingerprint: 'SHA256:NEWKEY',
+      id: 'srv-prod', alias: '10-0-1-5', name: 'Prod', host: '10.0.1.5', port: 2222, username: 'deploy',
+      groups: ['Web'], tier: 'production', note: 'Main', signIn: 'credential', source: 'manual', credentialId: 'c1',
+      hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:AAAA', verifiedAt: 1700000000000 },
+      lastCheck: { status: 'host_key_changed', checkedAt: 1700000000001 }, updatedAt: 1,
     },
     {
-      serverId: 'srv-prod',
-      alias: 'prod-1',
-      endpoint: 'deploy@10.0.1.5:2222',
-      status: 'mismatch',
-      expectedAlgorithm: 'ssh-ed25519',
-      expectedFingerprint: 'SHA256:AAAA',
-      receivedAlgorithm: 'ssh-ed25519',
-      receivedFingerprint: 'SHA256:BBBB',
+      id: 'srv-config', alias: 'box', host: 'box.example.com', port: 22, username: 'me', groups: [], tier: 'standard',
+      note: '', signIn: 'ssh_config', source: 'ssh_config', lastCheck: { status: 'ready', checkedAt: 1 }, updatedAt: 1,
     },
+    {
+      id: 'srv-deleted', alias: 'old', host: '10.0.1.9', port: 22, username: 'root', groups: [], tier: 'standard', note: '',
+      lastCheck: { status: 'host_key_changed', checkedAt: 1 }, updatedAt: 1, deletedAt: 1700000001000,
+    },
+  ],
+  credentials: [
+    { id: 'c1', name: 'Prod key', authType: 'managed_key', keyAlgorithm: 'ssh-ed25519', hasPassphrase: true, updatedAt: 1 },
+    { id: 'c2', name: 'Agent', authType: 'ssh_agent', agentProvider: 'custom', agentSocketPath: '~/agent.sock', agentPublicKey: 'ssh-ed25519 AAAA', updatedAt: 1 },
+    { id: 'c3', name: 'File', authType: 'key_file', keyFilePath: '~/.ssh/id_ed25519', updatedAt: 1 },
+    { id: 'c4', name: 'Old', authType: 'managed_password', updatedAt: 1, deletedAt: 2 },
+  ],
+};
+
+test('SSH servers and credentials are read as the computer names them', () => {
+  const snapshot = parseSshVaultSnapshot(SSH_SNAPSHOT);
+  const servers = activeSshVaultServers(snapshot.servers);
+  assert.deepEqual(servers.map(sshVaultServerName), ['Prod', 'box']);
+  assert.equal(sshServerEndpoint(servers[0]), 'deploy@10.0.1.5:2222');
+  assert.deepEqual(servers[0].groups, ['Web']);
+  assert.equal(servers[0].note, 'Main');
+  assert.deepEqual(servers.map((s) => s.signsInBySshConfig), [false, true]);
+  assert.deepEqual(snapshot.mismatchServerIds, ['srv-prod']);
+  const credentials = activeSshVaultCredentials(snapshot.credentials);
+  assert.deepEqual(credentials.map((c) => [c.name, c.authType]), [
+    ['Prod key', 'managed_key'], ['Agent', 'ssh_agent'], ['File', 'key_file'],
   ]);
+  assert.equal(credentials[1].agentSocketPath, '~/agent.sock');
+  assert.equal(credentials[2].keyFilePath, '~/.ssh/id_ed25519');
+  assert.throws(() => parseSshVaultSnapshot(null));
+});
 
+test('Saving an SSH server sends all the computer keeps of it', () => {
+  const server = { name: ' Prod ', host: '10.0.0.1', port: 22, username: 'me', tier: 'standard', groups: ['Web'], note: 'Main', credentialId: 'c1', signsInBySshConfig: false };
+  assert.deepEqual(encodeSshServerUpsertInput({ ...server, id: 's1' }), {
+    id: 's1', name: 'Prod', host: '10.0.0.1', port: 22, username: 'me', tier: 'standard', groups: ['Web'], note: 'Main',
+    signIn: 'credential', credentialId: 'c1',
+  });
+  // None chosen takes the old one away; the computer keeps one that is left out.
+  assert.equal(encodeSshServerUpsertInput({ ...server, credentialId: '' }).credentialId, null);
+  assert.equal(encodeSshServerUpsertInput({ ...server, name: ' ' }).name, null);
+  const byConfig = encodeSshServerUpsertInput({ ...server, signsInBySshConfig: true });
+  assert.equal(byConfig.signIn, 'ssh_config');
+  assert.equal(byConfig.credentialId, null);
+});
+
+test('A typed SSH port is taken as it is or refused', () => {
+  assert.deepEqual(['', ' 2222 ', '65535', '0', '65536', '22a', '2.5'].map(sshPortFrom), [22, 2222, 65535, undefined, undefined, undefined, undefined]);
+});
+
+test('An SSH credential is sent in the shape of its kind', () => {
+  const typed = { name: ' Key ', privateKey: 'SECRET', password: 'SECRET', passphrase: 'P', keyFilePath: ' ~/.ssh/id ', agentProvider: 'custom', agentSocketPath: '~/agent.sock', agentPublicKey: 'ssh-ed25519 AAAA' };
+  assert.deepEqual(encodeSshCredentialUpsertInput({ ...typed, authType: 'managed_key' }), { name: 'Key', authType: 'managed_key', privateKey: 'SECRET', passphrase: 'P' });
+  assert.deepEqual(encodeSshCredentialUpsertInput({ ...typed, authType: 'managed_password' }), { name: 'Key', authType: 'managed_password', password: 'SECRET' });
+  assert.deepEqual(encodeSshCredentialUpsertInput({ ...typed, authType: 'key_file' }), { name: 'Key', authType: 'key_file', keyFilePath: '~/.ssh/id', passphrase: 'P' });
+  assert.deepEqual(encodeSshCredentialUpsertInput({ ...typed, authType: 'ssh_agent' }), { name: 'Key', authType: 'ssh_agent', agentProvider: 'custom', agentSocketPath: '~/agent.sock', agentPublicKey: 'ssh-ed25519 AAAA' });
+  assert.deepEqual(encodeSshCredentialUpsertInput({ id: 'c1', name: 'Key', authType: 'managed_key', privateKey: '', passphrase: '' }), { id: 'c1', name: 'Key', authType: 'managed_key' });
+});
+
+test('Host keys an SSH check found are trusted only when a changed one is confirmed', () => {
+  const at = { host: '10.0.2.4', port: 22, username: 'me' };
+  const probes = parseSshProbeResults([
+    { ...at, serverId: 'srv-new', alias: 'staging', status: 'new_fingerprint', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:NEWKEY', publicKeyBase64: 'AAAAC3', hostPattern: '10.0.2.4' },
+    { ...at, serverId: 'srv-prod', alias: 'prod', status: 'mismatch', expectedAlgorithm: 'ssh-ed25519', expectedFingerprint: 'SHA256:AAAA', algorithm: 'ssh-rsa', fingerprint: 'SHA256:BBBB' },
+  ]);
+  assert.deepEqual(probes.map((p) => [p.status, p.receivedAlgorithm, p.receivedFingerprint, p.publicKeyBase64, p.hostPattern]), [
+    ['unverified', 'ssh-ed25519', 'SHA256:NEWKEY', 'AAAAC3', '10.0.2.4'],
+    ['mismatch', 'ssh-rsa', 'SHA256:BBBB', undefined, undefined],
+  ]);
   // Must block trusting while any mismatch lacks explicit confirmation!
   assert.equal(canTrustSshProbes(probes, []), false);
-  // Once explicitly confirmed, trusting is permitted.
   assert.equal(canTrustSshProbes(probes, ['srv-prod']), true);
-  // Matched-only probe has nothing to trust.
-  assert.equal(canTrustSshProbes([{ serverId: 's1', alias: 'a', endpoint: 'x', status: 'matched' }], []), false);
+  const others = parseSshProbeResults(['verified', 'auth_failed', 'git_only', 'unreachable', 'error']
+    .map((status) => ({ ...at, serverId: status, alias: status, status, algorithm: 'ssh-ed25519', fingerprint: 'SHA256:AAAA' })));
+  assert.deepEqual(others.map((p) => p.status), ['matched', 'auth_failed', 'git_only', 'unreachable', 'error']);
+  assert.equal(canTrustSshProbes(others, []), false);
+});
 
-  const audits = parseSshAuditRecords({
-    records: [{ id: 'a1', timestamp: 1700000005000, action: 'exec', serverAlias: 'prod-1', command: 'uptime', exitCode: 0 }],
-  });
-  assert.equal(audits[0].command, 'uptime');
-
-  const forwards = parseSshPortForwards({
-    forwards: [{ id: 'f1', serverId: 'srv-prod', serverAlias: 'prod-1', localPort: 5432, remotePort: 5432 }],
-  });
-  assert.equal(forwards[0].localHost, '127.0.0.1');
-
-  const leases = parseSshLeases({
-    leases: [{ id: 'l1', sessionId: 's1', agentName: 'Claude', serverIds: ['srv-prod'], serverAliases: ['prod-1'], tier: 'production', level: 'exec', expiresAt: null }],
-  });
-  assert.equal(leases[0].level, 'exec');
-
-  const rpcCalls = [];
-  const rpc = async (method, params) => {
-    rpcCalls.push({ method, params });
-    if (method === 'ssh.probeServers') return { results: [] };
-    return { enabled: true, servers: [], credentials: [] };
+test('SSH requests carry what the computer takes', async () => {
+  const calls = [];
+  const answers = {
+    'sshVault.upsertServer': SSH_SNAPSHOT.servers[0],
+    'sshVault.trustHostKeys': SSH_SNAPSHOT,
+    'ssh.probeServers': [],
+    'ssh.listLeases': [{ id: 'l1', sessionId: 's1', agentName: 'Claude', serverIds: ['srv-prod'], serverAliases: ['prod-1'], tier: 'production', level: 'exec', createdAt: 1, expiresAt: null, approvedByDevice: 'Phone' }],
+    'ssh.listForwards': [{ id: 'f1', sessionId: 's1', serverId: 'srv-prod', serverAlias: 'prod-1', localHost: '127.0.0.1', localPort: 5432, remoteHost: 'localhost', remotePort: 5432, createdAt: 1 }],
+    'ssh.revokeLease': { revoked: 1 },
+    'sshVault.queryAudit': [{ id: 'a1', timestamp: 5, hostName: 'Mac', sessionId: 's1', agentName: 'Claude', action: 'exec', servers: ['prod-1', 'prod-2'], command: 'uptime', summary: 'Ran uptime', exitCodes: { 'prod-1': 0 }, ok: false }],
+    'sshVault.exportAudit': '{"id":"a1"}\n',
   };
-  await upsertSshServer(rpc, { alias: 'dev', host: '10.0.0.1', port: 22, username: 'me', tier: 'standard' });
+  const rpc = async (method, params) => {
+    calls.push([method, params]);
+    return answers[method];
+  };
+  await upsertSshServer(rpc, { name: 'dev', host: '10.0.0.1', port: 22, username: 'me', tier: 'standard', credentialId: '', signsInBySshConfig: false, groups: [], note: '' });
   await probeSshServers(rpc, ['srv-prod']);
-  await trustSshHostKeys(rpc, [{ serverId: 'srv-prod', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:BBBB', replaceExisting: true }]);
-  assert.deepEqual(rpcCalls.map((c) => c.method), ['sshVault.upsertServer', 'ssh.probeServers', 'sshVault.trustHostKeys']);
+  await trustSshHostKeys(rpc, [{ serverId: 'srv-prod', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:BBBB', publicKeyBase64: 'AAAAC3', hostPattern: '10.0.1.5', replace: true }]);
+  assert.equal((await listSshLeases(rpc))[0].level, 'exec');
+  assert.equal((await listSshForwards(rpc))[0].remoteHost, 'localhost');
+  await revokeAllSshLeases(rpc);
+  const [record] = await querySshAudit(rpc, { query: ' uptime ', action: 'exec', limit: 100 });
+  assert.deepEqual([record.servers, record.command, record.summary, record.ok], [['prod-1', 'prod-2'], 'uptime', 'Ran uptime', false]);
+  assert.equal(await exportSshAuditJsonl(rpc), '{"id":"a1"}\n');
+  assert.deepEqual(calls.slice(1), [
+    ['ssh.probeServers', { serverIds: ['srv-prod'] }],
+    ['sshVault.trustHostKeys', { entries: [{ serverId: 'srv-prod', algorithm: 'ssh-ed25519', fingerprint: 'SHA256:BBBB', replace: true, publicKeyBase64: 'AAAAC3', hostPattern: '10.0.1.5' }] }],
+    // The computer refuses these two without an object.
+    ['ssh.listLeases', {}],
+    ['ssh.listForwards', {}],
+    ['ssh.revokeLease', { all: true }],
+    ['sshVault.queryAudit', { query: { query: 'uptime', action: 'exec', limit: 100 } }],
+    ['sshVault.exportAudit', null],
+  ]);
 });
 
 test('Dynamic Themes CSS color parser (#hex, rgb, hsl, oklch, oklab), fallback inheritance, and RPC parsing', async () => {
@@ -599,20 +644,20 @@ test('Owner-editable Remote Access D2 disconnect guard, HostSettings round-trip,
   // Owner-editable HostSettings parse & encode
   const parsedSettings = parseHostSettings({
     general: { defaultAgent: 'claude', sessionTitles: false },
-    remote: { enabled: true, relay: true, direct: true, directPort: 9443, terminal: false, preventSleep: true, discoverable: false },
+    remote: { enabled: true, relay: true, direct: { enabled: true, web: false, port: 9443, addresses: [] }, terminal: false, preventSleep: 'always', discoverable: false },
   });
   assert.equal(parsedSettings?.general.sessionTitles, false);
   assert.equal(parsedSettings?.remote.terminal, false);
-  assert.equal(parsedSettings?.remote.preventSleep, true);
+  assert.equal(parsedSettings?.remote.preventSleep, 'always');
   assert.equal(parsedSettings?.remote.directPort, 9443);
 
   const patch = encodeHostSettingsPatch({
     general: { sessionTitles: true, defaultAgent: 'codex' },
-    remote: { terminal: true, preventSleep: false, directPort: 8888, discoverable: true },
+    remote: { name: 'Studio', allowLanForwards: true },
   });
   assert.deepEqual(patch, {
     general: { defaultAgent: 'codex', sessionTitles: true },
-    remote: { terminal: true, preventSleep: false, discoverable: true, directPort: 8888 },
+    remote: { name: 'Studio', allowLanForwards: true },
   });
 
   // HostLoad 5m / 15m / 1h rolling window filtering

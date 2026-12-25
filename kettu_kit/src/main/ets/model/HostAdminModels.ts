@@ -298,8 +298,8 @@ export interface HostSettingsRemote {
   lan: boolean;
   /** Whether this host allows paired devices to open remote interactive terminals. */
   terminal?: boolean;
-  /** Whether the host prevents idle sleep while remote access is active. */
-  preventSleep?: boolean;
+  /** When the computer holds off idle sleep while remote access is on. */
+  preventSleep?: 'off' | 'ac' | 'always';
   /** Computer display name advertised to paired devices. */
   name?: string;
   /** 是否允许同账号或持有自建中继密钥的设备发现此主机。 */
@@ -413,22 +413,8 @@ export interface HostSettingsUsagePatch {
   alert?: boolean;
 }
 
+/** What a computer lets a paired phone change of its remote access; it refuses the rest. */
 export interface HostSettingsRemotePatch {
-  enabled?: boolean;
-  relay?: boolean;
-  direct?: boolean;
-  lan?: boolean;
-  terminal?: boolean;
-  preventSleep?: boolean;
-  discoverable?: boolean;
-  ownRelayEnabled?: boolean;
-  relayMode?: RelayRoutingMode;
-  officialRelay?: boolean;
-  communityRelay?: boolean;
-  relayOrder?: string[];
-  webhookRelayId?: string | null;
-  directPort?: number;
-  directAddresses?: string[];
   name?: string;
   allowUserForwards?: boolean;
   allowLanForwards?: boolean;
@@ -490,35 +476,6 @@ export type OwnRelayProblem =
   | 'limit_reached'
   | 'not_found'
   | 'invalid_name';
-
-export interface AddOwnRelayInput {
-  url: string;
-  key: string | null;
-  pin: string | null;
-  name?: string | null;
-}
-
-export interface UpdateOwnRelayInput {
-  id: string;
-  name?: string | null;
-  url?: string;
-  key?: string | null;
-  pin?: string | null;
-  enabled?: boolean;
-}
-
-export interface OwnRelayCheck {
-  ok: boolean;
-  id?: string;
-  url?: string;
-  version?: string;
-  pin?: string;
-  tls?: boolean;
-  features?: string[];
-  problem?: string;
-  error?: string;
-  code?: string;
-}
 
 export interface OwnRelayParsedLink {
   url: string;
@@ -727,61 +684,17 @@ export function ownRelayDisplayName(url: string): string {
 // Remote Activity, Pairing & Devices (`RemotePages.swift`)
 // ---------------------------------------------------------------------------
 
-export interface PairedDeviceInfo {
-  id: string;
-  name: string;
-  model: string;
-  appVersion: string;
-  osVersion: string;
-  pairedAt: number;
-  lastSeenAt: number;
-  online: boolean;
-  thisDevice: boolean;
-  via?: string;
-}
-
+/** One thing a paired device did on a computer (`remote.activity`). */
 export interface DeviceActivityEntry {
-  id: string;
-  time: number;
+  at: number;
   kind: string;
-  deviceId?: string;
-  deviceName?: string;
-  detail?: string;
-}
-
-export interface HostPairingLinkState {
-  url: string;
-  expiresAt: number;
-  code?: string;
-}
-
-export interface PendingPairingRequest {
-  id: string;
+  deviceId: string;
   deviceName: string;
-  deviceModel: string;
-  osVersion: string;
-  appVersion: string;
-  requestedAt: number;
-  code?: string;
-}
-
-export interface HostRemoteOverview {
-  enabled: boolean;
-  relay: boolean;
-  direct: boolean;
-  lan: boolean;
-  relayState?: string;
-  relayUrl?: string;
-  relayError?: string;
-  ownRelay?: string;
-  ownRelayPin?: string;
-  ownRelayAccessKeySet?: boolean;
-  ownRelayInsecure?: boolean;
-  directAddresses: string[];
-  directPort: number;
-  devices: PairedDeviceInfo[];
-  pairing?: HostPairingLinkState;
-  pendingRequests: PendingPairingRequest[];
+  /** The session's title then; empty while it had none. */
+  title: string;
+  projectPath: string;
+  from: string;
+  to: string;
 }
 
 export interface RelayRegionSample {
