@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "sh.kettu.harmonyos",
     "vendor": "KettuAI",
-    "versionCode": 26,
-    "versionName": "0.1.24",
+    "versionCode": 27,
+    "versionName": "0.1.25",
     "icon": "$media:app_icon",
     "alternateIcons": [
       { "name": "ink", "icon": "$media:app_icon_ink" },
@@ -25,6 +25,7 @@
       { "name": "curled-snow", "icon": "$media:app_icon_curled_snow" },
       { "name": "curled-ink", "icon": "$media:app_icon_curled_ink" }
     ],
-    "label": "$string:app_name"
+    "label": "$string:app_name",
+    "configuration": "$profile:configuration"
   }
 }

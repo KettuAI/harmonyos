@@ -1994,6 +1994,7 @@ export function parseBotWorkRequestEntry(raw: WireObj): BotWorkRequestEntry | un
       risky: typeof rawPerm.risky === 'boolean' ? rawPerm.risky : undefined,
       reason: optStr(rawPerm.reason),
       options,
+      ownAnswers: rawPerm.questions != null || rawPerm.plan != null || rawPerm.elicitation != null ? true : undefined,
       resolvedOptionId: permissionResult !== undefined
         ? (permissionResult.optionId ?? permissionResult.kind)
         : undefined,

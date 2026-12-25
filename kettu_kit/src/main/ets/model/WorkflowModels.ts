@@ -2,6 +2,7 @@
 // ported 1:1 from Kettu for iOS WorkflowTypes.swift, WorkflowSuggestion.swift, and TaskWords.swift.
 // Pure ArkTS-strict TypeScript with zero Node/DOM globals.
 
+import type { PinScope } from './PinModels';
 import type { TaskKeptWorktree } from './WorktreeRemoval';
 
 export type TaskStatus = 'running' | 'done' | 'dropped' | 'cancelled' | 'unknown';
@@ -187,6 +188,7 @@ export interface TaskSummary {
   worktreePath?: string;
   agents: string[];
   pinnedAt?: number;
+  pinScope?: PinScope;
   archivedAt?: number;
   unread: boolean;
   createdAt: number;

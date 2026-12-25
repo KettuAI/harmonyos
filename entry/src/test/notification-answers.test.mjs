@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
+import { PublishedNotices } from '../main/ets/state/PublishedNotices.ts';
 import * as lockRules from '../main/ets/state/SecurityLockModel.ts';
 
 const at = (path) => new URL(`../main/ets/${path}`, import.meta.url);
@@ -62,7 +63,7 @@ function phone() {
     const AppStorage = { setOrCreate: (key, value) => pending.set(key, value) };
     const hilog = { info: (...args) => logged.push(args), warn: (...args) => logged.push(args) };
     const controller = run(strip(read('state/NotificationController.ets')), {
-      ...kit, ...answers, AppStorage, hilog, notificationManager: manager, canIUse: () => true,
+      ...kit, ...answers, PublishedNotices, AppStorage, hilog, notificationManager: manager, canIUse: () => true,
       util: { generateRandomUUID: () => randomUUID() },
       preferences: { getPreferencesSync: () => ({
         getSync: (key, fallback) => stored.get(key) ?? fallback,
@@ -89,16 +90,25 @@ function phone() {
     const items = [...waiting];
     const store = {
       online: true,
+      known: false,
+      waitsKnown: () => store.known,
+      showToast: (text) => done.push(['toast', text]),
       globalNeedItems: () => items,
       isHostConnected: () => store.online,
       resolvePermission: async (...args) => { done.push(['permission', ...args]); },
-      submitQuestion: async (id, requestId, given) => { done.push(['question', id, requestId, given[0].text]); },
+      submitNoticeAnswer: async (id, requestId, given) => { done.push(['question', id, requestId, given[0].choices]); return store.taken; },
+      taken: true,
+      submitTypedReply: async (id, requestId, text) => { done.push(['question', id, requestId, text]); return store.taken; },
       setSessionMuted: async (id, muted) => { if (store.online) done.push(['mute', id, muted]); return store.online; },
       draftText: (id) => drafts.get(id) ?? '', setDraft: (id, text) => drafts.set(id, text),
     };
-    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', { ...kit, ...answers });
+    const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', {
+      ...kit, ...answers, NOTICE_ANSWER_MS: 60000, resolveLanguage: () => 'en',
+      systemTabletStrings: () => ({ notifRequestGone: 'gone', notifChoiceChanged: 'changed' }),
+    });
     const page = Object.assign(new Page(), {
       store, security: { locked: false }, pendingDeepLink: '', pendingNotificationAction: '',
+      noticeSessionId: '', noticeRequestId: '', noticeAt: 0,
       strings: () => ({ language: 'en' }), nextRouteId: () => 1, pushRoute: (route) => done.push(['page', route.kind]),
       openSessionWithExternalPlan: (id, entry) => done.push(['open', id, entry]),
     });
@@ -162,6 +172,30 @@ test('a reply goes to no other question of the session, and its words are kept',
   app.drafts.set('mac/s1', 'Half a message');
   await app.press(reply, 'the dev branch');
   assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
+  assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
+});
+
+test('a button whose request is gone says so once that is known', async () => {
+  const on = phone();
+  const app = on.start([permission()]);
+  await app.post(app.items);
+  app.items.length = 0;
+  await app.press(on.button('notifActionAllowOnce'));
+  assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-req-1']], 'nothing has been read yet');
+  app.store.known = true;
+  app.page.tellGoneRequest();
+  app.page.tellGoneRequest();
+  assert.deepEqual(app.done.slice(1), [['toast', 'gone']]);
+});
+
+test('a reply the computer did not take opens the session with its words', async () => {
+  const on = phone();
+  const app = on.start([question()]);
+  app.store.taken = false;
+  await app.post(app.items);
+  app.drafts.set('mac/s1', 'Half a message');
+  await app.press(on.button('notifActionReply'), 'the dev branch');
+  assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', 'the dev branch'], ['open', 'mac/s1', 'entry-ask-1']]);
   assert.equal(app.drafts.get('mac/s1'), 'Half a message\nthe dev branch');
 });
 
@@ -404,6 +438,75 @@ test('a request without an id is no request of a notification', () => {
   const nameless = permission('');
   assert.equal(answers.noticedRequest([nameless], 'mac/s1', ''), undefined);
   assert.equal(answers.noticedRequest([permission()], 'mac/s1', 'req-1')?.sessionId, 'mac/s1');
+});
+
+const asking = (labels, more = {}, requestId = 'ask-1', item = {}) => need('s1', 'questions', {
+  requestId, prompt: 'Which branch?', choices: labels.map((label) => ({ label })), multiSelect: false, ...more,
+}, item);
+
+test('a choice on the notification of a question gives that answer', async () => {
+  for (const [title, index] of [['dev', 0], ['main', 1]]) {
+    const on = phone();
+    const app = on.start([asking([' dev ', 'main', 'next'])]);
+    await app.post(app.items);
+    await app.press(on.button(title));
+    assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', [index]]]);
+    assert.equal(waitingIn(on), 0, 'and it leaves the shade');
+    app.items.length = 0;
+    app.done.length = 0;
+    await app.press(on.button(title) ?? { parameters: {} });
+    assert.ok(app.done.every((it) => it[0] !== 'question'), 'once');
+  }
+});
+
+test('a choice answers nothing and says once why, when its question is gone or has other choices', async () => {
+  const now = [
+    ['gone', []], ['gone', [asking(['dev', 'main'], {}, 'ask-2')]],
+    ['changed', [asking(['main', 'dev'])]], ['changed', [asking(['main'])]],
+    ['changed', [asking(['dev', 'main'], { multiSelect: true })]],
+    ['changed', [asking(['dev', 'main'], { prompts: [{}, {}] })]], ['changed', [permission('ask-1')]],
+  ];
+  for (const [why, items] of now) {
+    const on = phone();
+    const app = on.start([asking(['dev', 'main'])]);
+    app.store.known = true;
+    await app.post(app.items);
+    const dev = on.button('dev');
+    app.items.splice(0, 1, ...items);
+    await app.press(dev);
+    assert.deepEqual(app.done, [['toast', why], ['open', 'mac/s1', 'entry-ask-1']]);
+  }
+});
+
+test('a choice the computer did not take opens the session', async () => {
+  const on = phone();
+  const app = on.start([asking(['dev', 'main'])]);
+  app.store.taken = false;
+  await app.post(app.items);
+  await app.press(on.button('main'));
+  assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', [1]], ['open', 'mac/s1', 'entry-ask-1']]);
+});
+
+test('a choice drawn before the choices changed does not give the one that took its place', async () => {
+  const on = phone();
+  await on.start().post([asking(['dev', 'main'])]);
+  const drawn = on.button('dev');
+  const app = on.start([asking(['main', 'dev'])]);
+  await app.post(app.items);
+  await app.press(drawn);
+  assert.ok(app.done.every((it) => it[0] !== 'question'));
+  app.done.length = 0;
+  await app.press(on.button('dev'));
+  assert.deepEqual(app.done, [['question', 'mac/s1', 'ask-1', [1]]]);
+});
+
+test('a choice opens the session while its computer is away, without saying the question is gone', async () => {
+  const on = phone();
+  const app = on.start([asking(['dev', 'main'], {}, 'ask-1', { hostOnline: false })]);
+  await app.post(app.items);
+  app.store.online = false;
+  await app.press(on.button('dev'));
+  assert.deepEqual(app.done, [['open', 'mac/s1', 'entry-ask-1']]);
 });
 
 const MINUTE = 60_000;

@@ -22,7 +22,6 @@ import {
   hostRelayRouteFromSlot,
   hostRemoteDesktopPath,
   isDualRelayHost,
-  normalizedDeviceName,
   ownRelayDisplayName,
   parseHostRelayRouteUi,
   RELAY_URL,
@@ -49,6 +48,7 @@ import { FleetUpdateBanner, FleetUpdateSheet } from '../components/FleetUpdateSh
 import { HostMarkTile, platformDisplayName } from '../components/HostIcon';
 import { HostLoadLine } from '../components/HostLoadParts';
 import { KettuIcon } from '../components/KettuIcon';
+import { DamagedPairingsCard } from '../components/DamagedPairingsCard';
 import { PageTitleBar } from '../components/PageTitleBar';
 import { RemoteAccessPage } from './RemoteAccessPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -1529,6 +1529,10 @@ export struct HostsView {
               });
             }
 
+            if (this.store.hostsUnread || this.store.unreadableHostIds.length > 0) {
+              DamagedPairingsCard({ store: this.store, palette: this.palette, strings: this.strings });
+            }
+
             // Host storage warning banner, if any
             if (this.store.hostStorageError) {
               Row({ space: 10 }) {
@@ -1752,7 +1756,7 @@ export struct HostsView {
 }
 
 /**
- * Post-pairing "Name this computer & notifications" setup sheet (`g11-computers`).
+ * Post-pairing notifications setup sheet (`g11-computers`).
  * Exported for direct presentation from Pairing / Integration flows after adding a new computer.
  */
 @Component
@@ -1763,25 +1767,15 @@ export struct HostAddedSetupSheet {
   @Prop strings: KettuStrings;
   onDismiss: () => void = () => {};
 
-  @State nameDraft: string = '';
   @State notifyPermission: boolean = true;
   @State notifyTurnEnded: boolean = true;
   @State notifyErrors: boolean = true;
   @State saving: boolean = false;
 
-  aboutToAppear(): void {
-    this.nameDraft = this.store.hostById(this.hostId)?.name ?? '';
-  }
-
   private async finish(): Promise<void> {
     if (this.saving) return;
     this.saving = true;
     try {
-      const clean = normalizedDeviceName(this.nameDraft);
-      const current = this.store.hostById(this.hostId)?.name ?? '';
-      if (clean !== null && clean !== current) {
-        await this.store.renameHost(this.hostId, clean).catch((): void => {});
-      }
       await this.store.updateHostNotifications(this.hostId, {
         permission: this.notifyPermission,
         turnEnded: this.notifyTurnEnded,
@@ -1810,18 +1804,6 @@ export struct HostAddedSetupSheet {
           .layoutWeight(1);
       }
       .width('100%');
-
-      TextInput({
-        text: this.nameDraft,
-        placeholder: providersThemesStrings(this.strings.language).hostAddedNamePlaceholder,
-      })
-        .height(44)
-        .borderRadius(12)
-        .backgroundColor(this.palette.card)
-        .border({ width: 0.75, color: this.palette.line })
-        .fontSize(scaledFont(15, this.store.textSizeIndex))
-        .fontColor(this.palette.ink)
-        .onChange((val: string): void => { this.nameDraft = val; });
 
       Column({ space: 6 }) {
         Text(providersThemesStrings(this.strings.language).hostAddedNotifySection)

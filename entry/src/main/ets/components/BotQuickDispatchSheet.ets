@@ -477,7 +477,7 @@ export struct BotQuickDispatchSheet {
                   });
               }
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.warningTint)
             .borderRadius(15)
@@ -521,7 +521,7 @@ export struct BotQuickDispatchSheet {
                   .onClick((): void => this.onClose());
               }
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.warningTint)
@@ -568,7 +568,7 @@ export struct BotQuickDispatchSheet {
                 .borderRadius(9)
                 .onClick((): void => { this.projectsSheetOpen = true; });
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding(14)
             .backgroundColor(this.palette.card)
@@ -719,7 +719,7 @@ export struct BotQuickDispatchSheet {
                   .fontColor(this.palette.warning)
                   .layoutWeight(1);
               }
-              .width('100%')
+              .width('calc(100% - 32vp)')
               .padding({ left: 12, right: 12, top: 9, bottom: 9 })
               .backgroundColor(this.palette.warningTint)
               .borderRadius(13)
@@ -838,7 +838,7 @@ export struct BotQuickDispatchSheet {
               .fontSize(scaledFont(11.5, this.store.textSizeIndex))
               .fontColor(this.palette.faint);
           }
-          .width('100%')
+          .width('calc(100% - 32vp)')
           .alignItems(HorizontalAlign.Start)
           .padding(14)
           .backgroundColor(this.palette.card)
@@ -973,7 +973,7 @@ export struct BotQuickDispatchSheet {
                   else if (this.canSubmit()) void this.submit();
                 });
             }
-            .width('100%')
+            .width('calc(100% - 32vp)')
             .alignItems(HorizontalAlign.Start)
             .padding({ left: 13, right: 13, top: 11, bottom: 11 })
             .backgroundColor(this.palette.dangerTint)

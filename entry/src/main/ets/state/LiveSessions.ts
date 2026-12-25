@@ -1,28 +1,28 @@
 import type {
-  AddOwnRelayInput, AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
-  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord, AutoCompactSettings,
+  AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
+  AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
   BotChannelView, BotChatStart, BotCheckFolderResult, BotCopiedSessionResult, BotDeliveryAction, BotDispatchParams,
-  BotDraft, BotExportResult, BotGrantLevel, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
-  BotNewChatResult, BotPairingCode, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
+  BotDraft, BotExportResult, BotGrantLevel, BotGroupsState, BotHostProjectMode, BotHostTarget, BotList, BotMemoryProposal,
+  BotNewChatResult, BotPairingCode, BotPinEntry, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
-  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult, ClaudeSettings,
-  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice,
-  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceActivityEntry, DeviceReport,
+  BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
+  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice, ContainerPinScope,
+  ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
   GitPanelChanges, GitPanelStatus, HarnessUninstallPlan, HostDetails, HostDiagnosticsStatus, HostEnvironmentInfo,
-  HostLoad, HostNotificationsPatch, HostNotificationsState, HostPairingLinkState, HostRemoteOverview,
+  HostLoad, HostNotificationsPatch, HostNotificationsState,
   HostSettings, HostSettingsPatch, HostUpdateStatus, IdleReleaseState, ImageBlobRef, ImportableSession,
   ImportableSessions, InstalledKettuPlugin, LastRequest, LastTurnInfo, LastTurnLimit, LightAgentChoice,
   McpToolRef, MarketPublishDecision, MarketPublishVisibility, McpChangeDecision, MemoryBackendStatusResponse, MemoryDraft, MemoryEntry,
   MemoryImportResult, MemoryImportScan, MemoryImportSource, MemoryListResult, MemoryOverview, MemoryProvidersConfig, MemoryScope, NewWorktree, NoProject,
-  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals, OwnRelayCheck,
-  PendingPairingRequest, PendingSessionProvider, PermissionOption,
+  OutlineEntry, OutputSpeed, OutputSpeedReading, OutputSpeedSample, OutputSpeedTotals,
+  PendingSessionProvider, PermissionOption, PinScope,
   PlanProgress, PlanStep, ProblemReportOutcome, Project, ProjectHooksChoice, ProjectIcon, ProjectMcpChoice,
   ProjectRepository, ProjectWorktreeSettings, PromptCacheDrop, PromptCacheDropReason, PullRequestRef,
-  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, RelayRoutingMode, ReportContext,
+  QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
   ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
   SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
@@ -33,7 +33,7 @@ import type {
   SshAccessDecision, SshAccessLease, SshExecDecision, SshLeaseDurationMinutes, SshRolloutDecision,
   SshVaultSnapshot, StepPick, SubagentEntryInfo, SubmittedReport, SubmittedReportResult, SurfaceAccessChoice, TakeoverEntry,
   TaskStartInput, TaskSummary, TaskViewSummary, ThreadEntry, ToolContentDigest, ToolInputDigest, ToolKind, ToolStatus,
-  StillRunning, UpdateConfirmationAction, UpdateOwnRelayInput, WorkflowEntry, WorkflowFile, WorkflowRefresh,
+  StillRunning, UpdateConfirmationAction, WorkflowEntry, WorkflowFile, WorkflowRefresh,
   WorkflowSettings, WorkflowSuggestionItem, WorkflowSuggestionReply, WorktreeFailure, WorktreeHold, WorktreeInspection,
   WorktreeSavedCommits,
 } from '../../../../../kettu_kit/src/main/ets/index';
@@ -41,9 +41,10 @@ import {
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
-  parseAgentInboxItemResult, parseAgentInboxListResult, parsePermissionRisk, parseProjectIcon,
+  parseAgentInboxItemResult, parseAgentInboxListResult, parseBotGroupsState, parseContainerPinScope,
+  parsePermissionRisk, parseProjectIcon, parseSessionPinScope,
   permissionCommandOf,
-  parseQuestionEnd, parseSessionBrowserTabs, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
+  parseQuestionEnd, parseSessionBrowserTabs, parseSessionComputerUseState, parseSshBuiltInTool, parseSummarySavedCommits, parseWorktreeHolds,
   parseWorktreeInspection, parseWorktreeKept, parseWorktreeSaved, questionFirstLine, registerDecisionEntry,
   registerKettuEvent, registerSessionContinuesAt,
   registerSessionSwarm, registerStepCheckData, registerSwarmReceiptEntry, registerUnknownEntryKind,
@@ -106,16 +107,18 @@ import {
 } from './MemoryProtocol';
 import {
   encodeHostSettingsPatch, encodeNotificationsPatch, encodeReportExtra, encodeReportRange,
-  parseCloudflareConnectResult, parseComputerUseStatus, parseDeviceActivityList, parseDeviceReport,
+  parseCloudflareConnectResult, parseComputerUseStatus, parseDeviceReport,
   parseDiagnosticsStopResult, parseHostDetails, parseHostDiagnosticsStatus, parseHostLoad,
-  parseHostNotificationsState, parseHostRemoteOverview, parseHostSettings, parseHostUpdateStatus,
-  parseIdleReleaseState, parseInstalledPlugins, parseOwnRelayCheck, parseRelayRegionSamples,
+  parseHostNotificationsState, parseHostSettings, parseHostUpdateStatus,
+  parseIdleReleaseState, parseInstalledPlugins, parseRelayRegionSamples,
   parseSharingStatus, parseSubmittedReport,
 } from './HostAdminProtocol';
 import {
-  parseAutoCompactSettings, parseClaudeSettings, parseHarnessUninstallPlan, parseHostEnvironment,
+  parseHarnessUninstallPlan, parseHostEnvironment,
   parseLightAgents, parseRichAgentList, parseRichAgentStatus,
 } from './HostAgentsProtocol';
+import { parseAutoCompactSettings } from './SessionInfoModel';
+import type { AutoCompactSettings } from './SessionInfoModel';
 import {
   buildMediaReadParams, parseArtifactThreadEntry, parseCarriedContentRefs, parseFromSessionEnded,
   parseGitThreadEntry, parseMediaFileMeta, parseMediaReadResult,
@@ -454,6 +457,8 @@ export interface TaskWorktreeRemoved {
 }
 
 export interface LiveSessionUpdate {
+  /** The computer's clock when it answered, as a snapshot of a session it holds says. */
+  hostNow?: number;
   result?: unknown;
   publishes?: boolean;
   publishedMarks?: PublishedArtifactMark[];
@@ -533,6 +538,7 @@ export interface LiveSessionUpdate {
   botChannelTest?: BotChannelTestResult;
   botPairingCode?: BotPairingCode;
   botAvatarDataUrl?: string | null;
+  botGroups?: BotGroupsState;
   // A project registered on the host, from projects.list / projects.changed.
   folderListing?: HostFolderListing;
   driveRoots?: string[];
@@ -614,11 +620,6 @@ export interface LiveSessionUpdate {
   shareVisitors?: number | null;
   installedPlugins?: InstalledKettuPlugin[];
   pluginsChanged?: boolean;
-  remoteOverview?: HostRemoteOverview;
-  deviceActivity?: DeviceActivityEntry[];
-  pairingLink?: HostPairingLinkState | null;
-  pairingEvent?: PendingPairingRequest;
-  ownRelayCheck?: OwnRelayCheck;
   relayRegionSamples?: RelayRegionSample[];
   notificationsState?: HostNotificationsState;
   idleRelease?: IdleReleaseState;
@@ -627,7 +628,6 @@ export interface LiveSessionUpdate {
   hostEnvironment?: HostEnvironmentInfo;
   harnessUninstallPlan?: HarnessUninstallPlan;
   lightAgents?: LightAgentChoice[];
-  claudeSettings?: ClaudeSettings;
   autoCompactSettings?: AutoCompactSettings;
   memoryChanged?: boolean;
   providersChanged?: boolean;
@@ -657,6 +657,7 @@ export interface ProjectUpdatePatch {
 export interface TaskUpdatePatch {
   title?: string;
   pinned?: boolean;
+  pinScope?: PinScope;
   archived?: boolean;
   unread?: boolean;
 }
@@ -2274,6 +2275,24 @@ function wireEvent(event: WireObject): HostWireEvent {
   return { type: text(event.type), raw: event as Object };
 }
 
+/** Whether a request reads a session's thread, and not the computer's clock alone. */
+function readsThread(request: LiveSessionRequest): boolean {
+  return request.method === 'sessions.open' ||
+    (request.method === 'sessions.snapshot' && request.params?.from === undefined);
+}
+
+/**
+ * Whether the latest plan was made after the prompt that began the latest turn. A steered message
+ * joins the turn that runs. A plan from before the entries held here belongs to an earlier turn.
+ */
+function planIsOfLatestTurn(entries: WireObject[]): boolean {
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (entries[i].kind === 'plan') return true;
+    if (entries[i].kind === 'user' && entries[i].steered !== true) return false;
+  }
+  return false;
+}
+
 export class LiveSessions {
   private readonly hostId: string;
   private hostName: string;
@@ -2282,6 +2301,8 @@ export class LiveSessions {
   private summaries: Map<string, WireObject> = new Map();
   private threads: Map<string, WireThread> = new Map();
   private buffered: Map<string, WireObject[]> = new Map();
+  /** Watched for their swarm alone: their thread is not read, so their patches go on as they come. */
+  private swarmsOnly: Set<string> = new Set();
   private agentNames: Map<string, string> = new Map();
   private latestListId: number = 0;
   private sessionListRev: number | undefined;
@@ -2459,6 +2480,7 @@ export class LiveSessions {
     const params: WireObject = { taskId: identifier(taskId) };
     if (patch.title !== undefined) params.title = patch.title;
     if (patch.pinned !== undefined) params.pinned = patch.pinned;
+    if (patch.pinned === true && patch.pinScope !== undefined) params.pinScope = patch.pinScope;
     if (patch.archived !== undefined) params.archived = patch.archived;
     if (patch.unread !== undefined) params.unread = patch.unread;
     return this.request('tasks.update', params);
@@ -2516,6 +2538,12 @@ export class LiveSessions {
     return this.request('workflows.setSettings', params);
   }
   listBots(): LiveSessionRequest { return this.request('bots.list'); }
+  getBotGroups(): LiveSessionRequest { return this.request('bots.groups'); }
+  pinBot(botId: string, pinned: boolean, scope?: ContainerPinScope): LiveSessionRequest {
+    const params: WireObject = { botId: identifier(botId), pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('bots.pin', params);
+  }
   getBot(botId: string): LiveSessionRequest { return this.request('bots.get', { botId: identifier(botId) }); }
   showBot(botId: string | null, chatSessionId?: string): LiveSessionRequest {
     const params: WireObject = { botId };
@@ -2551,8 +2579,10 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     start?: BotChatStart,
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     const params: WireObject = { botId: identifier(botId), chatId: identifier(chatId), text: textValue };
+    if (requestId !== undefined) params.requestId = requestId;
     if (attachments.length > 0 || refs.length > 0) {
       params.content = messageContent(textValue, attachments, refs);
     }
@@ -3008,8 +3038,10 @@ export class LiveSessions {
     return this.request('sessions.rename', { sessionId: identifier(sessionId), title });
   }
 
-  pinSession(sessionId: string, pinned: boolean): LiveSessionRequest {
-    return this.request('sessions.pin', { sessionId: identifier(sessionId), pinned });
+  pinSession(sessionId: string, pinned: boolean, scope?: PinScope): LiveSessionRequest {
+    const params: WireObject = { sessionId: identifier(sessionId), pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('sessions.pin', params);
   }
 
   archiveSession(sessionId: string, subSessions: boolean = true): LiveSessionRequest {
@@ -3048,8 +3080,9 @@ export class LiveSessions {
     return this.request('sessions.find', { sessionId: identifier(sessionId), query });
   }
 
-  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string): LiveSessionRequest {
+  sideAsk(sessionId: string, question: string, quote?: string, agentId?: string, requestId?: string): LiveSessionRequest {
     const params: WireObject = { sessionId: identifier(sessionId), question };
+    if (requestId !== undefined) params.requestId = requestId;
     if (quote !== undefined && quote.length > 0) params.quote = quote;
     if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
     return this.request('sessions.sideAsk', params);
@@ -3263,6 +3296,12 @@ export class LiveSessions {
     return this.request('projects.move', { path, before });
   }
 
+  pinProject(path: string | null, pinned: boolean, scope?: ContainerPinScope): LiveSessionRequest {
+    const params: WireObject = { path, pinned };
+    if (pinned && scope !== undefined) params.scope = scope;
+    return this.request('projects.pin', params);
+  }
+
   noProject(): LiveSessionRequest {
     return this.request('projects.noProject');
   }
@@ -3322,8 +3361,15 @@ export class LiveSessions {
 
   openSession(sessionId: string): LiveSessionRequest[] {
     identifier(sessionId);
+    this.swarmsOnly.delete(sessionId);
     this.buffered.set(sessionId, []);
     return [this.request('sessions.watch', { sessionId }), this.request('sessions.open', { sessionId })];
+  }
+
+  /** Has the computer send the changes of a session whose swarm is shown while another session is open. */
+  watchSwarm(sessionId: string): LiveSessionRequest {
+    this.swarmsOnly.add(identifier(sessionId));
+    return this.request('sessions.watch', { sessionId });
   }
 
   snapshotSession(sessionId: string): LiveSessionRequest {
@@ -3332,9 +3378,15 @@ export class LiveSessions {
     return this.request('sessions.snapshot', { sessionId });
   }
 
+  /** Asks for the computer's clock alone: a snapshot from past the end of a session, without its entries. */
+  readClock(sessionId: string): LiveSessionRequest {
+    return this.request('sessions.snapshot', { sessionId: identifier(sessionId), from: Number.MAX_SAFE_INTEGER });
+  }
+
   unwatchSession(sessionId: string): LiveSessionRequest {
     identifier(sessionId);
     this.buffered.delete(sessionId);
+    this.swarmsOnly.delete(sessionId);
     return this.request('sessions.unwatch', { sessionId });
   }
 
@@ -3343,8 +3395,9 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.prompt', sessionId, message, attachments, refs, requestId);
   }
 
   queueText(
@@ -3352,8 +3405,17 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
-    return this.textRequest('sessions.queue', sessionId, message, attachments, refs);
+    return this.textRequest('sessions.queue', sessionId, message, attachments, refs, requestId);
+  }
+
+  /**
+   * Whether the message sent with this `requestId` to `scope`, a session or a Bot, arrived. Older
+   * computers answer `unknown_method`, and run a message sent again a second time.
+   */
+  checkSend(scope: string, requestId: string): LiveSessionRequest {
+    return this.request('sessions.checkSend', { scope: identifier(scope), requestId: identifier(requestId) });
   }
 
   rewindSession(
@@ -3392,10 +3454,12 @@ export class LiveSessions {
     attachments: AttachmentRecord[] = [],
     refs: ContentRefItem[] = [],
     provider?: SessionProviderView | null,
+    requestId?: string,
   ): LiveSessionRequest {
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
     const params: WireObject = { sessionId: identifier(sessionId), agentId: identifier(agentId), content };
+    if (requestId !== undefined) params.requestId = requestId;
     if (Object.keys(options).length > 0) params.options = options;
     if (summarize) params.summarize = true;
     if (provider !== undefined) params.provider = encodeSessionProviderView(provider);
@@ -3609,10 +3673,9 @@ export class LiveSessions {
     return this.request('settings.setShellPath', { path: shellPath });
   }
 
-  addCustomAgent(name: string, command: string, args: string[] = [], env: Record<string, string> = {}, color?: string): LiveSessionRequest {
-    const params: WireObject = { name, command, args, env };
-    if (color !== undefined && color.length > 0) params.color = color;
-    return this.request('settings.addAgent', params);
+  /** Adds an agent to a harness, in a folder on the computer or a new one. */
+  addAgent(harnessId: string, name: string, folder: string | null): LiveSessionRequest {
+    return this.request('settings.addAgent', { harnessId: identifier(harnessId), name, folder });
   }
 
   removeCustomAgent(agentId: string): LiveSessionRequest {
@@ -3624,24 +3687,14 @@ export class LiveSessions {
     return this.request('settings.renameAgent', { agentId: identifier(agentId), name });
   }
 
-  setAgentBinary(agentId: string, binary: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentBinary', { agentId: identifier(agentId), binary });
+  /** The program belongs to the harness, so every agent of it runs the one picked. */
+  setAgentBinary(harnessId: string, path: string): LiveSessionRequest {
+    return this.request('settings.setAgentBinary', { harnessId: identifier(harnessId), path });
   }
 
-  setAgentColor(agentId: string, color: string | null): LiveSessionRequest {
+  /** `color` is one of the names in `AGENT_DOT_COLORS`. */
+  setAgentColor(agentId: string, color: string): LiveSessionRequest {
     return this.request('settings.setAgentColor', { agentId: identifier(agentId), color });
-  }
-
-  setAgentEnabled(agentId: string, enabled: boolean): LiveSessionRequest {
-    return this.request('settings.setAgentEnabled', { agentId: identifier(agentId), enabled });
-  }
-
-  setAgentDefaultMode(agentId: string, mode: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentMode', { agentId: identifier(agentId), mode });
-  }
-
-  setAgentDefaultModel(agentId: string, model: string | null): LiveSessionRequest {
-    return this.request('settings.setAgentModel', { agentId: identifier(agentId), model });
   }
 
   removeAllSessions(): LiveSessionRequest {
@@ -3674,16 +3727,12 @@ export class LiveSessions {
     return this.request('computer.status', null);
   }
 
-  computerHandBack(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.handBack', params);
+  computerHandBack(sessionId: string): LiveSessionRequest {
+    return this.request('computer.handBack', { sessionId: identifier(sessionId) });
   }
 
-  computerStop(sessionId?: string): LiveSessionRequest {
-    const params: WireObject = {};
-    if (sessionId !== undefined && sessionId.length > 0) params.sessionId = sessionId;
-    return this.request('computer.stop', params);
+  computerStop(sessionId: string): LiveSessionRequest {
+    return this.request('computer.stop', { sessionId: identifier(sessionId) });
   }
 
   // Host Updates / Fleet Update (iOS PR #46)
@@ -3768,76 +3817,10 @@ export class LiveSessions {
     return this.request('plugins.uninstall', { pluginId: identifier(id) });
   }
 
-  // Remote Access, Pairing, Activity & Own Relay
-  remoteStatus(): LiveSessionRequest { return this.request('remote.status', null); }
-
-  remoteRenameHost(name: string): LiveSessionRequest {
-    return this.request('remote.renameHost', { name });
-  }
-
-  remotePair(): LiveSessionRequest { return this.request('remote.pair', null); }
-  remoteClosePairing(): LiveSessionRequest { return this.request('remote.closePairing', null); }
-
-  remoteAnswerPairing(requestId: string, approve: boolean): LiveSessionRequest {
-    return this.request('remote.answerPairing', { id: identifier(requestId), approve });
-  }
-
-  remoteActivity(days: number = 30): LiveSessionRequest {
-    return this.request('remote.activity', { days });
-  }
-
-  remoteReset(): LiveSessionRequest { return this.request('remote.reset', null); }
+  // Remote access
   remoteRetryDirect(): LiveSessionRequest { return this.request('remote.retryDirect', null); }
   remoteRetryRelay(): LiveSessionRequest { return this.request('remote.retryRelay', null); }
   remoteMeasureRelays(): LiveSessionRequest { return this.request('remote.measureRelays', null); }
-
-  remoteCheckOwnRelay(url: string, accessKey?: string, pin?: string, insecure?: boolean): LiveSessionRequest {
-    const params: WireObject = { url };
-    if (accessKey !== undefined && accessKey.length > 0) params.accessKey = accessKey;
-    if (pin !== undefined && pin.length > 0) params.pin = pin;
-    if (insecure === true) params.insecure = true;
-    return this.request('remote.checkOwnRelay', params);
-  }
-
-  remoteUseOwnRelay(url: string | null, accessKey?: string | null, pin?: string | null, insecure?: boolean): LiveSessionRequest {
-    const params: WireObject = { url };
-    if (accessKey !== undefined) params.accessKey = accessKey;
-    if (pin !== undefined) params.pin = pin;
-    if (insecure !== undefined) params.insecure = insecure;
-    return this.request('remote.useOwnRelay', params);
-  }
-
-  remoteAddOwnRelay(input: AddOwnRelayInput): LiveSessionRequest {
-    const params: WireObject = {
-      url: input.url,
-      key: input.key,
-      pin: input.pin,
-    };
-    if (input.name !== undefined) params.name = input.name;
-    return this.request('remote.addOwnRelay', params);
-  }
-
-  remoteUpdateOwnRelay(input: UpdateOwnRelayInput): LiveSessionRequest {
-    const params: WireObject = { id: identifier(input.id) };
-    if (input.name !== undefined) params.name = input.name;
-    if (input.url !== undefined) params.url = input.url;
-    if (input.key !== undefined) params.key = input.key;
-    if (input.pin !== undefined) params.pin = input.pin;
-    if (input.enabled !== undefined) params.enabled = input.enabled;
-    return this.request('remote.updateOwnRelay', params);
-  }
-
-  remoteRemoveOwnRelay(id: string): LiveSessionRequest {
-    return this.request('remote.removeOwnRelay', { id: identifier(id) });
-  }
-
-  remoteReorderRelays(order: string[]): LiveSessionRequest {
-    return this.request('remote.reorderRelays', { order: order.slice() });
-  }
-
-  remoteSetRelayMode(mode: RelayRoutingMode): LiveSessionRequest {
-    return this.request('remote.setRelayMode', { mode });
-  }
 
   // Full Notifications Choices
   setNotifications(patch: HostNotificationsPatch): LiveSessionRequest {
@@ -3908,19 +3891,13 @@ export class LiveSessions {
     return this.request('agents.clearApiKey', { agentId: identifier(agentId) });
   }
 
-  claudeSettings(): LiveSessionRequest { return this.request('agents.claudeSettings', null); }
-
-  setClaudeSetting(key: string, value: boolean | number | string | null): LiveSessionRequest {
-    return this.request('agents.setClaudeSetting', { key, value });
+  autoCompactSettings(agentId: string): LiveSessionRequest {
+    return this.request('agents.autoCompact', { agentId: identifier(agentId) });
   }
 
-  autoCompactSettings(): LiveSessionRequest { return this.request('agents.autoCompact', null); }
-
-  setAutoCompact(enabled: boolean, agentId?: string, thresholdPercent?: number | null): LiveSessionRequest {
-    const params: WireObject = { enabled };
-    if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
-    if (thresholdPercent !== undefined) params.thresholdPercent = thresholdPercent;
-    return this.request('agents.setAutoCompact', params);
+  /** Sets it for every model without a value of its own; null lets the harness decide. */
+  setAutoCompact(agentId: string, value: number | null): LiveSessionRequest {
+    return this.request('agents.setAutoCompact', { agentId: identifier(agentId), change: { model: null, value } });
   }
 
   lightAgents(): LiveSessionRequest { return this.request('agents.lightAgents', null); }
@@ -4062,11 +4039,14 @@ export class LiveSessions {
     message: string,
     attachments: AttachmentRecord[],
     refs: ContentRefItem[] = [],
+    requestId?: string,
   ): LiveSessionRequest {
     identifier(sessionId);
     const content = messageContent(message, attachments, refs);
     if (content.length === 0) throw new Error('Message text is empty');
-    return this.request(method, { sessionId, content });
+    const params: WireObject = { sessionId, content };
+    if (requestId !== undefined) params.requestId = requestId;
+    return this.request(method, params);
   }
 
   // Clear pending requests on transport loss. Request IDs stay monotonic to reject late replies.
@@ -4075,6 +4055,7 @@ export class LiveSessions {
     this.summaries.clear();
     this.threads.clear();
     this.buffered.clear();
+    this.swarmsOnly.clear();
     this.agentNames.clear();
     this.optimistic.clear();
     this.sessionListRev = undefined;
@@ -4090,11 +4071,10 @@ export class LiveSessions {
   }
 
   private releaseBuffer(request: LiveSessionRequest): void {
-    if (request.method !== 'sessions.open' && request.method !== 'sessions.snapshot') return;
+    if (!readsThread(request)) return;
     const sessionId = text(request.params?.sessionId);
     for (const pending of this.pending.values()) {
-      if (pending.request.params?.sessionId === sessionId &&
-        (pending.request.method === 'sessions.open' || pending.request.method === 'sessions.snapshot')) return;
+      if (pending.request.params?.sessionId === sessionId && readsThread(pending.request)) return;
     }
     this.buffered.delete(sessionId);
   }
@@ -4121,7 +4101,7 @@ export class LiveSessions {
             code: text(error.code) || 'internal', message: text(error.message) || 'Host request failed', reason: text(data.reason) || undefined } };
         }
         if (pending.removed) return { ack: { requestId: id, method: request.method, sessionId } };
-        if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') resyncSessionId = sessionId;
+        if (readsThread(request)) resyncSessionId = sessionId;
         const update = this.response(pending, raw.result);
         update.result = raw.result;
         const ack: LiveSessionAck = { requestId: id, method: request.method, sessionId };
@@ -4172,24 +4152,6 @@ export class LiveSessions {
       if (event.type === 'agentProviders.changed') {
         return { agentProvidersChanged: text(event.agentId), hostEvent: wireEvent(event) };
       }
-      if (event.type === 'remote.pairing') {
-        const reqObj = optionalObject(event.request ?? event);
-        const rid = text(reqObj?.id);
-        if (rid.length > 0) {
-          return {
-            pairingEvent: {
-              id: rid,
-              deviceName: text(reqObj?.deviceName) || text(reqObj?.name) || rid,
-              deviceModel: text(reqObj?.deviceModel) || text(reqObj?.model),
-              osVersion: text(reqObj?.osVersion),
-              appVersion: text(reqObj?.appVersion),
-              requestedAt: number(reqObj?.requestedAt, Date.now()),
-              code: text(reqObj?.code) || undefined,
-            },
-          };
-        }
-        return {};
-      }
       if (event.type === REMOTE_DISCOVERY_EVENT) {
         const discoveryEvent = parseDiscoveryRequestEvent(event.event);
         return discoveryEvent !== null ? { discoveryEvent } : {};
@@ -4198,7 +4160,6 @@ export class LiveSessions {
         const rawRemote = event.status ?? event;
         return {
           remoteChanged: rawRemote as Object | null,
-          remoteOverview: parseHostRemoteOverview(rawRemote),
         };
       }
       if (event.type === 'settings.changed') {
@@ -4271,6 +4232,9 @@ export class LiveSessions {
       }
       if (event.type === 'bot.targetsChanged') {
         return { botTargetsChanged: true };
+      }
+      if (event.type === 'bot.groupsChanged') {
+        return { botGroups: parseBotGroupsState(event) };
       }
       if (event.type === 'bot.hostOnline') return {};
       if (event.type === 'sshVault.changed') {
@@ -4362,6 +4326,11 @@ export class LiveSessions {
       if (event.type === 'session.patches') {
         const batch = object(event.batch);
         sessionId = identifier(batch.sessionId);
+        if (this.swarmsOnly.has(sessionId)) {
+          const bringsSwarm = array(batch.patches ?? []).some((patch: unknown): boolean =>
+            optionalObject(object(patch).changes)?.swarm !== undefined);
+          return bringsSwarm ? { hostEvent: wireEvent(event) } : {};
+        }
         resyncSessionId = sessionId;
         const waiting = this.buffered.get(sessionId);
         if (waiting !== undefined) {
@@ -4555,10 +4524,11 @@ export class LiveSessions {
     if (request.method === 'sessions.idleRelease') {
       return { idleRelease: parseIdleReleaseState(result) };
     }
-    if (request.method === 'diagnostics.status' || request.method === 'diagnostics.startRecording' ||
-      request.method === 'diagnostics.clearVerbose') {
+    if (request.method === 'diagnostics.status' || request.method === 'diagnostics.startRecording') {
       return { diagnosticsStatus: parseHostDiagnosticsStatus(result) };
     }
+    // The computer only says that it is done.
+    if (request.method === 'diagnostics.clearVerbose') return {};
     if (request.method === 'diagnostics.stopRecording') {
       const stopped = parseDiagnosticsStopResult(result);
       return { diagnosticsStopResult: stopped, diagnosticsStatus: stopped.status };
@@ -4614,37 +4584,6 @@ export class LiveSessions {
       const hasList = Array.isArray(result) || Array.isArray(optionalObject(result)?.plugins);
       return hasList ? { installedPlugins: parseInstalledPlugins(result) } : { pluginsChanged: true };
     }
-    if (request.method === 'remote.status' || request.method === 'remote.useOwnRelay' ||
-      request.method === 'remote.retryDirect' || request.method === 'remote.retryRelay' ||
-      request.method === 'remote.renameDevice' || request.method === 'remote.removeDevice' ||
-      request.method === 'remote.reset') {
-      return result !== null && result !== undefined && typeof result === 'object'
-        ? { remoteOverview: parseHostRemoteOverview(result) }
-        : {};
-    }
-    if (request.method === 'remote.activity') {
-      return { deviceActivity: parseDeviceActivityList(result) };
-    }
-    if (request.method === 'remote.pair') {
-      const raw = optionalObject(result);
-      const url = text(raw?.url);
-      return {
-        pairingLink: url.length > 0 ? { url, expiresAt: number(raw?.expiresAt, 0), code: text(raw?.code) || undefined } : null,
-      };
-    }
-    if (request.method === 'remote.closePairing') {
-      return { pairingLink: null };
-    }
-    if (request.method === 'remote.checkOwnRelay' ||
-      request.method === 'remote.addOwnRelay' ||
-      request.method === 'remote.updateOwnRelay') {
-      return { ownRelayCheck: parseOwnRelayCheck(result) };
-    }
-    if (request.method === 'remote.removeOwnRelay' ||
-      request.method === 'remote.reorderRelays' ||
-      request.method === 'remote.setRelayMode') {
-      return {};
-    }
     if (request.method === 'remote.measureRelays') {
       return { relayRegionSamples: parseRelayRegionSamples(result) };
     }
@@ -4657,11 +4596,8 @@ export class LiveSessions {
     if (request.method === 'agents.lightAgents') {
       return { lightAgents: parseLightAgents(result) };
     }
-    if (request.method === 'agents.claudeSettings' || request.method === 'agents.setClaudeSetting') {
-      return { claudeSettings: parseClaudeSettings(result) };
-    }
-    if (request.method === 'agents.autoCompact' || request.method === 'agents.setAutoCompact') {
-      return { autoCompactSettings: parseAutoCompactSettings(result) };
+    if (request.method === 'agents.autoCompact') {
+      return { autoCompactSettings: parseAutoCompactSettings(result as Object | null) ?? undefined };
     }
     if (request.method === 'star.state' || request.method === 'star.add') {
       const starState = parseStarState(result);
@@ -4715,7 +4651,7 @@ export class LiveSessions {
       return { pluginMentions: parsePluginMentionSearch(result) };
     }
     if (request.method === 'browser.tabs') {
-      return { browserTabs: parseSessionBrowserTabs(result) };
+      return { browserTabs: parseSessionBrowserTabs(optionalObject(result)?.tabs) };
     }
     if (request.method === 'host.report') {
       const raw = optionalObject(result);
@@ -4826,6 +4762,16 @@ export class LiveSessions {
     }
     if (request.method === 'bots.list') {
       return { botList: parseBotList(result, this.hostId) };
+    }
+    if (request.method === 'bots.groups') {
+      return { botGroups: parseBotGroupsState(result) };
+    }
+    if (request.method === 'bots.pin') {
+      const raw = optionalObject(result);
+      if (raw !== undefined && (raw.pins !== undefined || raw.state !== undefined || raw.botGroups !== undefined)) {
+        return { botGroups: parseBotGroupsState(raw) };
+      }
+      return {};
     }
     if (request.method === 'bots.get' || request.method === 'bots.create' || request.method === 'bots.update' ||
         request.method === 'bots.resetMain' || request.method === 'bots.setPaused' ||
@@ -5395,6 +5341,38 @@ export class LiveSessions {
       const parsed = mapProject(result);
       return parsed !== undefined ? { updatedProject: parsed } : {};
     }
+    if (request.method === 'projects.pin') {
+      if (Array.isArray(result)) {
+        const projects: LiveProject[] = [];
+        for (const value of result) {
+          const parsed = mapProject(value);
+          if (parsed !== undefined) projects.push(parsed);
+        }
+        return { projects };
+      }
+      const raw = optionalObject(result);
+      if (raw !== undefined) {
+        const out: LiveSessionUpdate = {};
+        if (Array.isArray(raw.projects)) {
+          const projects: LiveProject[] = [];
+          for (const value of raw.projects) {
+            const parsed = mapProject(value);
+            if (parsed !== undefined) projects.push(parsed);
+          }
+          out.projects = projects;
+        }
+        if (raw.noProject !== undefined && raw.noProject !== null) {
+          const np = mapNoProject(raw.noProject);
+          if (np !== undefined) out.noProject = np;
+        }
+        if (out.projects === undefined && out.noProject === undefined) {
+          const single = mapProject(raw);
+          if (single !== undefined) out.updatedProject = single;
+        }
+        return out;
+      }
+      return {};
+    }
     if (request.method === 'projects.noProject') {
       const noProject = mapNoProject(result);
       return noProject !== undefined ? { noProject } : {};
@@ -5405,8 +5383,12 @@ export class LiveSessions {
     if (request.method === 'agents.listSessions') {
       return { importableSessions: mapImportableSessions(result) };
     }
-    if (request.method === 'sessions.open' || request.method === 'sessions.snapshot') {
+    if (request.method === 'sessions.snapshot' && !readsThread(request)) {
+      return { hostNow: optionalNumber(object(result).hostNow) };
+    }
+    if (readsThread(request)) {
       const raw = object(result);
+      const hostNow = optionalNumber(raw.hostNow);
       const sessionId = identifier(request.params?.sessionId);
       const session = object(raw.session);
       if (session.id !== sessionId) throw new Error('Snapshot session does not match request');
@@ -5421,12 +5403,13 @@ export class LiveSessions {
       const current = this.threads.get(sessionId);
       if (current !== undefined && current.seq > thread.seq) {
         this.releaseBuffer(request);
-        return {};
+        return { hostNow };
       }
       if (reset) this.optimistic.get(sessionId)?.reset();
       this.optimistic.get(sessionId)?.reconcile(thread.entries, this.deviceId);
       const update = this.publishThread(sessionId, thread);
       this.buffered.delete(sessionId);
+      update.hostNow = hostNow;
       return update;
     }
     if (request.method === 'sessions.page') {
@@ -5559,6 +5542,7 @@ export class LiveSessions {
       title: threadTitle, agentId: threadAgentId, projectPath: threadProjectPath,
       sideChat: mapSideChatView(raw.session.sideChat),
       background: mapBackgroundTasks(raw.session.background),
+      computer: parseSessionComputerUseState(raw.session.computer) ?? undefined,
       suggestion: queue?.waiting ? undefined : text(raw.session.suggestion).trim() || undefined,
       status: text(raw.session.status) as SessionStatus,
       waitingBackground: raw.session.waitingBackground === true ? true : undefined,
@@ -5569,7 +5553,7 @@ export class LiveSessions {
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
       origin, parentId, subagentCanCancel, subagentDescription,
-      startedAt: number(raw.session.turnStartedAt) || undefined,
+      startedAt: number(raw.session.turnStartedAt) || undefined, planOwnTurn: planIsOfLatestTurn(raw.entries),
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
       usage: sessionUsage,
@@ -5588,7 +5572,10 @@ export class LiveSessions {
 
   private publishThread(sessionId: string, raw: WireThread): LiveSessionUpdate {
     const thread = this.mapThread(raw);
-    const merged: WireObject = { ...this.summaries.get(sessionId), ...raw.session };
+    const known = this.summaries.get(sessionId);
+    const merged: WireObject = { ...known, ...raw.session };
+    // The thread carries the agent's own title; only the summary has the name the user gave.
+    if (known?.title !== undefined) merged.title = known.title;
     const summary = this.mapSummary(merged);
     this.threads.set(sessionId, raw);
     this.summaries.set(sessionId, merged);
@@ -5733,6 +5720,7 @@ export class LiveSessions {
     const createdAt = optionalNumber(raw.createdAt);
     const archivedAt = optionalNumber(raw.archivedAt);
     const pinnedAt = optionalNumber(raw.pinnedAt);
+    const pinScope = pinnedAt !== undefined ? parseSessionPinScope(raw.pinScope) : undefined;
     const rawAttention = text(raw.attention);
     const attention = rawAttention === 'none' || rawAttention === 'permission' || rawAttention === 'unread' || rawAttention === 'error'
       ? rawAttention : undefined;
@@ -5817,7 +5805,7 @@ export class LiveSessions {
       contextPercent: limit > 0 ? Math.min(100, Math.max(0, number(usage.used) * 100 / limit)) : 0,
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
-      unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt,
+      unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt, pinScope,
       parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
       waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
       backgroundWork: still === undefined ? undefined : work.kind === 'background',
@@ -5865,6 +5853,7 @@ function mapProject(value: unknown): Project | undefined {
   const missing = project.missing === true;
   const lastOpenedAt = optionalNumber(project.lastOpenedAt) ?? 0;
   const pinnedAt = optionalNumber(project.pinnedAt);
+  const pinScope = pinnedAt !== undefined ? parseContainerPinScope(project.pinScope) : undefined;
   const archivedAt = optionalNumber(project.archivedAt);
   const order = optionalNumber(project.order);
   const movable = project.movable === true || Object.prototype.hasOwnProperty.call(project, 'order') || order !== undefined;
@@ -5904,6 +5893,7 @@ function mapProject(value: unknown): Project | undefined {
   if (icon !== undefined) out.icon = icon;
   if (folders !== undefined) out.folders = folders;
   if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  if (pinScope !== undefined) out.pinScope = pinScope;
   if (archivedAt !== undefined) out.archivedAt = archivedAt;
   if (order !== undefined) out.order = order;
   if (sessionSort !== undefined) out.sessionSort = sessionSort;
@@ -5918,6 +5908,9 @@ function mapNoProject(value: unknown): NoProject | undefined {
   const out: NoProject = {};
   const pinnedAt = optionalNumber(obj.pinnedAt);
   if (pinnedAt !== undefined) out.pinnedAt = pinnedAt;
+  const pinScope = pinnedAt !== undefined ? parseContainerPinScope(obj.pinScope) : undefined;
+  if (pinScope !== undefined) out.pinScope = pinScope;
+  if (obj.sidebarPins === true) out.sidebarPins = true;
   const sessionSort = parseSessionSort(obj.sessionSort);
   if (sessionSort !== undefined) out.sessionSort = sessionSort;
   if (Array.isArray(obj.sessionOrder)) {
@@ -5930,6 +5923,12 @@ function mapNoProject(value: unknown): NoProject | undefined {
   }
   if (Array.isArray(obj.pinnedProjectOrder)) {
     out.pinnedProjectOrder = obj.pinnedProjectOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (Array.isArray(obj.pinnedBotOrder)) {
+    out.pinnedBotOrder = obj.pinnedBotOrder.filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+  }
+  if (obj.pinnedProjectSort === 'custom' || obj.pinnedProjectSort === 'activity' || obj.pinnedProjectSort === 'name') {
+    out.pinnedProjectSort = obj.pinnedProjectSort;
   }
   return out;
 }

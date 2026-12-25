@@ -149,10 +149,13 @@ export interface SystemTabletStrings {
   notifActionAllowOnce: string;
   notifActionOpen: string;
   notifActionReply: string;
+  notifChoiceChanged: string;
   notifActionMute: string;
   notifActionOpenUsage: string;
   notifActionViewAll: string;
   notifNeedYouCount: string;
+  /** After a button of a notification whose request is gone. */
+  notifRequestGone: string;
   notifHiddenBody: string;
   notifHiddenSummary: string;
   notifAsksPrefix: string;
@@ -374,10 +377,12 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionAllowOnce: 'Allow once',
   notifActionOpen: 'Open',
   notifActionReply: 'Reply…',
+  notifChoiceChanged: 'The choices of that question have changed, so nothing was answered.',
   notifActionMute: 'Mute session',
   notifActionOpenUsage: 'Open Usage',
   notifActionViewAll: 'View all requests',
   notifNeedYouCount: '{n} need you',
+  notifRequestGone: 'This request was already answered or withdrawn.',
   notifHiddenBody: 'Waiting for your answer',
   notifHiddenSummary: '{n} need you · Tap to answer in Kettu',
   notifAsksPrefix: 'Asks: {q}',
@@ -595,10 +600,12 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionAllowOnce: '允许一次',
   notifActionOpen: '打开',
   notifActionReply: '回复…',
+  notifChoiceChanged: '这个问题的选项已经变了，没有作答。',
   notifActionMute: '静音此会话',
   notifActionOpenUsage: '查看用量',
   notifActionViewAll: '查看全部请求',
   notifNeedYouCount: '{n} 项等你处理',
+  notifRequestGone: '这个请求已在别处处理，或已撤回。',
   notifHiddenBody: '正在等待你的回复',
   notifHiddenSummary: '{n} 项等你处理 · 点击进入 Kettu 回复',
   notifAsksPrefix: '提问：{q}',

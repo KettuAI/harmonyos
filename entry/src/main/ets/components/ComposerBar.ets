@@ -116,6 +116,8 @@ export struct ComposerBar {
   @Prop canAttach: boolean = false;
   @Prop isDark: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
+  /** What to add to the computer's times to get this phone's. */
+  @Prop clockOffset: number = 0;
   @Prop limitPercent: number = -1;
   @Prop limitLabel: string = '';
   @Prop limitLevel: 'ok' | 'warn' | 'bad' = 'ok';
@@ -151,6 +153,8 @@ export struct ComposerBar {
   @State rewindingPutBack: boolean = false;
 
   onDraft: (text: string) => void = () => {};
+  /** A message is being written: the text area has the focus. */
+  onWriting: (writing: boolean) => void = () => {};
   /** The text area changed. It also does when the page shown changes, so this is not always typing. */
   onTyped: (text: string) => void = () => {};
   onRefs: (refs: ContentRefItem[]) => void = () => {};
@@ -194,6 +198,7 @@ export struct ComposerBar {
   aboutToDisappear(): void {
     clearInterval(this.cacheTimer);
     this.cacheTimer = -1;
+    this.onWriting(false);
   }
 
   private syncSessionReset(): void {
@@ -408,7 +413,7 @@ export struct ComposerBar {
   // MARK: Prompt Cache
 
   private cacheSnapshot(): PromptCacheSnapshot {
-    return resolvePromptCacheSnapshot(this.thread, this.session, null);
+    return resolvePromptCacheSnapshot(this.thread, this.session, null, this.clockOffset);
   }
 
   private currentCachePhase(): CacheExpiryPhase | null {
@@ -1008,8 +1013,14 @@ export struct ComposerBar {
               .constraintSize({ minHeight: 53, maxHeight: 160 })
               .width('100%')
               .padding({ left: 14, right: 14, bottom: 2 })
-              .onFocus((): void => { this.editorFocused = true; })
-              .onBlur((): void => { this.editorFocused = false; })
+              .onFocus((): void => {
+                this.editorFocused = true;
+                this.onWriting(true);
+              })
+              .onBlur((): void => {
+                this.editorFocused = false;
+                this.onWriting(false);
+              })
               .onTouch((event: TouchEvent): void => this.touchEditor(event))
               .onKeyEvent((event: KeyEvent): void => this.handleKeyEvent(event))
               .onSubmit((): void => {

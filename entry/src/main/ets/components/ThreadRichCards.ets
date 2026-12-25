@@ -35,9 +35,9 @@ import { InlineVideoCard } from './ThreadMediaCards';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
-function daysLeftInTrash(deletedAt: number | undefined): number {
+function daysLeftInTrash(deletedAt: number | undefined, now: number): number {
   if (deletedAt === undefined || deletedAt <= 0) return 30;
-  const elapsed = Math.max(0, Date.now() - deletedAt);
+  const elapsed = Math.max(0, now - deletedAt);
   const thirtyDays = 30 * 86_400_000;
   return Math.max(1, Math.ceil((thirtyDays - elapsed) / 86_400_000));
 }
@@ -90,7 +90,7 @@ export struct ThreadArtifactCard {
       return this.zh() ? '已永久删除' : 'Deleted permanently';
     }
     if (st === 'deleted') {
-      const days = daysLeftInTrash(this.deletedArtifact()?.deletedAt);
+      const days = daysLeftInTrash(this.deletedArtifact()?.deletedAt, this.store.hostClockNow(this.hostId));
       return this.zh() ? `已删除 · 剩余 ${days} 天` : `Deleted · ${days} days left`;
     }
     const art = this.liveArtifact();

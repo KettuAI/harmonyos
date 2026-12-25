@@ -15,8 +15,10 @@ import {
   isQuietTurnNotice,
   permissionNotice,
   planExternalSession,
+  rejectOnceFirst,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
+  resolveThemeColorModePolicy,
 } from '@kettu/kit';
 import type {
   AdaptiveLayoutMetrics,
@@ -32,13 +34,14 @@ import type {
   PairingQueueNotificationSummary,
   PendingPairingCard,
   PermissionOption,
-  QuestionAnswer,
   RecordedSpan,
   Routine,
   RoutineExample,
   SessionSummary,
   SwarmPendingApproval,
   ThemeMode,
+  OverviewReviewFilter,
+  QuestionAnswer,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
@@ -67,6 +70,9 @@ import {
   DEMO_MAC_HOST_ID,
   DEMO_PROJECT_HARMONY,
   DEMO_SWARM_DONE_SESSION_ID,
+  PIN_DEMO_LEGACY_SESSION_ID,
+  PIN_DEMO_MAC_ID,
+  PIN_DEMO_RELEASE_SESSION_ID,
 } from '../state/DemoHostResponder';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
@@ -74,8 +80,10 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { noticedRequest } from '../state/NotificationAnswers';
+import { noticedChoice, noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
+import { systemColorMode } from '../state/SystemColorMode';
+import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
 import { THEME_PINNED_MODE_KEY, THEME_REVISION_KEY, themeStore } from '../state/ThemeStore';
 import { MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { resolvePalette, resolveProtectedPalette, ThemePalette } from '../theme/Palette';
@@ -158,7 +166,6 @@ import { HostHarnessesPage } from './HostHarnessesPage';
 import { HostLoadPage } from './HostLoadPage';
 import { HostMemoryPage } from './HostMemoryPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
-import { HostOwnRelayPage } from './HostOwnRelayPage';
 import { HostPluginsSettingsPage } from './HostPluginsSettingsPage';
 import { HostRemoteActivityPage } from './HostRemoteActivityPage';
 import { HostReportPage } from './HostReportPage';
@@ -237,7 +244,6 @@ type NavRouteKind =
   | 'host_harnesses'
   | 'host_general'
   | 'host_sharing'
-  | 'host_own_relay'
   | 'host_plugins'
   | 'host_remote_activity'
   | 'host_notifications'
@@ -288,6 +294,8 @@ interface NavRoute {
   reviewRoundId?: string;
   workflowId?: string;
   overviewRowId?: string;
+  /** On `overview` the filter picked there; on `overview_detail` the one its arrows keep to. */
+  overviewFilter?: OverviewReviewFilter;
   agentId?: string;
   recordedFrom?: number;
   recordedTo?: number;
@@ -310,6 +318,9 @@ interface DockTab {
 const DOCK_HEIGHT: number = BOTTOM_DOCK_HEIGHT;
 const TAB_TOP_BAR_HEIGHT: number = 54;
 
+/** Later than this after a tap on a notification, nobody expects an answer to it any more. */
+const NOTICE_ANSWER_MS: number = 60000;
+
 @Entry
 @Component
 struct Index {
@@ -330,20 +341,27 @@ struct Index {
   @StorageLink(HOST_NETWORK_KEY) @Watch('syncHostNetwork') hostNetwork: string = '';
   @StorageLink(PENDING_PAIRING_LINK_KEY) @Watch('consumePairingLink') pendingPairingLink: string = '';
   @StorageLink(PENDING_DEEP_LINK_KEY) @Watch('consumeDeepLink') pendingDeepLink: string = '';
+  /** The request a button of a notification was for, until it is known whether it still waits. */
+  private noticeSessionId: string = '';
+  private noticeRequestId: string = '';
+  private noticeAt: number = 0;
   @StorageLink(PENDING_NOTIFICATION_ACTION_KEY) @Watch('consumeNotificationAction') pendingNotificationAction: string = '';
   @StorageLink(DEMO_LAUNCH_KEY) @Watch('applyDemoLaunch') demoLaunchJson: string = '';
   @StorageLink(SECURITY_LOCK_STATE_KEY) @Watch('onSecurityChange') security: SecurityLockSnapshot = emptySecuritySnapshot();
   @State @Watch('syncStatusBar') store: AppStore = new AppStore();
   @State demoOnboardingStep: string = '';
+  @State demoPinSessionId: string = '';
   // Animated launch splash covering the live app beneath until it flies out.
   @State @Watch('syncActiveMainTab') splashActive: boolean = true;
   @State shellReady: boolean = false;
   @State @Watch('syncActiveMainTab') currentTab: number = 0;
   @State tabScrolled: boolean = false;
+  /** Where waiting requests show now; empty on a page without them. */
+  private requestPlace: string = 'home:0';
   @State computerPickerOpen: boolean = false;
   @State usageRefresh: number = 0;
   @State usageBusy: boolean = false;
-  @State navStack: NavRoute[] = [];
+  @State @Watch('syncRequestPlace') navStack: NavRoute[] = [];
   @State activeBotHostId: string = '';
   @State activeBotId: string = '';
   @State botCreateTrigger: number = 0;
@@ -366,6 +384,8 @@ struct Index {
   @State settingsTrail: YouSubPage[] = [];
   @State settingsNotifHostId: string = '';
   private readonly settingsScroll: SettingsScroll<YouSubPage> = new SettingsScroll<YouSubPage>();
+  /** Where each opened computer's page was left, by its route. */
+  private readonly hostViewScroll: SettingsScroll<number> = new SettingsScroll<number>();
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
@@ -374,11 +394,14 @@ struct Index {
   private sessionActionSeq: number = 1;
   private themeEventUnsub: HostEventUnsubscribe | null = null;
 
-  private isDark(): boolean {
-    const pinned: ThemeMode | null = this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
+  private pinnedMode(): ThemeMode | null {
+    return this.themePinnedMode === 'light' || this.themePinnedMode === 'dark'
       ? this.themePinnedMode as ThemeMode
       : null;
-    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, pinned);
+  }
+
+  private isDark(): boolean {
+    return resolvedColorModeIsDark(this.store.themePreference, this.systemDark, this.pinnedMode());
   }
 
   private palette(): ThemePalette {
@@ -644,6 +667,7 @@ struct Index {
 
   private clearRoutes(): void {
     this.navStack = [];
+    this.hostViewScroll.clear();
     this.store.closeSession();
     this.activeBotHostId = '';
     this.activeBotId = '';
@@ -690,8 +714,10 @@ struct Index {
     return true;
   }
 
-  // Light status-bar glyphs over dark grounds, dark ones over light grounds.
+  // Light status-bar glyphs over dark grounds, dark ones over light grounds. The system's own dialogs
+  // and menus get the same mode.
   syncStatusBar(): void {
+    systemColorMode.show(resolveThemeColorModePolicy(this.store.themePreference, this.pinnedMode()).effectiveOverride);
     const win = AppStorage.get<window.Window>(MAIN_WINDOW_KEY);
     if (win === undefined) return;
     const dark = this.isDark();
@@ -901,8 +927,10 @@ struct Index {
     this.pushRoute({ id: this.nextRouteId(), kind: 'workflow_detail', hostId, workflowId });
   }
 
-  private openOverviewDetail(rowId: string, hostId: string): void {
-    this.pushRoute({ id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId });
+  private openOverviewDetail(rowId: string, hostId: string, filter: OverviewReviewFilter): void {
+    this.pushRoute({
+      id: this.nextRouteId(), kind: 'overview_detail', overviewRowId: rowId, hostId, overviewFilter: filter,
+    });
   }
 
   private openHostView(hostId: string): void {
@@ -954,7 +982,6 @@ struct Index {
     else if (dest === 'agents') kind = 'host_agents';
     else if (dest === 'harnesses') kind = 'host_harnesses';
     else if (dest === 'sharing') kind = 'host_sharing';
-    else if (dest === 'ownRelay') kind = 'host_own_relay';
     else if (dest === 'plugins') kind = 'host_plugins';
     else if (dest === 'remote') kind = 'host_remote_activity';
     else if (dest === 'notifications') kind = 'host_notifications';
@@ -1353,7 +1380,9 @@ struct Index {
       activeSessionId: string | null,
     ): void => {
       const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
-      void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId);
+      void notificationController.syncWaitingItems(items, pendingPairingCount, foreground, lang, activeSessionId,
+        (notice: PublishedNotice): boolean => this.store.waitsKnown(notice, items));
+      this.tellGoneRequest();
       void notificationController.syncPairingRequestNotification(pairingSummary, foreground, lang);
     };
     this.store.onTurnCompleted = (
@@ -1390,18 +1419,45 @@ struct Index {
     this.syncActiveMainTab();
     this.syncHostNetwork();
     this.syncHostAccount();
-    this.store.restoreHosts();
-    this.applyDemoLaunch();
-    this.consumePairingLink();
-    this.consumeDeepLink();
-    this.consumeNotificationAction();
-    this.store.syncNotificationsNow();
-    if (this.demoLaunchJson.length === 0) {
+    if (this.hasActiveDemoLaunch()) {
+      this.applyDemoLaunch();
+    } else {
+      this.store.restoreHosts();
+      this.consumePairingLink();
+      this.consumeDeepLink();
+      this.consumeNotificationAction();
+      this.store.syncNotificationsNow();
       void appUpdateStore.checkForUpdates(false, false);
     }
     setTimeout(() => {
       this.shellReady = true;
     }, 80);
+  }
+
+  private hasActiveDemoLaunch(): boolean {
+    if (this.demoLaunchJson.length === 0) return false;
+    try {
+      const cfg = JSON.parse(this.demoLaunchJson) as DemoLaunchConfig;
+      return cfg !== null && cfg.enabled === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private switchToDetachedDemoStore(): AppStore {
+    if (this.themeEventUnsub !== null) {
+      this.themeEventUnsub();
+      this.themeEventUnsub = null;
+    }
+    this.store.onHostConnected = null;
+    this.store.onNotificationStateChanged = null;
+    this.store.onTurnCompleted = null;
+    this.store.closeConnections();
+    const demoStore = new AppStore();
+    demoStore.demoOnly = true;
+    demoStore.deviceCache = null;
+    this.store = demoStore;
+    return demoStore;
   }
 
   aboutToDisappear(): void {
@@ -1422,6 +1478,18 @@ struct Index {
   syncActiveMainTab(): void {
     const active = (!this.splashActive && !this.security.locked) ? this.currentTab : -1;
     AppStorage.setOrCreate<number>(BOT_AVATAR_ACTIVE_TAB_KEY, active);
+    this.syncRequestPlace();
+  }
+
+  /** Home, a project, Overview or an item of it came up, also on the way back: what waits is read again. */
+  syncRequestPlace(): void {
+    const top = this.topRoute();
+    const kind: string = top !== undefined ? top.kind : (this.currentTab === 0 ? 'home' : '');
+    const shows = kind === 'home' || kind === 'project' || kind === 'overview' || kind === 'overview_detail';
+    const place = shows ? `${kind}:${top?.id ?? 0}` : '';
+    if (place === this.requestPlace) return;
+    this.requestPlace = place;
+    if (place.length > 0) this.store.requestsCameUp();
   }
 
   syncHostNetwork(): void {
@@ -1456,24 +1524,42 @@ struct Index {
     this.splashActive = false;
     this.shellReady = true;
 
+    const demoStore = this.switchToDetachedDemoStore();
     if (cfg.lang === 'zh-CN' || cfg.lang === 'en') {
-      this.store.setLanguagePreference(cfg.lang);
+      demoStore.setLanguagePreference(cfg.lang);
     }
     if (cfg.theme === 'light' || cfg.theme === 'dark') {
-      this.store.setThemePreference(cfg.theme);
+      demoStore.setThemePreference(cfg.theme);
     }
     if (cfg.onboarding !== undefined && cfg.onboarding.length > 0) {
       this.clearRoutes();
-      this.store.resetForDemoOnboarding();
+      demoStore.resetForDemoOnboarding();
       this.demoOnboardingStep = cfg.onboarding;
       this.syncStatusBar();
       return;
     }
 
     this.demoOnboardingStep = '';
-    this.store.loadDemoHosts();
+    this.demoPinSessionId = '';
     const targetRoute = cfg.route ?? '';
     const targetThemeId = cfg.themeId ?? '';
+
+    if (targetRoute.startsWith('pin_')) {
+      demoStore.loadGlobalPinDemoHosts();
+      if (targetThemeId.length > 0) {
+        setTimeout((): void => {
+          themeStore.selectTheme(targetThemeId);
+          this.syncStatusBar();
+        }, 150);
+      }
+      setTimeout((): void => {
+        this.navigateToDemoRoute(targetRoute);
+      }, 320);
+      this.syncStatusBar();
+      return;
+    }
+
+    demoStore.loadDemoHosts();
 
     if (targetThemeId.length > 0) {
       setTimeout((): void => {
@@ -1491,6 +1577,60 @@ struct Index {
 
   private navigateToDemoRoute(route: string): void {
     this.clearRoutes();
+    if (route === 'pin_by_computer') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_flat') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('flat');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_one') {
+      this.store.pickComputer(PIN_DEMO_MAC_ID);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_tree') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.demoPinSessionId = '';
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'pin_menu_modern') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.switchToTab(0);
+      setTimeout((): void => { this.demoPinSessionId = PIN_DEMO_RELEASE_SESSION_ID; }, 160);
+      return;
+    }
+    if (route === 'pin_menu_legacy') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('drilldown');
+      this.switchToTab(0);
+      setTimeout((): void => { this.demoPinSessionId = PIN_DEMO_LEGACY_SESSION_ID; }, 160);
+      return;
+    }
+    if (route === 'pin_session') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.openSessionInStack(PIN_DEMO_RELEASE_SESSION_ID);
+      return;
+    }
     if (route === 'home') {
       this.switchToTab(0);
       return;
@@ -1713,8 +1853,9 @@ struct Index {
     options: PermissionOption[],
     allow: boolean,
   ): PermissionOption | undefined {
-    for (let i = 0; i < options.length; i++) {
-      const opt = options[i];
+    const ordered = rejectOnceFirst(options);
+    for (let i = 0; i < ordered.length; i++) {
+      const opt = ordered[i];
       const kind = (opt.kind ?? '').toLowerCase();
       if (allow && (kind === 'allow_once' || kind === 'allow' || opt.tone === 'primary')) {
         return opt;
@@ -1738,6 +1879,7 @@ struct Index {
       return;
     }
     const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
+    if (target === undefined) this.tellIfGone(sessionId, press.requestId);
     const entry = target?.hostOnline === true ? target.request?.entry : undefined;
     if (press.action === 'allow' || press.action === 'deny') {
       const perm = entry?.permission;
@@ -1753,16 +1895,50 @@ struct Index {
         }
       }
     }
-    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined) {
-      const answers: QuestionAnswer[] = [{ question: 0, choices: [], text: press.replyText }];
-      await this.store.submitQuestion(sessionId, entry.question.requestId, answers);
+    if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined &&
+      await this.store.submitTypedReply(sessionId, entry.question.requestId, press.replyText)) {
       return;
+    }
+    if (press.action === 'reply' && press.optionIndex !== undefined) {
+      const choice = noticedChoice(entry?.question, press);
+      if (choice !== undefined && entry?.question !== undefined) {
+        const answers: QuestionAnswer[] = [{ question: 0, choices: [choice] }];
+        if (await this.store.submitNoticeAnswer(sessionId, entry.question.requestId, answers)) return;
+      } else if (target?.hostOnline === true) {
+        // One that is gone has been told above.
+        this.store.showToast(systemTabletStrings(this.strings().language).notifChoiceChanged, '', undefined, 'alert');
+      }
     }
     this.openSessionWithExternalPlan(sessionId, press.entryId);
     if (press.replyText.length > 0) {
       const draft = this.store.draftText(sessionId);
       this.store.setDraft(sessionId, draft.length > 0 ? `${draft}\n${press.replyText}` : press.replyText);
     }
+  }
+
+  /** A button of a notification found its request gone, or the app has only just started and does not know yet. */
+  private tellIfGone(sessionId: string, requestId: string): void {
+    if (requestId.length === 0) return;
+    this.noticeSessionId = sessionId;
+    this.noticeRequestId = requestId;
+    this.noticeAt = Date.now();
+    this.tellGoneRequest();
+  }
+
+  private tellGoneRequest(): void {
+    if (this.noticeRequestId.length === 0) return;
+    const items = this.store.globalNeedItems();
+    const waits = noticedRequest(items, this.noticeSessionId, this.noticeRequestId) !== undefined;
+    if (!waits && Date.now() - this.noticeAt < NOTICE_ANSWER_MS) {
+      const place: WaitingPlace = {
+        hostIds: [this.noticeSessionId.substring(0, this.noticeSessionId.indexOf('/'))],
+        sessionId: this.noticeSessionId,
+      };
+      if (!this.store.waitsKnown(place, items)) return;
+      const lang = resolveLanguage(this.store.languagePreference, this.systemLanguage);
+      this.store.showToast(systemTabletStrings(lang).notifRequestGone, '', undefined, 'alert');
+    }
+    this.noticeRequestId = '';
   }
 
   private stepAdjacentSession(delta: number): void {
@@ -2079,6 +2255,8 @@ struct Index {
       HostViewPage({
         store: this.store,
         hostId: route.hostId ?? '',
+        routeId: route.id,
+        scroll: this.hostViewScroll,
         palette: this.palette(),
         isDark: this.isDark(),
         strings: this.strings(),
@@ -2196,15 +2374,6 @@ struct Index {
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
       });
-    } else if (route.kind === 'host_own_relay') {
-      HostOwnRelayPage({
-        store: this.store,
-        hostId: route.hostId ?? '',
-        palette: this.palette(),
-        isDark: this.isDark(),
-        strings: this.strings(),
-        onBack: (): void => { this.popRoute(); },
-      });
     } else if (route.kind === 'host_plugins') {
       HostPluginsSettingsPage({
         store: this.store,
@@ -2223,7 +2392,6 @@ struct Index {
         isDark: this.isDark(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
-        onOpenOwnRelay: (): void => this.openHostManage(route.hostId ?? '', 'ownRelay'),
       });
     } else if (route.kind === 'host_notifications') {
       HostNotificationsSettingsPage({
@@ -2307,8 +2475,10 @@ struct Index {
         onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
         onOpenDocument: (hId: string, artId: string, title: string, ver?: number): void =>
           this.openTaskDocument(hId, '', artId, ver ?? 1, title, ''),
-        onOpenDetail: (rowId: string, hId: string): void => {
-          this.openOverviewDetail(rowId, hId);
+        reviewFilter: route.overviewFilter ?? 'all',
+        onPickFilter: (filter: OverviewReviewFilter): void => { route.overviewFilter = filter; },
+        onOpenDetail: (rowId: string, hId: string, filter: OverviewReviewFilter): void => {
+          this.openOverviewDetail(rowId, hId, filter);
         },
         onOpenUsage: (): void => {
           this.popRoute();
@@ -2329,6 +2499,7 @@ struct Index {
         store: this.store,
         rowId: route.overviewRowId ?? '',
         hostId: route.hostId ?? '',
+        filter: route.overviewFilter ?? 'all',
         hostScope: this.store.selectedHostId,
         topInset: 0,
         bottomInset: this.bottomInset,
@@ -3673,6 +3844,7 @@ struct Index {
                 topSpace: TAB_TOP_BAR_HEIGHT,
                 bottomSpace: this.dockSpace(true),
                 scopeHostId: this.store.selectedHostId ?? '',
+                demoPinSessionId: this.demoPinSessionId,
                 onSelectSession: (sessionId: string): void => this.openSessionInStack(sessionId),
                 onOpenTask: (hostId: string, taskId: string): void => this.openTask(hostId, taskId),
                 onOpenProject: (hostId: string, projectPath: string | null): void => this.openProject(hostId, projectPath),

@@ -7,6 +7,9 @@
 import type {
   GitPanelStatus,
   HostSummary,
+  PinMenuModel,
+  PinMenuOption,
+  PinScope,
   SessionConfig,
   SessionPullRequest,
   SessionSummary,
@@ -14,8 +17,11 @@ import type {
   SessionViewer,
 } from '@kettu/kit';
 import {
+  buildPinMenuModel,
+  canPinSessionSummary,
   canRemoveWorktree,
   canRetrySession,
+  effectiveSessionPinScope,
   isBooleanOption,
   isSessionRunning,
   isWorktreeLive,
@@ -33,6 +39,7 @@ import {
 import type { PanelChangesBadge, PanelSubSessionsBadge } from '@kettu/kit';
 import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
+import { pinPlaceLabel, pinStrings, pinUpdateFirstLabel } from '../theme/PinStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
@@ -156,12 +163,15 @@ export struct SessionBarMenuLayer {
   @Prop hasBot: boolean = false;
   @Prop outlineCount: number = 0;
   @Prop supportsBranches: boolean = false;
+  @Prop supportsSidebarPins: boolean = false;
+  @Prop showComputerPinPlace: boolean = false;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @State private showingPullRequests: boolean = false;
   @State private showingSwitchAgents: boolean = false;
+  @State private showingPinPlaces: boolean = false;
   @State private overlayWidth: number = 390;
   @State private overlayHeight: number = 800;
 
@@ -171,7 +181,7 @@ export struct SessionBarMenuLayer {
   onOpenSideChat: () => void = () => {};
   onOpenInfo: () => void = () => {};
   onStartRename: () => void = () => {};
-  onTogglePin: () => void = () => {};
+  onPickPinScope: (scope: PinScope | null) => void = () => {};
   onFork: () => void = () => {};
   onNewSubSession: () => void = () => {};
   onToggleUnread: () => void = () => {};
@@ -196,6 +206,22 @@ export struct SessionBarMenuLayer {
   resetSubLevel(): void {
     this.showingPullRequests = false;
     this.showingSwitchAgents = false;
+    this.showingPinPlaces = false;
+  }
+
+  private pinMenuModel(): PinMenuModel {
+    const s = this.summary;
+    const pinnable = canPinSessionSummary(s) && !this.isStep() && !this.hasParent() && !this.isBotWork() && !this.isSubAgent();
+    const isScratch = s !== undefined && (s.scratch === true || s.projectPath.length === 0);
+    return buildPinMenuModel({
+      kind: 'session',
+      currentScope: s !== undefined ? effectiveSessionPinScope(s.pinnedAt, s.pinScope) : null,
+      showComputerPlace: this.showComputerPinPlace,
+      supportsSidebarPins: this.supportsSidebarPins,
+      hostName: this.host?.name ?? s?.hostName ?? '',
+      isScratch,
+      pinnable,
+    });
   }
 
   private switchableAgents(): LiveAgent[] {
@@ -585,6 +611,8 @@ export struct SessionBarMenuLayer {
         this.PullRequestsSubMenu();
       } else if (this.showingSwitchAgents) {
         this.SwitchAgentsSubMenu();
+      } else if (this.showingPinPlaces) {
+        this.PinPlacesSubMenu();
       } else {
         Scroll() {
           Column() {
@@ -734,16 +762,15 @@ export struct SessionBarMenuLayer {
               textSizeIndex: this.textSizeIndex,
               onPress: (): void => { this.onClose(); this.onStartRename(); },
             });
-            if (!this.isStep() && !this.hasParent()) {
+            if (this.pinMenuModel().canPin) {
               GlassMenuRow({
-                icon: this.summary?.pinned ? 'unpin' : 'pin',
-                label: this.summary?.pinned
-                  ? sessionStrings(this.strings.language).unpinAction
-                  : sessionStrings(this.strings.language).pinAction,
+                icon: 'pin',
+                label: pinStrings(this.strings.language).pinAction,
+                showChevron: true,
                 isDark: this.isDark,
                 palette: this.palette,
                 textSizeIndex: this.textSizeIndex,
-                onPress: (): void => { this.onClose(); this.onTogglePin(); },
+                onPress: (): void => { this.showingPinPlaces = true; },
               });
             }
             if (this.canFork) {
@@ -943,6 +970,94 @@ export struct SessionBarMenuLayer {
     .shadow(this.cardShadow())
     .clip(true)
     .onClick((): void => {});
+  }
+
+  @Builder
+  private PinPlacesSubMenu() {
+    Column() {
+      Row({ space: 8 }) {
+        KettuIcon({ icon: 'back', iconSize: 16, tint: this.palette.ink2 });
+        Text(pinStrings(this.strings.language).pinAction)
+          .fontSize(scaledFont(15, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.ink)
+          .layoutWeight(1);
+      }
+      .width('100%')
+      .constraintSize({ minHeight: 38 })
+      .padding({ left: 10, right: 12, top: 6, bottom: 6 })
+      .borderRadius(10)
+      .onClick((): void => { this.showingPinPlaces = false; });
+
+      GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+
+      ForEach(this.pinMenuModel().options, (opt: PinMenuOption) => {
+        Row({ space: 10 }) {
+          Column({ space: 2 }) {
+            Text(pinPlaceLabel(opt.scope, this.strings.language))
+              .fontSize(scaledFont(14.5, this.textSizeIndex))
+              .fontWeight(opt.checked ? FontWeight.Medium : FontWeight.Normal)
+              .fontColor(opt.disabled ? this.palette.faint : this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+
+            if (opt.disabled && opt.needsHostUpdateName !== undefined && opt.needsHostUpdateName.length > 0) {
+              Text(pinUpdateFirstLabel(opt.needsHostUpdateName, this.strings.language))
+                .fontSize(scaledFont(12, this.textSizeIndex))
+                .fontColor(this.palette.faint)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis });
+            }
+          }
+          .layoutWeight(1)
+          .alignItems(HorizontalAlign.Start);
+
+          if (opt.checked) {
+            KettuIcon({
+              icon: 'check',
+              iconSize: 15,
+              tint: opt.disabled ? this.palette.faint : this.palette.control,
+            });
+          }
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 38 })
+        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        .borderRadius(11)
+        .alignItems(VerticalAlign.Center)
+        .enabled(!opt.disabled)
+        .onClick((): void => {
+          if (!opt.disabled) {
+            this.onClose();
+            this.onPickPinScope(opt.scope);
+          }
+        });
+      }, (opt: PinMenuOption): string =>
+        `${opt.scope}:${opt.checked ? 1 : 0}:${opt.disabled ? 1 : 0}:${opt.needsHostUpdateName ?? ''}`);
+
+      if (this.pinMenuModel().showUnpin) {
+        GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+
+        Row() {
+          Text(pinStrings(this.strings.language).unpinAction)
+            .fontSize(scaledFont(14.5, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .maxLines(1)
+            .layoutWeight(1);
+        }
+        .width('100%')
+        .constraintSize({ minHeight: 38 })
+        .padding({ left: 12, right: 12, top: 7, bottom: 7 })
+        .borderRadius(11)
+        .alignItems(VerticalAlign.Center)
+        .onClick((): void => {
+          this.onClose();
+          this.onPickPinScope(null);
+        });
+      }
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start);
   }
 
   @Builder

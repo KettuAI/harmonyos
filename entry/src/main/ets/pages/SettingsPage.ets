@@ -117,6 +117,22 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.25',
+    date: '2026-12',
+    itemsEn: [
+      'With the app lock on, what you tap in a notification or a link goes on only after you unlock. If you cancel, nothing is sent (#330).',
+      'In a session, when the computer doesn’t answer, your message stays with a note that it may have arrived, and sending it again doesn’t run it twice (#198).',
+      'A pairing that can’t be read no longer hides your other computers. The app says so, and you choose whether to remove it (#316).',
+      'An MCP server changed in another app’s own file keeps that version unless you choose Kettu’s (#195).',
+    ],
+    itemsZh: [
+      '开启应用锁后，点通知或链接要做的事，会先等你解锁再继续；取消解锁，就什么都不会发出（#330）。',
+      '在会话里发消息，电脑没有回应时，内容会留着，并说明可能已经送到；再发一次也不会重复执行（#198）。',
+      '有一条配对读不出来时，其他电脑照常显示；应用会说明，由你决定要不要移除（#316）。',
+      'MCP 服务器在别的应用自己的文件里改过时，默认保留那边的版本，除非你选 Kettu 的（#195）。',
+    ],
+  },
+  {
     version: '0.1.24',
     date: '2026-12',
     itemsEn: [
@@ -420,7 +436,7 @@ const STORAGE_COLORS: StorageColors = {
 @Component
 export struct SettingsPage {
   @StorageLink(ACCOUNT_STATE_KEY) account: AccountViewState = initialAccountState();
-  @StorageLink(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
+  @StorageLink(SYSTEM_FONT_SCALE_KEY) @Watch('placeSlider') systemFontScale: number = 1;
   @StorageLink(RELAY_REGION_STATE_KEY) relaySnapshot: RelayRegionSnapshot = emptyRelaySnapshot();
   @StorageLink(SECURITY_LOCK_STATE_KEY) security: SecurityLockSnapshot = emptySecuritySnapshot();
   @StorageLink(APP_UPDATE_STATE_KEY) appUpdate: HarmonyUpdateSnapshot = emptyHarmonyUpdateSnapshot(getAppVersionName());
@@ -471,6 +487,12 @@ export struct SettingsPage {
 
   private readonly scrollers: Map<YouSubPage, Scroller> = new Map();
 
+  /** The slider stands at the size the app shows, also when the system's changes while the page is open. */
+  placeSlider(): void {
+    this.sliderPos = this.store.textSizeFollowsSystem ?
+      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+  }
+
   aboutToAppear(): void {
     themeStore.initialize();
     this.installedThemes = themeStore.installed.slice();
@@ -483,8 +505,7 @@ export struct SettingsPage {
     }).catch((): void => {});
     void refreshAccount(this.isZh() ? 'zh-CN' : 'en');
     this.measureStorage();
-    this.sliderPos = this.store.textSizeFollowsSystem ?
-      systemScaleStepIndex(this.systemFontScale) : this.store.textSizeIndex;
+    this.placeSlider();
     if (this.effectiveSubPage() === 'about') {
       void appUpdateStore.checkForUpdates(false, true);
     }
@@ -2947,7 +2968,7 @@ export struct SettingsPage {
           .fontColor(this.palette.control)
           .onClick(() => {
             this.store.followSystemTextSize();
-            this.sliderPos = systemScaleStepIndex(this.systemFontScale);
+            this.placeSlider();
           });
       }
     }

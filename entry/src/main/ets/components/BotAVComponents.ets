@@ -229,7 +229,10 @@ export struct BotAVSegmentedBar {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
+  /** Whether the terminals of the chat can be opened from here, on a page of their own. */
+  @Prop showTerminal: boolean = false;
   onSelect: (tab: BotPanelTab) => void = () => {};
+  onOpenTerminal: () => void = () => {};
 
   private labelFor(tab: BotPanelTab): string {
     const s = botV2Strings(this.lang);
@@ -288,6 +291,21 @@ export struct BotAVSegmentedBar {
       this.SegmentItem('tasks');
       this.SegmentItem('memory');
       this.SegmentItem('space');
+      if (this.showTerminal) {
+        Row() {
+          Text(botV2Strings(this.lang).terminalTab)
+            .fontSize(scaledFont(13, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+        .layoutWeight(1)
+        .height(34)
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .borderRadius(10)
+        .onClick((): void => this.onOpenTerminal());
+      }
     }
     .width('100%')
     .padding(3)
@@ -878,6 +896,8 @@ export struct BotStatusCapsuleButton {
   @Prop isDark: boolean = false;
   @Prop textSizeIndex: number = 2;
   @Prop reduceMotion: boolean = false;
+  /** Without its words, for when the title needs the room. */
+  @Prop iconOnly: boolean = false;
   onTap: () => void = () => {};
 
   private glassBorder(): string {
@@ -889,42 +909,47 @@ export struct BotStatusCapsuleButton {
   }
 
   private hasLabelOrCount(): boolean {
-    return !this.online || this.paused || this.waitingCount > 0 || this.activeCount > 0;
+    return !this.iconOnly && (!this.online || this.paused || this.waitingCount > 0 || this.activeCount > 0);
+  }
+
+  /** What the button stands for, also while its words are left out. */
+  private spoken(): string {
+    const s = botV2Strings(this.lang);
+    if (!this.online) return s.statusOffline;
+    if (this.paused) return s.statusPaused;
+    if (this.waitingCount > 0) return s.waitingCountLabel.replace('{n}', String(this.waitingCount));
+    return this.activeCount > 0 ? String(this.activeCount) : '';
   }
 
   build() {
     Stack({ alignContent: Alignment.Center }) {
-      Row()
-        .width('100%')
-        .height(36)
-        .borderRadius(18)
-        .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
-          policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
-          colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
-          inactiveColor: this.palette.card,
-        });
-
       Row({ space: 5 }) {
         if (!this.online) {
           KettuIcon({ icon: 'wifi-off', iconSize: 13, tint: this.palette.warning });
-          Text(botV2Strings(this.lang).statusOffline)
-            .fontSize(scaledFont(12, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.warning)
-            .maxLines(1);
+          if (!this.iconOnly) {
+            Text(botV2Strings(this.lang).statusOffline)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.warning)
+              .maxLines(1);
+          }
         } else if (this.paused) {
           KettuIcon({ icon: 'pause', iconSize: 12, tint: this.palette.warning });
-          Text(botV2Strings(this.lang).statusPaused)
-            .fontSize(scaledFont(12, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.warning)
-            .maxLines(1);
+          if (!this.iconOnly) {
+            Text(botV2Strings(this.lang).statusPaused)
+              .fontSize(scaledFont(12, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.warning)
+              .maxLines(1);
+          }
         } else if (this.waitingCount > 0) {
           Column().width(7).height(7).borderRadius(3.5).backgroundColor(this.palette.attDot);
-          Text(String(this.waitingCount))
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Bold)
-            .fontColor(this.palette.att);
+          if (!this.iconOnly) {
+            Text(String(this.waitingCount))
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Bold)
+              .fontColor(this.palette.att);
+          }
           KettuIcon({ icon: 'more', iconSize: 15, tint: this.palette.ink });
         } else if (this.activeCount > 0) {
           TurnDots({
@@ -933,10 +958,12 @@ export struct BotStatusCapsuleButton {
             dotGridSize: 11,
             reduceMotion: this.reduceMotion,
           });
-          Text(String(this.activeCount))
-            .fontSize(scaledFont(12.5, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink);
+          if (!this.iconOnly) {
+            Text(String(this.activeCount))
+              .fontSize(scaledFont(12.5, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink);
+          }
           KettuIcon({ icon: 'more', iconSize: 15, tint: this.palette.ink });
         } else {
           KettuIcon({ icon: 'more', iconSize: 17, tint: this.palette.ink });
@@ -949,8 +976,14 @@ export struct BotStatusCapsuleButton {
     .constraintSize({ minWidth: 36 })
     .height(36)
     .borderRadius(18)
+    .backgroundBlurStyle(BlurStyle.COMPONENT_REGULAR, {
+      policy: BlurStyleActivePolicy.ALWAYS_ACTIVE,
+      colorMode: this.isDark ? ThemeColorMode.DARK : ThemeColorMode.LIGHT,
+      inactiveColor: this.palette.card,
+    })
     .border({ width: 0.5, color: this.waitingCount > 0 ? this.palette.attRing : this.glassBorder() })
     .shadow(this.glassShadow())
+    .accessibilityText(this.spoken())
     .onClick((): void => this.onTap());
   }
 }
@@ -1520,6 +1553,8 @@ export struct BotColumnSheet {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  /** Whether the chat has a session, and the computer lets this phone use its terminals. */
+  @Prop showTerminal: boolean = false;
 
   @State selectedTab: BotPanelTab = 'tasks';
   @State memoryEntries: MemoryEntry[] = [];
@@ -1527,6 +1562,7 @@ export struct BotColumnSheet {
   @State spaceLoaded: boolean = false;
 
   onDismiss: () => void = () => {};
+  onOpenTerminal: () => void = () => {};
   onOpenPanel: (tab: BotPanelTab) => void = () => {};
   onOpenSettings: (tab: BotSettingsTab) => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
@@ -1640,7 +1676,12 @@ export struct BotColumnSheet {
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.store.textSizeIndex,
+              showTerminal: this.showTerminal,
               onSelect: (tab: BotPanelTab): void => this.selectTab(tab),
+              onOpenTerminal: (): void => {
+                this.onDismiss();
+                this.onOpenTerminal();
+              },
             });
 
             BotAVSegmentPreview({
