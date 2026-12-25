@@ -118,6 +118,7 @@ import {
   parseHarnessUninstallPlan, parseHostEnvironment,
   parseLightAgents, parseRichAgentList, parseRichAgentStatus,
 } from './HostAgentsProtocol';
+import type { HostUninstallAgentEntry } from './HostAgentsProtocol';
 import { parseAutoCompactSettings } from './SessionInfoModel';
 import type { AutoCompactSettings } from './SessionInfoModel';
 import {
@@ -154,7 +155,7 @@ export interface LiveAgent {
   account?: ModelAccount;
 }
 
-export interface LiveAgentStatus {
+export interface LiveAgentStatus extends HostUninstallAgentEntry {
   id: string;
   name: string;
   harnessId?: string;
@@ -608,6 +609,7 @@ export interface LiveSessionUpdate {
   hydratedEntry?: ThreadEntry;
   // HM-7 media & generic live host events
   mediaReadResult?: MediaReadResult;
+  agentUninstallError?: string;
   hostAttention?: HostAttentionNotice;
   hostEvent?: HostWireEvent;
   hostDetails?: HostDetails;
@@ -3849,8 +3851,8 @@ export class LiveSessions {
     return this.request('agents.reinstall', { agentId: identifier(agentId) });
   }
 
-  uninstallAgent(agentId: string): LiveSessionRequest {
-    return this.request('agents.uninstall', { agentId: identifier(agentId) });
+  uninstallAgent(agentId: string, removeProgram: boolean = false): LiveSessionRequest {
+    return this.request('agents.uninstall', { agentId: identifier(agentId), removeProgram });
   }
 
   updateAgent(agentId: string): LiveSessionRequest {
@@ -4601,6 +4603,11 @@ export class LiveSessions {
     }
     if (request.method === 'agents.environment' || request.method === 'agents.reloadEnvironment') {
       return { hostEnvironment: parseHostEnvironment(result) };
+    }
+    if (request.method === 'agents.uninstall') {
+      const raw = optionalObject(result);
+      const err = text(raw?.error);
+      return err.length > 0 ? { agentUninstallError: err } : {};
     }
     if (request.method === 'agents.uninstallPlan') {
       return { harnessUninstallPlan: parseHarnessUninstallPlan(result) };

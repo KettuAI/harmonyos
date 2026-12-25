@@ -246,6 +246,19 @@ export struct HostAgentDetailPage {
     }
   }
 
+  private async confirmUninstallHarness(): Promise<void> {
+    let programError: string | undefined = undefined;
+    const done = await this.change(async (): Promise<void> => {
+      programError = await this.store.uninstallHostAgent(this.hostId, this.agentId);
+    });
+    this.confirmRemove = false;
+    if (!done) return;
+    if (programError !== undefined && programError.length > 0) {
+      showAppToast(programError, '', undefined, 'alert');
+    }
+    this.onBack();
+  }
+
   private harnessName(): string {
     return this.agent()?.harnessName ?? this.agent()?.name ?? '';
   }
@@ -807,8 +820,7 @@ export struct HostAgentDetailPage {
                           void this.change((): Promise<void> => this.store.removeHostCustomAgent(this.hostId, this.agentId))
                             .then((removed: boolean): void => { if (removed) this.onBack(); });
                         } else {
-                          void this.store.uninstallHostAgent(this.hostId, this.agentId);
-                          this.confirmRemove = false;
+                          void this.confirmUninstallHarness();
                         }
                       });
                   }.width('100%');

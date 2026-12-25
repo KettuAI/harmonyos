@@ -60,7 +60,7 @@ export const REGION_TIMING = {
 };
 
 const MAX_REGION_RTT = 60000;
-const MAX_PAYLOAD_CHARS = 16 * 1024;
+const MAX_PAYLOAD_CHARS = 64 * 1024;
 const MAX_REGION_NAME = 64;
 const MAX_LOCALIZED_NAMES = 16;
 
