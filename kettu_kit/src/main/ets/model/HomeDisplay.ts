@@ -3,6 +3,7 @@
 import type { BotView } from './BotModels';
 import type { HostPlatform, HostSummary, NoProject, Project } from './DomainModels';
 import type { HomeNode } from './HomeTree';
+import { normalizeProjectPathKey } from './HomeTree';
 import type { BotPinEntry, ContainerPinScope } from './PinModels';
 import {
   effectiveContainerPinScope,
@@ -11,6 +12,7 @@ import {
 } from './PinModels';
 import type { HomeProjectRowModel } from './ProjectSessionOrder';
 import {
+  activeProjectOwnerByPath,
   buildHomeProjectRowModel,
   isProjectRowPinned,
   projectRowPinnedAt,
@@ -784,6 +786,7 @@ export function buildHomeProjectsSnapshot(
     const hostProjects = projectsByHost[host.id] ?? [];
     const hostRemainingNodes = remainingNodesByHost.get(host.id) ?? [];
 
+    const ownerByPath = activeProjectOwnerByPath(hostProjects);
     const byPath = new Map<string, HomeNode[]>();
     const scratchNodes: HomeNode[] = [];
     for (let j = 0; j < hostRemainingNodes.length; j++) {
@@ -791,9 +794,11 @@ export function buildHomeProjectsSnapshot(
       if (node.scratch) {
         scratchNodes.push(node);
       } else {
-        const list = byPath.get(node.projectPath) ?? [];
+        const normalized = normalizeProjectPathKey(node.projectPath);
+        const ownerPath = ownerByPath.get(normalized) ?? node.projectPath;
+        const list = byPath.get(ownerPath) ?? [];
         list.push(node);
-        byPath.set(node.projectPath, list);
+        byPath.set(ownerPath, list);
       }
     }
 

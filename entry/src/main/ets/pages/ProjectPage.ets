@@ -203,7 +203,13 @@ export struct ProjectPage {
       .filter((s: SessionSummary): boolean => s.hostId === this.hostId && !dustSessions.has(s.id));
     const tasks = this.store.tasks
       .filter((t): boolean => t.hostId === this.hostId && !dustTasks.has(`${t.hostId}/task/${t.id}`));
-    const groups = buildHomeGroups(sessions, tasks, this.store.taskSessions, this.hostId);
+    const groups = buildHomeGroups(
+      sessions,
+      tasks,
+      this.store.taskSessions,
+      this.hostId,
+      this.store.hostProjectsByHost,
+    );
     return groups.needsYou.concat(groups.running).concat(groups.recent);
   }
 
