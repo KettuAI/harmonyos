@@ -27,6 +27,12 @@ import type {
   TaskViewSummary,
 } from '@kettu/kit';
 import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import type { BotActionError } from '../state/BotActionFeedback';
+import {
+  evaluateAnswerOutcome,
+  formatRequestAnswerError,
+  isNotFoundAnswerError,
+} from '../state/RequestAnswerFeedback';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -103,6 +109,7 @@ export struct RequestSheet {
   private compareItem: NeedItem | undefined = undefined;
   private compareCheck: AnswerCheck | undefined = undefined;
   private secondTap: SecondTap = new SecondTap();
+  private answering: boolean = false;
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
@@ -261,12 +268,31 @@ export struct RequestSheet {
   }
 
   /** Sends an answer given on a card that does not take the check itself, then moves on. */
-  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void | AnswerOutcome>): Promise<void> {
+  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<AnswerOutcome>): Promise<void> {
+    if (this.answering) return;
+    this.answering = true;
     try {
-      await send(this.checkFor(item));
+      const outcome = await send(this.checkFor(item));
+      const decision = evaluateAnswerOutcome(outcome, this.lang);
+      if (!decision.leaveRequest) {
+        if (item.sessionId !== undefined) this.store.clearActionIssue(item.sessionId);
+        if (decision.message.length > 0) {
+          this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
+        }
+        return;
+      }
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      throw err as Error;
+      if (isNotFoundAnswerError(err as Object)) {
+        this.store.showToast(this.store.requestsGoneText());
+        this.handleAnswered(item);
+        return;
+      }
+      if (item.sessionId !== undefined) this.store.clearActionIssue(item.sessionId);
+      this.store.showToast(formatRequestAnswerError(err as BotActionError, this.lang), '', undefined, 'alert', 4.5);
+      return;
+    } finally {
+      this.answering = false;
     }
     this.handleAnswered(item);
   }

@@ -64,6 +64,7 @@ import type {
   ReviewView,
 } from '@kettu/kit';
 import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import { evaluateAnswerOutcome } from '../state/RequestAnswerFeedback';
 import { botActionFailedLead, formatBotActionFailure } from '../state/BotActionFeedback';
 import type { BotActionError } from '../state/BotActionFeedback';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
@@ -299,14 +300,9 @@ export struct OverviewDetailPage {
   /** Sends an answer given on a card of the page, then moves on. */
   private acceptCardAnswer(outcome: AnswerOutcome): boolean {
     if (outcome.gone === true) return false;
-    if (outcome.failure !== undefined && outcome.failure.length > 0) {
-      this.store.showToast(
-        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), outcome.failure, this.lang),
-        '',
-        undefined,
-        'alert',
-        4.5,
-      );
+    const decision = evaluateAnswerOutcome(outcome, this.lang);
+    if (!decision.leaveRequest && decision.message.length > 0) {
+      this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
       return false;
     }
     return true;

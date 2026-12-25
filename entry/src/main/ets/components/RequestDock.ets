@@ -78,7 +78,13 @@ import type {
   WorkflowSuggestionItem,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
-import type { AppStore } from '../state/AppStore';
+import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import type { BotActionError } from '../state/BotActionFeedback';
+import {
+  evaluateAnswerOutcome,
+  formatRequestAnswerError,
+  isNotFoundAnswerError,
+} from '../state/RequestAnswerFeedback';
 import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
@@ -762,6 +768,27 @@ export struct RequestDock {
     if (this.secondTap.drops(req.id, Date.now())) throw new AnswerNotShown('');
   }
 
+  /** Accepts an answer only when the computer took it or it was already answered elsewhere. */
+  private acceptAnswerOutcome(outcome: AnswerOutcome | undefined): boolean {
+    const decision = evaluateAnswerOutcome(outcome, this.lang);
+    if (decision.leaveRequest) return true;
+    this.store.clearActionIssue(this.sessionId);
+    this.dockError = decision.message;
+    return false;
+  }
+
+  /** Handles a thrown answer error, returning true only when the request was already gone. */
+  private handleAnswerThrown(err: Object | null | undefined): boolean {
+    if (err instanceof AnswerNotShown) return false;
+    if (isNotFoundAnswerError(err)) {
+      this.store.showToast(this.store.requestsGoneText());
+      return true;
+    }
+    this.store.clearActionIssue(this.sessionId);
+    this.dockError = formatRequestAnswerError(err as BotActionError, this.lang);
+    return false;
+  }
+
   private async runAction(req: OpenRequest, actionId: string): Promise<void> {
     if (this.answersWait) return;
     if (actionId === OPEN_TARGET || (!this.isRefusal(req, actionId) && this.allowStep(req) !== 'now')) {
@@ -774,10 +801,15 @@ export struct RequestDock {
     this.dockError = '';
     try {
       this.confirmShown(req);
+      let outcome: AnswerOutcome | undefined = undefined;
+      let sent = false;
       switch (req.kind) {
         case 'permission': {
           const perm = req.entry?.permission;
-          if (perm !== undefined) await this.store.resolvePermission(this.sessionId, perm.requestId, actionId);
+          if (perm !== undefined) {
+            outcome = await this.store.resolvePermission(this.sessionId, perm.requestId, actionId);
+            sent = true;
+          }
           break;
         }
         case 'mcp_ask': {
@@ -790,33 +822,41 @@ export struct RequestDock {
                 void ctx.openLink(perm.elicitation!.url!, { appLinkingOnly: false }).catch(() => {});
               } catch { /* ignore */ }
             }
-            await this.store.resolvePermission(this.sessionId, perm.requestId, actionId);
+            outcome = await this.store.resolvePermission(this.sessionId, perm.requestId, actionId);
+            sent = true;
           }
           break;
         }
         case 'settings':
-          await this.store.answerSettingsChange(this.sessionId, req.entryId, actionId === 'change' ? 'change' : 'keep');
+          outcome = await this.store.answerSettingsChange(this.sessionId, req.entryId, actionId === 'change' ? 'change' : 'keep');
+          sent = true;
           break;
         case 'surface':
-          await this.store.answerSurfaceAccess(this.sessionId, req.entryId, actionId === 'allow' ? 'allow' : 'deny');
+          outcome = await this.store.answerSurfaceAccess(this.sessionId, req.entryId, actionId === 'allow' ? 'allow' : 'deny');
+          sent = true;
           break;
         case 'file_access':
-          await this.store.declineFileAccess(this.sessionId, req.entryId);
+          outcome = await this.store.declineFileAccess(this.sessionId, req.entryId);
+          sent = true;
           break;
         case 'device':
-          await this.store.answerDeviceAccess(
+          outcome = await this.store.answerDeviceAccess(
             this.sessionId, req.entryId, actionId === 'always' ? 'always' : (actionId === 'deny' ? 'deny' : 'session'));
+          sent = true;
           break;
         case 'project_mcp':
-          await this.store.answerProjectMcp(
+          outcome = await this.store.answerProjectMcp(
             this.sessionId, req.entryId, actionId === 'all' ? 'all' : (actionId === 'skip' ? 'skip' : 'use'));
+          sent = true;
           break;
         case 'mcp_change':
-          await this.store.answerMcpChange(this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline');
+          outcome = await this.store.answerMcpChange(this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline');
+          sent = true;
           break;
         case 'bot_change':
           await this.store.answerBotChange(
             this.sessionId, req.entryId, actionId === 'confirm' ? 'confirm' : 'decline', req.entry?.botChange?.bot.keepSessions);
+          sent = true;
           break;
         case 'bot_target_access': {
           const e = req.entry?.botTargetAccess;
@@ -840,6 +880,7 @@ export struct RequestDock {
             decision === 'decline' ? undefined : this.botGrantLevel,
             registerProject,
           );
+          sent = true;
           break;
         }
         case 'bot_ssh_access': {
@@ -847,39 +888,45 @@ export struct RequestDock {
           const decision: BotSshAccessDecision = actionId === 'allow_permanent' ? 'allow_permanent'
             : (actionId === 'allow_once' ? 'allow_once' : 'decline');
           await this.store.answerBotSshAccess(this.sessionId, req.entryId, decision, e?.level);
+          sent = true;
           break;
         }
         case 'project_hooks':
-          await this.store.answerProjectHooks(
+          outcome = await this.store.answerProjectHooks(
             this.sessionId, req.entryId, actionId === 'all' ? 'all' : (actionId === 'skip' ? 'skip' : 'use'));
+          sent = true;
           break;
         case 'memory':
-          await this.store.answerMemory(this.sessionId, req.entryId, actionId === 'remember');
+          outcome = await this.store.answerMemory(this.sessionId, req.entryId, actionId === 'remember');
+          sent = true;
           break;
         case 'control':
-          await this.store.answerControlAsk(this.sessionId, req.entryId, actionId === 'done' ? 'done' : 'skipped');
+          outcome = await this.store.answerControlAsk(this.sessionId, req.entryId, actionId === 'done' ? 'done' : 'skipped');
+          sent = true;
           break;
         case 'host_request': {
           const sub = req.entry?.hostRequest?.subjectKind;
           if (sub === 'site') {
-            await this.store.answerBrowserOrigin(
+            outcome = await this.store.answerBrowserOrigin(
               this.sessionId, req.entryId, actionId === 'project' ? 'project' : (actionId === 'deny' ? 'deny' : 'session'));
           } else if (sub === 'app') {
-            await this.store.answerComputerApp(
+            outcome = await this.store.answerComputerApp(
               this.sessionId, req.entryId, actionId === 'always' ? 'always' : (actionId === 'deny' ? 'deny' : 'session'));
           } else {
-            await this.store.declineComputerSetup(this.sessionId, req.entryId);
+            outcome = await this.store.declineComputerSetup(this.sessionId, req.entryId);
           }
+          sent = true;
           break;
         }
         case 'suggestion':
           if (req.suggestion !== undefined) {
-            await this.store.answerWorkflowSuggestion(
+            outcome = await this.store.answerWorkflowSuggestion(
               this.sessionId,
               req.suggestion.id,
               actionId === 'start' ? 'start'
                 : (actionId === 'save' ? 'save' : (actionId === 'not_save' ? 'not_save' : 'decline')),
             );
+            sent = true;
           }
           break;
         case 'routine_change':
@@ -888,12 +935,17 @@ export struct RequestDock {
             req.entryId,
             actionId === 'confirm' ? 'confirm' : 'decline',
           );
+          sent = true;
           break;
         default: break;
       }
-      this.onAnswered();
+      if (sent && this.acceptAnswerOutcome(outcome)) {
+        this.onAnswered();
+      }
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -905,12 +957,17 @@ export struct RequestDock {
     const optionId = this.planOptionId.length > 0 ? this.planOptionId : preferredPlanOptionId(perm.options);
     if (optionId.length === 0) return;
     this.busy = true;
+    this.dockError = '';
     try {
       this.confirmShown(req);
-      await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
-      this.onAnswered();
+      const outcome = await this.store.resolvePermission(this.sessionId, perm.requestId, optionId);
+      if (this.acceptAnswerOutcome(outcome)) {
+        this.onAnswered();
+      }
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally { this.busy = false; }
   }
 
@@ -920,14 +977,21 @@ export struct RequestDock {
     const trimmed = this.planFeedback.trim();
     if (!this.online || this.busy || this.answersWait || perm === undefined || fb === undefined || trimmed.length === 0) return;
     this.busy = true;
+    this.dockError = '';
     try {
       this.confirmShown(req);
-      await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
-      this.planKeepMode = false;
-      this.planFeedback = '';
-      this.onAnswered();
+      const outcome = await this.store.resolvePermission(this.sessionId, perm.requestId, fb.optionId, trimmed);
+      if (this.acceptAnswerOutcome(outcome)) {
+        this.planKeepMode = false;
+        this.planFeedback = '';
+        this.onAnswered();
+      }
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.planKeepMode = false;
+        this.planFeedback = '';
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -951,7 +1015,9 @@ export struct RequestDock {
       await this.store.answerPublish(this.sessionId, pub.id, decision, vis, notes, handle);
       this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -966,12 +1032,17 @@ export struct RequestDock {
       this.confirmShown(req);
       if (send) {
         await this.store.submitProblemReport(this.sessionId, rep.id, rep.details || rep.title, rep.error);
+        this.onAnswered();
       } else {
-        await this.store.answerReportOutcome(this.sessionId, rep.id, { kind: 'skipped' });
+        const outcome = await this.store.answerReportOutcome(this.sessionId, rep.id, { kind: 'skipped' });
+        if (this.acceptAnswerOutcome(outcome)) {
+          this.onAnswered();
+        }
       }
-      this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -990,7 +1061,9 @@ export struct RequestDock {
       await this.store.answerSshAccess(this.sessionId, req.entryId, decision, durationMinutes);
       this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -1010,7 +1083,9 @@ export struct RequestDock {
       await this.store.answerSshExec(this.sessionId, req.entryId, decision, canary, canaryAlias);
       this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -1025,7 +1100,9 @@ export struct RequestDock {
       await this.store.answerSshRollout(this.sessionId, req.entryId, decision);
       this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }
@@ -1045,7 +1122,9 @@ export struct RequestDock {
       await submitDecisionAnswer(this.store, this.hostId, this.sessionId, req.entryId, kind, optionId, note);
       this.onAnswered();
     } catch (err) {
-      this.dockError = (err as Error).message;
+      if (this.handleAnswerThrown(err as Object)) {
+        this.onAnswered();
+      }
     } finally {
       this.busy = false;
     }

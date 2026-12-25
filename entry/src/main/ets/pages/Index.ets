@@ -83,7 +83,7 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { noticedChoice, noticedRequest } from '../state/NotificationAnswers';
+import { evaluateAnswerOutcome, noticedChoice, noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { systemColorMode } from '../state/SystemColorMode';
 import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
@@ -2021,8 +2021,15 @@ struct Index {
       if (perm !== undefined && mayAnswer) {
         const chosen = this.pickNotificationPermissionOption(perm.options, press.action === 'allow');
         if (chosen !== undefined) {
-          await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
-          return;
+          const outcome = await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
+          const decision = evaluateAnswerOutcome(outcome, this.strings().language);
+          if (decision.leaveRequest) return;
+          if (typeof this.store.clearActionIssue === 'function') {
+            this.store.clearActionIssue(sessionId);
+          }
+          if (decision.message.length > 0) {
+            this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
+          }
         }
       }
     }
