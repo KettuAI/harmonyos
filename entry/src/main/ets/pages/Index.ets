@@ -1450,6 +1450,7 @@ struct Index {
         isBot: ev.isBot,
         sessionOrigin: ev.sessionOrigin,
         parentId: ev.parentId,
+        soundScenario: ev.soundScenario,
         routineId: ev.routineId,
       }, lang);
     };
