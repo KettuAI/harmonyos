@@ -117,6 +117,28 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.26',
+    date: '2026-12',
+    itemsEn: [
+      'Home adds a cross-computer Pinned section with three pin places: in project, on this computer, and globally (#336).',
+      'Choose from 19 home-screen app icons, including four Curled Fox designs by @yepyeel on HarmonyOS 7 and later (#331).',
+      'Open the terminals of a Bot chat on the phone, and fix menus not opening in Bot settings (#313, #354).',
+      'Model names and sources follow one shared rule across pickers and sessions, and Account no longer shows a plan name (#346, #353).',
+      'Requests wait briefly before accepting taps, show only the active request, and clear stale notifications after a restart (#275, #301, #310, #312).',
+      'Session timers, countdowns, and reply auto-follow stay accurate across clock differences, and new terminals draw their first output once (#286, #299, #321, #322).',
+      'Usage checks each limit pool independently, Swarm panels follow the active session, and computer settings, SSH, remote access, and cloud sync match the host protocol (#268, #270, #271, #272, #273, #283, #325).',
+    ],
+    itemsZh: [
+      '首页新增跨电脑「置顶」区块，支持固定到项目内、固定到此电脑和全局固定（#336）。',
+      '支持更换 19 款主屏应用图标，包含 @yepyeel 设计的四款卷尾狐图标（需 HarmonyOS 7 及以上）（#331）。',
+      '支持在手机上打开 Bot 对话的终端，并修复 Bot 设置页菜单点不开的问题（#313、#354）。',
+      '各处模型名称与来源统一按同一规则显示，账号页不再显示方案名称（#346、#353）。',
+      '待确认请求刚出现时会短暂停顿以防误触，仅显示当前等待的请求，并在重启后清理失效通知（#275、#301、#310、#312）。',
+      '手机与电脑时钟不同时运行时间与倒计时依然准确，发送消息后保持跟随回复，新终端不再重复绘制首屏输出（#286、#299、#321、#322）。',
+      '用量按独立配额池判断，Swarm 面板跟随当前会话，电脑设置、SSH、远程访问与云同步对齐宿主机协议（#268、#270、#271、#272、#273、#283、#325）。',
+    ],
+  },
+  {
     version: '0.1.25',
     date: '2026-12',
     itemsEn: [
