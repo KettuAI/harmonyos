@@ -22,6 +22,8 @@ import {
   scheduleNextPreviewLabels,
   weekdaySingleLabel,
 } from '../theme/RoutineStrings';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 
 type EditorMode = 'once' | 'daily' | 'weekly' | 'every' | 'cron';
@@ -222,16 +224,23 @@ export struct ScheduleEditor {
     ];
   }
 
-  private everyMenu(): MenuElement[] {
+  private everyMenuItems(): ChoiceMenuItem[] {
     const choices = everyChoicesIncluding(this.everyMinutes);
-    return choices.map((mins: number): MenuElement => ({
-      value: (mins === this.everyMinutes ? '✓ ' : '') + formatEveryChoiceMinutes(mins, this.lang),
+    return choices.map((mins: number): ChoiceMenuItem => ({
+      key: `every-${mins}`,
+      label: formatEveryChoiceMinutes(mins, this.lang),
+      selected: mins === this.everyMinutes,
       action: (): void => {
         if (this.disabled) return;
         this.everyMinutes = mins;
         this.emit();
       },
     }));
+  }
+
+  @Builder
+  private EveryMenu() {
+    ChoiceMenu({ items: this.everyMenuItems(), lang: this.lang });
   }
 
   private countedFromText(): string {
@@ -388,7 +397,7 @@ export struct ScheduleEditor {
             .padding({ left: 8, right: 6, top: 4, bottom: 4 })
             .borderRadius(8)
             .backgroundColor(this.palette.controlTint)
-            .bindMenu(this.everyMenu());
+            .bindMenu(this.EveryMenu);
           }
           .width('100%')
           .padding({ left: 14, right: 14, top: 11, bottom: 11 })

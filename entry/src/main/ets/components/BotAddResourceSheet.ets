@@ -380,7 +380,17 @@ export struct BotAddResourceSheet {
                         };
                         if (!this.isAlreadyGranted(g)) this.toggleGrant(g);
                       });
-                    }, (proj: BotHostProject): string => `pr-${target.hostId ?? 'self'}-${proj.path}`);
+                    }, (proj: BotHostProject): string => {
+                      const g: BotGrantProject = {
+                        kind: 'project',
+                        hostId: target.isSelf ? null : target.hostId,
+                        hostName: target.name,
+                        path: proj.path,
+                        name: proj.name,
+                        level: this.selectedLevel,
+                      };
+                      return `pr-${target.hostId ?? 'self'}-${proj.path}-${this.isAlreadyGranted(g) ? 'g' : (this.isSelected(g) ? 's' : 'n')}`;
+                    });
                   }
                   .width('100%')
                   .backgroundColor(this.palette.subtle)
@@ -524,7 +534,10 @@ export struct BotAddResourceSheet {
                       };
                       if (!this.isAlreadyGranted(g)) this.toggleGrant(g);
                     });
-                  }, (srv: ManagedSshServer): string => `ssh-${srv.id}`);
+                  }, (srv: ManagedSshServer): string => {
+                    const g: BotGrantSsh = { kind: 'ssh', serverId: srv.id, name: srv.alias, level: this.selectedSshLevel };
+                    return `ssh-${srv.id}-${this.isAlreadyGranted(g) ? 'g' : (this.isSelected(g) ? 's' : 'n')}`;
+                  });
                 }
                 .width('100%')
                 .backgroundColor(this.palette.subtle)

@@ -77,6 +77,8 @@ import {
   BotGrantLevelPill,
   BotSshLevelPill,
 } from './BotV2Parts';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 import { confirmAllowUnseen, PermissionTargetBox } from './PermissionTargetBox';
 import { TurnDots } from './TurnDots';
@@ -575,14 +577,18 @@ export struct BotTargetAccessCard {
     }
   }
 
+  private levelMenuItems(): ChoiceMenuItem[] {
+    return botGrantLevelsUpTo(botTargetAccessRequestedLevel(this.entry)).map((lvl: BotGrantLevel): ChoiceMenuItem => ({
+      key: `lvl-${lvl}`,
+      label: grantLevelTitle(lvl, this.lang),
+      selected: this.chosenLevel === lvl,
+      action: (): void => { this.chosenLevel = lvl; },
+    }));
+  }
+
   @Builder
   private LevelMenu() {
-    Menu() {
-      ForEach(botGrantLevelsUpTo(botTargetAccessRequestedLevel(this.entry)), (lvl: BotGrantLevel) => {
-        MenuItem({ content: (this.chosenLevel === lvl ? '✓ ' : '') + grantLevelTitle(lvl, this.lang) })
-          .onClick((): void => { this.chosenLevel = lvl; });
-      }, (lvl: BotGrantLevel): string => lvl);
-    }
+    ChoiceMenu({ items: this.levelMenuItems(), lang: this.lang });
   }
 
   build() {

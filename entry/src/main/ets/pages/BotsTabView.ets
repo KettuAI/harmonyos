@@ -31,6 +31,8 @@ import { BotChannelsGroupCard } from '../components/BotChannelCardView';
 import { BotChannelConfigSheet } from '../components/BotChannelConfigSheet';
 import { BotCompactRow } from '../components/BotCompactRow';
 import { KettuButton } from '../components/KettuControls';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { PinPlaceSheet, executePinChoice } from '../components/PinPlaceSheet';
 import type { PinTarget } from '../components/PinPlaceSheet';
@@ -290,18 +292,27 @@ export struct BotsTabView {
     .height('100%');
   }
 
+  private sortMenuItems(): ChoiceMenuItem[] {
+    const s = botV2Strings(this.strings.language);
+    return [
+      {
+        key: 'sort-status',
+        label: s.sortStatusPriority,
+        selected: this.sortMode === 'status',
+        action: (): void => this.setSortMode('status'),
+      },
+      {
+        key: 'sort-recent',
+        label: s.sortLastConversation,
+        selected: this.sortMode === 'recent',
+        action: (): void => this.setSortMode('recent'),
+      },
+    ];
+  }
+
   @Builder
   private SortMenu() {
-    Menu() {
-      MenuItem({
-        content: (this.sortMode === 'status' ? '✓ ' : '') + botV2Strings(this.strings.language).sortStatusPriority,
-      })
-        .onClick((): void => this.setSortMode('status'));
-      MenuItem({
-        content: (this.sortMode === 'recent' ? '✓ ' : '') + botV2Strings(this.strings.language).sortLastConversation,
-      })
-        .onClick((): void => this.setSortMode('recent'));
-    }
+    ChoiceMenu({ items: this.sortMenuItems(), lang: this.strings.language });
   }
 
   @Builder

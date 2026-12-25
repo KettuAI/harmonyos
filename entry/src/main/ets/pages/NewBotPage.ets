@@ -51,6 +51,8 @@ import { BotAvatarPickerSheet } from '../components/BotAvatarPickerSheet';
 import { BotAvatarView } from '../components/BotAvatarView';
 import { BotMiniTag } from '../components/BotBadges';
 import { BotGrantLevelPill, BotSshLevelPill } from '../components/BotV2Parts';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -266,36 +268,44 @@ export struct NewBotPage {
     }
   }
 
+  private hostMenuItems(): ChoiceMenuItem[] {
+    return this.onlineHosts().map((h: HostSummary): ChoiceMenuItem => ({
+      key: `nh-${h.id}`,
+      label: h.name,
+      selected: this.hostId === h.id,
+      action: (): void => {
+        this.hostId = h.id;
+        this.agentId = '';
+        this.model = '';
+        this.effort = '';
+        this.seedDefaultAgentIfEmpty();
+        void this.store.refreshAgentOptions(h.id);
+        void this.store.refreshBotTargets(h.id);
+      },
+    }));
+  }
+
   @Builder
   private HostMenu() {
-    Menu() {
-      ForEach(this.onlineHosts(), (h: HostSummary) => {
-        MenuItem({ content: (this.hostId === h.id ? '✓ ' : '') + h.name })
-          .onClick((): void => {
-            this.hostId = h.id;
-            this.agentId = '';
-            this.model = '';
-            this.effort = '';
-            this.seedDefaultAgentIfEmpty();
-            void this.store.refreshAgentOptions(h.id);
-            void this.store.refreshBotTargets(h.id);
-          });
-      }, (h: HostSummary): string => h.id);
-    }
+    ChoiceMenu({ items: this.hostMenuItems(), lang: this.lang() });
+  }
+
+  private agentMenuItems(): ChoiceMenuItem[] {
+    return this.hostAgents().map((a: LiveAgent): ChoiceMenuItem => ({
+      key: `na-${a.id}`,
+      label: a.name,
+      selected: this.agentId === a.id,
+      action: (): void => {
+        this.agentId = a.id;
+        this.model = '';
+        this.effort = '';
+      },
+    }));
   }
 
   @Builder
   private AgentMenu() {
-    Menu() {
-      ForEach(this.hostAgents(), (a: LiveAgent) => {
-        MenuItem({ content: (this.agentId === a.id ? '✓ ' : '') + a.name })
-          .onClick((): void => {
-            this.agentId = a.id;
-            this.model = '';
-            this.effort = '';
-          });
-      }, (a: LiveAgent): string => a.id);
-    }
+    ChoiceMenu({ items: this.agentMenuItems(), lang: this.lang() });
   }
 
   @Builder
@@ -319,16 +329,29 @@ export struct NewBotPage {
     }
   }
 
+  private effortMenuItems(): ChoiceMenuItem[] {
+    const items: ChoiceMenuItem[] = [{
+      key: 'ne-default',
+      label: botV2Strings(this.lang()).agentDefault,
+      selected: this.effort.length === 0,
+      action: (): void => { this.effort = ''; },
+    }];
+    const choices = this.effortChoices();
+    for (let i = 0; i < choices.length; i++) {
+      const c = choices[i];
+      items.push({
+        key: `ne-${c.value}`,
+        label: c.name,
+        selected: this.effort === c.value,
+        action: (): void => { this.effort = c.value; },
+      });
+    }
+    return items;
+  }
+
   @Builder
   private EffortMenu() {
-    Menu() {
-      MenuItem({ content: (this.effort.length === 0 ? '✓ ' : '') + botV2Strings(this.lang()).agentDefault })
-        .onClick((): void => { this.effort = ''; });
-      ForEach(this.effortChoices(), (c: ConfigChoice) => {
-        MenuItem({ content: (this.effort === c.value ? '✓ ' : '') + c.name })
-          .onClick((): void => { this.effort = c.value; });
-      }, (c: ConfigChoice): string => `ne-${c.value}`);
-    }
+    ChoiceMenu({ items: this.effortMenuItems(), lang: this.lang() });
   }
 
   build() {

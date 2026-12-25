@@ -30,6 +30,8 @@ import type { HostWireEvent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import {
   DeviceKeysSheetView,
@@ -426,34 +428,41 @@ export struct DeviceViewerPage {
     }
   }
 
-  private moreMenu(): MenuElement[] {
-    const items: MenuElement[] = [
-      { value: this.copy().screenshot, action: (): void => { void this.captureScreenshot(); } },
+  private moreMenuItems(): ChoiceMenuItem[] {
+    const items: ChoiceMenuItem[] = [
+      { key: 'screenshot', label: this.copy().screenshot, action: (): void => { void this.captureScreenshot(); } },
       {
-        value: this.recording ? this.copy().stopRecording : this.copy().record,
+        key: 'record',
+        label: this.recording ? this.copy().stopRecording : this.copy().record,
         action: (): void => this.toggleRecording(),
       },
-      { value: this.copy().hardwareKeys, action: (): void => { this.keysSheetOpen = true; } },
+      { key: 'keys', label: this.copy().hardwareKeys, action: (): void => { this.keysSheetOpen = true; } },
     ];
     if (this.device.input) {
       items.push({
-        value: this.keyboardOpen ? this.copy().hideKeyboard : this.copy().typeOnDevice,
+        key: 'keyboard',
+        label: this.keyboardOpen ? this.copy().hideKeyboard : this.copy().typeOnDevice,
         action: (): void => { this.keyboardOpen = !this.keyboardOpen; },
       });
     }
     if (this.appearance !== null) {
       items.push({
-        value: (this.appearance === 'light' ? '✓ ' : '') + this.copy().appearanceLight,
+        key: 'appearance-light',
+        label: this.copy().appearanceLight,
+        selected: this.appearance === 'light',
         action: (): void => { void this.toggleAppearance('light'); },
       });
       items.push({
-        value: (this.appearance === 'dark' ? '✓ ' : '') + this.copy().appearanceDark,
+        key: 'appearance-dark',
+        label: this.copy().appearanceDark,
+        selected: this.appearance === 'dark',
         action: (): void => { void this.toggleAppearance('dark'); },
       });
     }
     if (this.device.kind === 'physical' && this.device.problems.length > 0) {
       items.push({
-        value: this.showSetupChecklist ? this.copy().waitingForScreen : this.copy().beforeUsingDevice,
+        key: 'setup',
+        label: this.showSetupChecklist ? this.copy().waitingForScreen : this.copy().beforeUsingDevice,
         action: (): void => {
           this.showSetupChecklist = !this.showSetupChecklist;
           if (!this.showSetupChecklist) void this.startStream();
@@ -463,11 +472,16 @@ export struct DeviceViewerPage {
     const disconnectLabel = this.device.bootedByHost
       ? `${this.copy().disconnect} (${this.copy().kettuStartedShutsDown})`
       : this.copy().disconnect;
-    items.push({ value: disconnectLabel, action: (): void => { void this.closeDevice(false); } });
+    items.push({ key: 'disconnect', label: disconnectLabel, action: (): void => { void this.closeDevice(false); } });
     if (this.device.kind !== 'physical' && this.device.state !== 'shutdown') {
-      items.push({ value: this.copy().shutDown, action: (): void => { void this.closeDevice(true); } });
+      items.push({ key: 'shutdown', label: this.copy().shutDown, action: (): void => { void this.closeDevice(true); } });
     }
     return items;
+  }
+
+  @Builder
+  private MoreMenu() {
+    ChoiceMenu({ items: this.moreMenuItems(), lang: this.language });
   }
 
   @Builder
@@ -496,7 +510,7 @@ export struct DeviceViewerPage {
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
           Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-            .justifyContent(FlexAlign.Center).bindMenu(this.moreMenu());
+            .justifyContent(FlexAlign.Center).bindMenu(this.MoreMenu);
         }.width('100%').padding({ left: 14, right: 14, top: 12, bottom: 10 }).backgroundColor(this.palette.app);
       } else {
         Row({ space: 8 }) {
@@ -514,7 +528,7 @@ export struct DeviceViewerPage {
           Row() { Text('•••').fontSize(13).fontWeight(600).fontColor(this.palette.ink); }
             .width(28).height(28).borderRadius(14).backgroundColor(this.palette.subtle)
             .justifyContent(FlexAlign.Center)
-            .bindMenu(this.moreMenu());
+            .bindMenu(this.MoreMenu);
         }
         .width('100%')
         .padding({ left: 14, right: 14, top: 6, bottom: 6 })

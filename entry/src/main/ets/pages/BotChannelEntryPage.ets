@@ -47,6 +47,8 @@ import {
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { BotPluginIconTile } from '../components/BotBadges';
 import { copyPlainText } from '../components/BotV2Parts';
+import { ChoiceMenu } from '../components/ChoiceMenu';
+import type { ChoiceMenuItem } from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { TurnDots } from '../components/TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -255,18 +257,30 @@ export struct BotChannelEntryPage {
     .height('100%');
   }
 
+  private projectPickerMenuItems(): ChoiceMenuItem[] {
+    const activeProject = this.binding()?.project;
+    const items: ChoiceMenuItem[] = [{
+      key: 'cp-none',
+      label: botV2Strings(this.lang()).noDefaultProject,
+      selected: activeProject === undefined,
+      action: (): void => { void this.patchBinding({ hasProject: true, project: null }); },
+    }];
+    const choices = this.allProjectChoices();
+    for (let i = 0; i < choices.length; i++) {
+      const proj = choices[i];
+      items.push({
+        key: `cp-${proj.hostId ?? 'self'}-${proj.path}`,
+        label: proj.name,
+        selected: activeProject?.path === proj.path,
+        action: (): void => { void this.patchBinding({ hasProject: true, project: proj }); },
+      });
+    }
+    return items;
+  }
+
   @Builder
   private ProjectPickerMenu() {
-    Menu() {
-      MenuItem({ content: (this.binding()?.project === undefined ? '✓ ' : '') + botV2Strings(this.lang()).noDefaultProject })
-        .onClick((): void => { void this.patchBinding({ hasProject: true, project: null }); });
-      ForEach(this.allProjectChoices(), (proj: BotChannelProject) => {
-        MenuItem({
-          content: (this.binding()?.project?.path === proj.path ? '✓ ' : '') + proj.name,
-        })
-          .onClick((): void => { void this.patchBinding({ hasProject: true, project: proj }); });
-      }, (p: BotChannelProject): string => `cp-${p.hostId ?? 'self'}-${p.path}`);
-    }
+    ChoiceMenu({ items: this.projectPickerMenuItems(), lang: this.lang() });
   }
 
   @Builder

@@ -23,6 +23,8 @@ import type { AppLanguage } from '../theme/Strings';
 import { gitFilesCopy } from '../theme/GitFilesStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { FilePreviewPage } from '../pages/FileEditorPage';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 
@@ -417,6 +419,21 @@ export struct FilesPage {
     .padding(20).width('100%').backgroundColor(this.palette.card);
   }
 
+  private plusMenuItems(): ChoiceMenuItem[] {
+    const c = this.copy();
+    return [
+      { key: 'new-file', label: c.newFile, action: (): void => this.openCreatePrompt('createFile', '') },
+      { key: 'new-folder', label: c.newFolder, action: (): void => this.openCreatePrompt('createFolder', '') },
+      { key: 'show-hidden', label: c.showHidden, selected: this.showHidden, action: (): void => { this.showHidden = !this.showHidden; } },
+      { key: 'collapse-all', label: c.collapseAll, action: (): void => { this.expandedList = []; } },
+    ];
+  }
+
+  @Builder
+  private PlusMenu() {
+    ChoiceMenu({ items: this.plusMenuItems(), lang: this.language });
+  }
+
   build() {
     Column({ space: 0 }) {
       // Search & actions bar
@@ -434,12 +451,7 @@ export struct FilesPage {
           Row() { KettuIcon({ icon: 'plus', iconSize: 16, tint: this.palette.control }); }
             .width(34).height(34).borderRadius(10).backgroundColor(this.palette.controlTint)
             .justifyContent(FlexAlign.Center)
-            .bindMenu([
-              { value: this.copy().newFile, action: (): void => this.openCreatePrompt('createFile', '') },
-              { value: this.copy().newFolder, action: (): void => this.openCreatePrompt('createFolder', '') },
-              { value: this.showHidden ? `✓ ${this.copy().showHidden}` : this.copy().showHidden, action: (): void => { this.showHidden = !this.showHidden; } },
-              { value: this.copy().collapseAll, action: (): void => { this.expandedList = []; } },
-            ]);
+            .bindMenu(this.PlusMenu);
         }.width('100%');
 
         if (this.query.trim().length === 0) {
