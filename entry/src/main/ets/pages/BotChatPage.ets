@@ -949,8 +949,10 @@ export struct BotChatPage {
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1);
-            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 });
+            KettuIcon({ icon: 'chevron-down', iconSize: 11, tint: this.palette.ink3 }).flexShrink(0);
           }
+          // With a width of its own the row shortens a long title; without, the arrow ends up under the button.
+          .width('100%')
           .alignItems(VerticalAlign.Center);
 
           Text(`${bot.name} · ${this.hostName()}`)

@@ -126,7 +126,7 @@ import {
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 
 const THREAD_HORIZONTAL_INSET_VP: number = 16;
 
@@ -167,6 +167,7 @@ export struct SessionDetailPage {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(KEYBOARD_UP_KEY) keyboardUp: boolean = false;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
@@ -2017,7 +2018,8 @@ export struct SessionDetailPage {
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
         // In the column, so it stands above whatever the bar is: the composer or a question card of any height.
-        if (this.botWork !== undefined) {
+        // Not while typing: the keyboard leaves little room, and a note in a question card has to stay in sight.
+        if (this.botWork !== undefined && !this.keyboardUp) {
           Column() {
             BotLiveWorkStrip({
               request: this.botWork!,

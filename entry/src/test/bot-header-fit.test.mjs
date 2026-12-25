@@ -39,3 +39,15 @@ test('the strip for running tasks has a place of its own above the bar, the ques
   const chat = readFileSync(at('pages/BotChatPage.ets'), 'utf8');
   assert.equal(chat.split('BotLiveWorkStrip({').length - 1, 1, 'only the empty chat draws its own');
 });
+
+test('a long title is shortened before its arrow, which stays beside the button', () => {
+  const page = readFileSync(at('pages/BotChatPage.ets'), 'utf8');
+  const bar = page.slice(page.indexOf('private NavBar('), page.indexOf('private StatusBanners('));
+  const title = bar.slice(bar.indexOf('Text(this.chatDisplayTitle(bot))'), bar.indexOf('this.hostName()'));
+  assert.ok(title.includes(".width('100%')"), 'a row without a width does not shorten the title');
+});
+
+test('the strip for running tasks makes room for the keyboard', () => {
+  const page = readFileSync(at('pages/SessionDetailPage.ets'), 'utf8');
+  assert.ok(page.includes('if (this.botWork !== undefined && !this.keyboardUp) {'));
+});
