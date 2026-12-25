@@ -1,8 +1,17 @@
-// 行内 KaTeX 公式离屏渲染的纯逻辑队列与 LRU 缓存状态机（支持引用计数保护在屏图像）。
+// Pure queue, LRU cache, font-size scaling, and snapshot verification state machine for off-screen KaTeX rendering
+// (covers both inline and display math blocks, with reference counting to keep on-screen bitmaps alive).
 
 export type InlineMathStatus = 'pending' | 'ready' | 'failed';
+export type SnapshotPixelFormat = 'bgra' | 'rgba';
+export type SnapshotVerifyResult = 'ok' | 'stale' | 'blank';
 
 export const MAX_INLINE_MATH_TRANSIENT_RETRIES = 3;
+
+export interface SentinelRgb {
+  r: number;
+  g: number;
+  b: number;
+}
 
 export interface InlineMathRequest {
   key: string;
@@ -10,6 +19,7 @@ export interface InlineMathRequest {
   colorHex: string;
   fontSizeVp: number;
   dark: boolean;
+  display?: boolean;
   attempts?: number;
 }
 
@@ -20,11 +30,12 @@ export interface InlineMathCacheEntry<TImage> {
   heightVp: number;
   errorStart: number;
   isParseError: boolean;
+  errorMessage?: string;
 }
 
 /**
- * 将 ArkUI 颜色十六进制字符串（`#RRGGBB` 或 `#AARRGGBB`）转换为标准 CSS 颜色值，
- * 避免 `#AARRGGBB`（如 `#CC000000`）被浏览器按 `#RRGGBBAA` 误解析为全透明。
+ * Converts ArkUI hex colors (`#RRGGBB` or `#AARRGGBB`) into standard CSS colors so `#AARRGGBB`
+ * (such as `#CC000000`) is never misparsed by Chromium as `#RRGGBBAA`.
  */
 export function argbHexToCssColor(hex: string): string {
   const clean = hex.trim();
@@ -42,18 +53,121 @@ export function argbHexToCssColor(hex: string): string {
   return '#1F1F1F';
 }
 
-/** 规范化行内公式缓存键，将字号四舍五入到 0.5vp 档位避免浮点微差造成重复渲染。 */
+/**
+ * Computes the effective `vp` font size matching ArkUI `fp` text rendering (`scaledFp * systemFontScale`).
+ * When text size follows the system, `scaledFp` is unscaled and `systemFontScale` enlarges it;
+ * when pinned in Appearance, `scaledFp` compensates by `1 / systemFontScale`, so multiplying back yields exact `vp`.
+ */
+export function computeEffectiveFontVp(scaledFp: number, systemFontScale: number): number {
+  const safeFp = Number.isFinite(scaledFp) && scaledFp > 0 ? scaledFp : 16;
+  const safeScale = Number.isFinite(systemFontScale) && systemFontScale > 0 ? systemFontScale : 1;
+  return Math.max(8, Math.round(safeFp * safeScale * 10) / 10);
+}
+
+/**
+ * Builds a normalized math cache key. Font sizes bucket to 0.5vp to avoid duplicate renders from float jitter,
+ * and display blocks carry a `D|` prefix so inline and display renders never collide.
+ */
 export function buildInlineMathKey(
   tex: string,
   colorHex: string,
   fontSizeVp: number,
   dark: boolean,
+  display: boolean = false,
 ): string {
   const bucketSize = Math.max(8, Math.round(fontSizeVp * 2) / 2);
-  return `${dark ? '1' : '0'}|${colorHex}|${bucketSize}|${tex}`;
+  const prefix = display ? 'D|' : '';
+  return `${prefix}${dark ? '1' : '0'}|${colorHex}|${bucketSize}|${tex}`;
 }
 
-/** 根据容器可用最大宽度对行内公式显示尺寸做等比限宽。 */
+/** Returns whether a TeX formula is expected to draw visible ink (false only for pure whitespace / spacing commands). */
+export function formulaExpectsVisibleInk(tex: string): boolean {
+  let stripped = tex.replace(/\\(?:qquad|quad|enspace|thinspace|medspace|thickspace|negthinspace|space|phantom\{[^{}]*\}|hphantom\{[^{}]*\}|vphantom\{[^{}]*\}|hspace\*?\{[^{}]*\}|mkern\s*[^\s]+|kern\s*[^\s]+|[,;:! ])/g, '');
+  stripped = stripped.replace(/[\s~{}]+/g, '');
+  return stripped.length > 0;
+}
+
+const SENTINEL_PALETTE: SentinelRgb[] = [
+  { r: 224, g: 48, b: 48 },
+  { r: 40, g: 184, b: 64 },
+  { r: 48, g: 96, b: 224 },
+  { r: 216, g: 144, b: 24 },
+  { r: 168, g: 48, b: 208 },
+  { r: 24, g: 176, b: 192 },
+  { r: 224, g: 64, b: 152 },
+  { r: 120, g: 176, b: 32 },
+];
+
+/** Deterministic high-contrast sentinel color per render token so consecutive renders always differ. */
+export function sentinelRgbForToken(token: number): SentinelRgb {
+  const idx = Math.abs(Math.floor(token)) % SENTINEL_PALETTE.length;
+  return SENTINEL_PALETTE[idx];
+}
+
+/**
+ * Verifies an off-screen math snapshot buffer before cropping and caching:
+ * 1. Confirms the paint sentinel pixel below the formula matches the current render token (prevents stale-frame mix-ups).
+ * 2. Confirms the formula region `[0, cropHeight)` contains visible ink when `expectsInk` is true (prevents blank caches).
+ */
+export function verifyMathSnapshotBuffer(
+  bytes: Uint8Array,
+  width: number,
+  height: number,
+  cropHeight: number,
+  pixelFormat: SnapshotPixelFormat,
+  sentinelX: number,
+  sentinelY: number,
+  expectedSentinel: SentinelRgb,
+  expectsInk: boolean,
+): SnapshotVerifyResult {
+  if (width <= 0 || height <= 0 || cropHeight <= 0 || bytes.length < width * height * 4) {
+    return 'blank';
+  }
+  const sx = Math.max(0, Math.min(width - 1, Math.floor(sentinelX)));
+  const sy = Math.max(0, Math.min(height - 1, Math.floor(sentinelY)));
+  const so = (sy * width + sx) * 4;
+  const r = pixelFormat === 'bgra' ? bytes[so + 2] : bytes[so];
+  const g = bytes[so + 1];
+  const b = pixelFormat === 'bgra' ? bytes[so] : bytes[so + 2];
+  const a = bytes[so + 3];
+  const tol = 20;
+  if (
+    a < 200 ||
+    Math.abs(r - expectedSentinel.r) > tol ||
+    Math.abs(g - expectedSentinel.g) > tol ||
+    Math.abs(b - expectedSentinel.b) > tol
+  ) {
+    return 'stale';
+  }
+  if (!expectsInk) {
+    return 'ok';
+  }
+  const safeCropH = Math.min(height, cropHeight);
+  const stepX = width > 200 ? 2 : 1;
+  const stepY = safeCropH > 120 ? 2 : 1;
+  for (let y = 0; y < safeCropH; y += stepY) {
+    const rowOff = y * width * 4;
+    for (let x = 0; x < width; x += stepX) {
+      if (bytes[rowOff + x * 4 + 3] > 12) {
+        return 'ok';
+      }
+    }
+  }
+  // Fall back to a full stride-1 scan on sparse single-pixel strokes before declaring blank.
+  if (stepX > 1 || stepY > 1) {
+    for (let y = 0; y < safeCropH; y++) {
+      const rowOff = y * width * 4;
+      for (let x = 0; x < width; x++) {
+        if (bytes[rowOff + x * 4 + 3] > 12) {
+          return 'ok';
+        }
+      }
+    }
+  }
+  return 'blank';
+}
+
+/** Scales an inline math image proportionally to fit within `maxWidthVp`. */
 export function fitInlineMathSize(
   widthVp: number,
   heightVp: number,
@@ -73,9 +187,9 @@ export function fitInlineMathSize(
 }
 
 /**
- * 离屏行内公式缓存与串行渲染队列：
- * - 通过引用计数保护屏幕上正在展示的图像不被 LRU 淘汰释放；
- * - 离屏条目超过 `maxKept` 时按最久未使用顺序淘汰并回调释放底层资源。
+ * Off-screen math cache and serial render queue:
+ * - Reference counting keeps on-screen bitmaps protected from LRU eviction.
+ * - Off-screen entries beyond `maxKept` evict in LRU order and invoke `onDisposeImage`.
  */
 export class InlineMathCache<TImage> {
   private readonly maxKept: number;
@@ -87,7 +201,7 @@ export class InlineMathCache<TImage> {
   private readonly refCounts: Map<string, number> = new Map();
   private revision: number = 0;
 
-  constructor(maxKept: number = 96, onDisposeImage?: (img: TImage) => void) {
+  constructor(maxKept: number = 128, onDisposeImage?: (img: TImage) => void) {
     this.maxKept = Math.max(16, maxKept);
     this.onDisposeImage = onDisposeImage;
   }
@@ -103,18 +217,23 @@ export class InlineMathCache<TImage> {
   peek(key: string): InlineMathCacheEntry<TImage> | undefined {
     const entry = this.entries.get(key);
     if (entry !== undefined) {
-      // 命中后刷新 LRU 顺序（Map 按插入顺序维护）。
       this.entries.delete(key);
       this.entries.set(key, entry);
     }
     return entry;
   }
 
-  /** 请求渲染一条行内公式；若尚无缓存则加入串行队列并返回 true 表示需要唤醒渲染宿主。 */
-  request(tex: string, colorHex: string, fontSizeVp: number, dark: boolean): boolean {
+  /** Requests an off-screen math render; returns true if queued and the host should be woken. */
+  request(
+    tex: string,
+    colorHex: string,
+    fontSizeVp: number,
+    dark: boolean,
+    display: boolean = false,
+  ): boolean {
     const cleanTex = tex.trim();
     if (cleanTex.length === 0) return false;
-    const key = buildInlineMathKey(cleanTex, colorHex, fontSizeVp, dark);
+    const key = buildInlineMathKey(cleanTex, colorHex, fontSizeVp, dark, display);
     const existing = this.entries.get(key);
     if (existing !== undefined) {
       // Genuine KaTeX syntax errors (`isParseError: true`), in-flight pending items, and ready
@@ -133,6 +252,7 @@ export class InlineMathCache<TImage> {
       colorHex,
       fontSizeVp: normalizedSize,
       dark,
+      display,
       attempts: 0,
     };
     this.requestSpecs.set(key, spec);
@@ -206,6 +326,7 @@ export class InlineMathCache<TImage> {
         colorHex: req.colorHex,
         fontSizeVp: req.fontSizeVp,
         dark: req.dark,
+        display: req.display === true,
         attempts: nextAttempt,
       });
     }
@@ -238,6 +359,7 @@ export class InlineMathCache<TImage> {
           colorHex: spec.colorHex,
           fontSizeVp: spec.fontSizeVp,
           dark: spec.dark,
+          display: spec.display === true,
           attempts: 0,
         });
       }
@@ -273,19 +395,23 @@ export class InlineMathCache<TImage> {
     return this.revision;
   }
 
-  resolveFailed(key: string, errorStart: number, isParseError: boolean): number {
+  resolveFailed(key: string, errorStart: number, isParseError: boolean, errorMessage?: string): number {
     const prev = this.entries.get(key);
     if (prev !== undefined && prev.image !== undefined && this.onDisposeImage !== undefined) {
       this.onDisposeImage(prev.image);
     }
     this.entries.delete(key);
-    this.entries.set(key, {
+    const failedEntry: InlineMathCacheEntry<TImage> = {
       status: 'failed',
       widthVp: 0,
       heightVp: 0,
       errorStart,
       isParseError,
-    });
+    };
+    if (errorMessage !== undefined && errorMessage.length > 0) {
+      failedEntry.errorMessage = errorMessage;
+    }
+    this.entries.set(key, failedEntry);
     this.evictIfNeeded();
     this.revision += 1;
     return this.revision;
@@ -320,7 +446,6 @@ export class InlineMathCache<TImage> {
     const keys = Array.from(this.entries.keys());
     for (let i = 0; i < keys.length && this.entries.size > this.maxKept; i++) {
       const k = keys[i];
-      // 正在屏幕显示的图像与尚未完成的请求不得淘汰。
       if ((this.refCounts.get(k) ?? 0) > 0) continue;
       const entry = this.entries.get(k);
       if (entry === undefined || entry.status === 'pending') continue;

@@ -230,6 +230,7 @@ export struct TaskDocumentScreen {
                     palette: this.palette,
                     language: this.lang,
                     textSizeIndex: this.textSizeIndex,
+                    isDark: this.isDark,
                   });
                 }
                 .width('100%')

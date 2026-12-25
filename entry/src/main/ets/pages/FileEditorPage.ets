@@ -941,8 +941,16 @@ export struct FilePreviewPage {
     return out;
   }
 
+  private cachedMarkdownSource: string = '';
+  private cachedMarkdownBlocks: MarkdownBlock[] = [];
+
   private markdownBlocks(): MarkdownBlock[] {
-    return parseMarkdown(this.fileText());
+    const text = this.fileText();
+    if (text !== this.cachedMarkdownSource || this.cachedMarkdownBlocks.length === 0) {
+      this.cachedMarkdownSource = text;
+      this.cachedMarkdownBlocks = parseMarkdown(text);
+    }
+    return this.cachedMarkdownBlocks;
   }
 
   private tokenColor(kind: string): string {
