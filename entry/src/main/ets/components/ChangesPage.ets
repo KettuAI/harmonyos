@@ -24,6 +24,7 @@ import type {
   GitToolsInfo,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { GitFileDiffResult } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -162,7 +163,7 @@ export struct ChangesPage {
       const present = new Set<string>(this.files.map((f: GitChangedFileItem): string => f.path));
       this.unticked = this.unticked.filter((p: string): boolean => present.has(p));
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }
@@ -178,7 +179,7 @@ export struct ChangesPage {
       this.pr = await this.store.gitCurrentPullRequest(this.hostId, this.projectPath).catch((): GitPullRequestFull | null => this.pr);
       this.store.showToast(successMsg);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.busy = false;
     }
@@ -197,7 +198,7 @@ export struct ChangesPage {
       this.selectedDiffList = list;
       this.selectedDiffRef = ref;
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.busy = false;
     }
@@ -217,7 +218,7 @@ export struct ChangesPage {
       }
       this.selectedCommit = details;
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.busy = false;
     }
@@ -248,7 +249,7 @@ export struct ChangesPage {
         this.putCommitDetails(commit.oid, details);
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       if (this.loadingCommitOid === commit.oid) {
         this.loadingCommitOid = '';

@@ -31,6 +31,7 @@ import type {
   PublishedArtifact,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import {
   parseArtifactConsentAsk,
   parseArtifactConsentSettledEvent,
@@ -350,7 +351,7 @@ export struct ArtifactViewerPage {
       }
     } catch (err) {
       if (gen === this.loadGen) {
-        this.errorText = err instanceof Error ? err.message : String(err);
+        this.errorText = friendlyErrorWords(err, this.language);
       }
     } finally {
       if (gen === this.loadGen) this.loading = false;

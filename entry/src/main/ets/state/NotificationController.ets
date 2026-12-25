@@ -759,8 +759,10 @@ class NotificationController {
     copy: SystemTabletStrings,
     zh: boolean,
   ): Promise<void> {
-    const title = copy.notifNeedYouCount.replace('{n}', String(totalWaiting));
-    let body = copy.notifHiddenSummary.replace('{n}', String(totalWaiting));
+    const title = (totalWaiting === 1 ? copy.notifNeedsYouCountOne : copy.notifNeedYouCount)
+      .replace('{n}', String(totalWaiting));
+    let body = (totalWaiting === 1 ? copy.notifHiddenSummaryOne : copy.notifHiddenSummary)
+      .replace('{n}', String(totalWaiting));
     if (this.prefs.showDetails && items.length > 0) {
       const first = items[0];
       const firstPermission = first.request?.kind === 'permission' ? first.request.entry?.permission : undefined;

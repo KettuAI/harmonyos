@@ -590,6 +590,7 @@ import {
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
 import type { WaitingPlace } from './PublishedNotices';
 import { showAppToast } from '../components/ToastOverlay';
+import { friendlyErrorWords } from './ErrorWords';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
   allDiscoveredBotTargets,
@@ -7347,7 +7348,7 @@ export class AppStore {
 
   /** Why a message was not sent, or that nobody knows. */
   sendFailureWords(hostId: string, error: Error, language: AppLanguage): string {
-    if (!mayHaveArrived(error)) return error.message;
+    if (!mayHaveArrived(error)) return friendlyErrorWords(error, language);
     const name = this.hosts.find((host: HostSummary): boolean => host.id === hostId)?.name ?? '';
     return sessionStrings(language).maybeArrived.replace('{host}', name);
   }

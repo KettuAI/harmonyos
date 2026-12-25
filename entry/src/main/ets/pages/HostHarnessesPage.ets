@@ -149,22 +149,6 @@ export struct HostHarnessesPage {
           // Harnesses list
           ForEach(this.agents(), (agent: RichAgentStatus) => {
             Column({ space: 8 }) {
-              if (!agent.available && agent.installMethods.length > 1) {
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(agent.installMethods, (method: AgentInstallMethod) => {
-                    Button(method.label)
-                      .height(28).padding({ left: 10, right: 10 }).borderRadius(12)
-                      .margin({ right: 6, bottom: 4 })
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(method.recommended === true ? this.palette.control : this.palette.ink2)
-                      .backgroundColor(method.recommended === true ? this.palette.controlTint : this.palette.subtle)
-                      .onClick((): void => {
-                        void this.store.installHostAgentMethod(this.hostId, agent.id, method.id);
-                      });
-                  }, (method: AgentInstallMethod): string => method.id);
-                }.width('100%');
-              }
-
               Row({ space: 8 }) {
                 Column({ space: 2 }) {
                   Text(agent.name).fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink);
@@ -245,6 +229,7 @@ export struct HostHarnessesPage {
     .bindSheet(this.logAgentId.length > 0 && this.logAgent()?.task !== undefined, this.LogSheetModal, {
       height: SheetSize.LARGE,
       dragBar: true,
+      showClose: false,
       backgroundColor: this.palette.desk,
       onDisappear: (): void => { this.logAgentId = ''; },
     });

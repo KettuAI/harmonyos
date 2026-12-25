@@ -29,6 +29,7 @@ import type {
   PermissionScopeLevel,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -245,7 +246,7 @@ export struct BotEditorSheet {
       this.onSaved(hostId, saved);
       this.onClose();
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.saving = false;
     }
@@ -643,27 +644,24 @@ export struct BotEditorSheet {
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
             // Harness & model
-            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
+            Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(8) } }) {
               Text(botStrings(this.lang).harnessAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                 .fontColor(this.palette.ink)
+                .flexGrow(1)
                 .flexShrink(0);
-              Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
-                ModelNameLine({
-                  words: this.harnessModelWords(),
-                  textSize: scaledFont(14, this.store.textSizeIndex),
-                  nameColor: this.palette.ink,
-                  originColor: this.palette.ink3,
-                }).flexShrink(1);
-                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
-              }
-              .width('auto')
-              .flexShrink(1)
-              .bindMenu(this.AgentModelMenu);
+              ModelNameLine({
+                words: this.harnessModelWords(),
+                textSize: scaledFont(14, this.store.textSizeIndex),
+                nameColor: this.palette.ink,
+                originColor: this.palette.ink3,
+              }).flexShrink(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
             }
             .width('100%')
             .constraintSize({ minHeight: 46 })
-            .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+            .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .bindMenu(this.AgentModelMenu);
 
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 

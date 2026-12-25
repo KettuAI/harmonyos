@@ -3182,6 +3182,7 @@ struct Index {
           palette: this.palette(),
           textSizeIndex: this.store.textSizeIndex,
           bottomOffset: this.toastBottomOffset(),
+          language: this.strings().language,
         });
 
         WorktreeRemovalHost({

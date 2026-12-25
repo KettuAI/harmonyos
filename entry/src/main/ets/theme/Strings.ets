@@ -98,6 +98,7 @@ export interface KettuStrings {
   hostsRelayLabel: string;
   hostsRunningSuffix: string;
   hostsNeedsYouSuffix: string;
+  hostsNeedYouSuffix: string;
   hostsProjectOne: string;
   hostsProjectMany: string;
   hostsSessionOne: string;
@@ -116,6 +117,7 @@ export interface KettuStrings {
   hostsRemoveAction: string;
   hostsRemoveFooter: string;
   hostsPendingApprovalTitle: string;
+  hostsPendingApprovalTitleMany: string;
   hostsPendingApprovalBody: string;
   hostsPendingReview: string;
   hostsRouteDirectBadge: string;
@@ -755,6 +757,7 @@ const EN_STRINGS: KettuStrings = {
   hostsRelayLabel: 'Kettu relay',
   hostsRunningSuffix: ' running',
   hostsNeedsYouSuffix: ' needs you',
+  hostsNeedYouSuffix: ' need you',
   hostsProjectOne: ' project',
   hostsProjectMany: ' projects',
   hostsSessionOne: ' session',
@@ -773,6 +776,7 @@ const EN_STRINGS: KettuStrings = {
   hostsRemoveAction: 'Remove',
   hostsRemoveFooter: 'Its saved copy here goes too. Sessions and settings on the computer stay.',
   hostsPendingApprovalTitle: '{count} pending connection',
+  hostsPendingApprovalTitleMany: '{count} pending connections',
   hostsPendingApprovalBody: '{device} wants to connect to {host}',
   hostsPendingReview: 'Review',
   hostsRouteDirectBadge: 'Direct',
@@ -1395,6 +1399,7 @@ const ZH_STRINGS: KettuStrings = {
   hostsRelayLabel: 'Kettu 中继',
   hostsRunningSuffix: ' 个运行中',
   hostsNeedsYouSuffix: ' 个等你处理',
+  hostsNeedYouSuffix: ' 个等你处理',
   hostsProjectOne: ' 个项目',
   hostsProjectMany: ' 个项目',
   hostsSessionOne: ' 个会话',
@@ -1413,6 +1418,7 @@ const ZH_STRINGS: KettuStrings = {
   hostsRemoveAction: '移除',
   hostsRemoveFooter: '此设备上的副本也会一并移除，电脑上的会话和设置保持不变。',
   hostsPendingApprovalTitle: '{count} 条待审批连接',
+  hostsPendingApprovalTitleMany: '{count} 条待审批连接',
   hostsPendingApprovalBody: '{device} 请求连接到 {host}',
   hostsPendingReview: '去审核',
   hostsRouteDirectBadge: '直连',

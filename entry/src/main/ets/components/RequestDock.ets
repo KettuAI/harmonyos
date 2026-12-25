@@ -82,6 +82,7 @@ import type { AppStore } from '../state/AppStore';
 import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
 import { botV2Strings, grantLevelTitle } from '../theme/BotV2Strings';
@@ -402,7 +403,8 @@ export struct RequestDock {
         if (e.browserUpload !== undefined) {
           const m = e.browserUpload.url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
           const host = m !== null ? m[1] : (e.browserUpload.url || e.targetName);
-          return s.browserUploadTitle.replace('{count}', String(e.browserUpload.files.length)).replace('{host}', host);
+          return formatCount(e.browserUpload.files.length, s.browserUploadTitleOne, s.browserUploadTitle)
+            .replace('{host}', host);
         }
         if (e.browserTarget === true) {
           return s.browserTargetTitle.replace('{name}', e.targetName);

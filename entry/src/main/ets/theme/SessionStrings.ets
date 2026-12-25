@@ -128,6 +128,7 @@ interface SessionStrings {
   subSessionsEmptyDetail: string;
   subSessionsCount: string;
   subSessionsNeedsYou: string;
+  subSessionsNeedYou: string;
   subSessionsRunning: string;
   subSessionsDone: string;
   newSessionFallback: string;
@@ -195,6 +196,7 @@ interface SessionStrings {
   closeLabel: string;
   runningCount: string;
   needsYouCount: string;
+  needYouCount: string;
   doneCount: string;
   // Side chat sheet
   sideChatSub: string;
@@ -471,7 +473,7 @@ const EN: SessionStrings = {
   startedPrefix: 'Started', startedSessionFallback: 'Started a session',
   subSessionsTitle: 'Sub-sessions', subSessionsEmpty: 'No sub-sessions',
   subSessionsEmptyDetail: 'Sessions its agent starts, the ones you start from it and its sub-agents show here.',
-  subSessionsCount: 'Sub-sessions ({count})', subSessionsNeedsYou: '{count} needs you',
+  subSessionsCount: 'Sub-sessions ({count})', subSessionsNeedsYou: '{count} needs you', subSessionsNeedYou: '{count} need you',
   subSessionsRunning: '{count} running', subSessionsDone: '{count} done',
   newSessionFallback: 'New session',
   stopped: 'Stopped', failed: 'Failed', steered: 'Sent into the current turn', turnEnd: 'Worked for',
@@ -502,7 +504,7 @@ const EN: SessionStrings = {
   worktreeLabel: 'Worktree', worktreeNoChanges: 'Worktree · no changes',
   worktreeFilesChanged: 'Worktree · {count} files changed',
   earlierMatch: 'Earlier match', laterMatch: 'Later match', closeLabel: 'Close',
-  runningCount: '{count} running', needsYouCount: '{count} needs you', doneCount: '{count} done',
+  runningCount: '{count} running', needsYouCount: '{count} needs you', needYouCount: '{count} need you', doneCount: '{count} done',
   sideChatSub: 'Not in the conversation · no tools',
   sideChatOtherSub: 'Answered by another agent · temporary session',
   sideChatClear: 'Clear', sideChatUndo: 'Undo',
@@ -761,7 +763,7 @@ const ZH: SessionStrings = {
   startedPrefix: '已启动', startedSessionFallback: '启动了会话',
   subSessionsTitle: '子会话', subSessionsEmpty: '没有子会话',
   subSessionsEmptyDetail: '它的智能体开的会话、你从它开的子会话和它的子智能体都在这里。',
-  subSessionsCount: '子会话 ({count})', subSessionsNeedsYou: '{count} 个待处理',
+  subSessionsCount: '子会话 ({count})', subSessionsNeedsYou: '{count} 个待处理', subSessionsNeedYou: '{count} 个待处理',
   subSessionsRunning: '{count} 个运行中', subSessionsDone: '{count} 个已完成',
   newSessionFallback: '新会话',
   stopped: '已停止', failed: '失败', steered: '已插入当前对话', turnEnd: '用时',
@@ -792,7 +794,7 @@ const ZH: SessionStrings = {
   worktreeLabel: '工作树', worktreeNoChanges: '工作树 · 没有改动',
   worktreeFilesChanged: '工作树 · {count} 个文件有改动',
   earlierMatch: '上一个结果', laterMatch: '下一个结果', closeLabel: '关闭',
-  runningCount: '{count} 个运行中', needsYouCount: '{count} 个等你处理', doneCount: '{count} 个已完成',
+  runningCount: '{count} 个运行中', needsYouCount: '{count} 个等你处理', needYouCount: '{count} 个等你处理', doneCount: '{count} 个已完成',
   sideChatSub: '不进入对话 · 不用工具',
   sideChatOtherSub: '由其他智能体回答 · 临时会话',
   sideChatClear: '清除', sideChatUndo: '撤销',

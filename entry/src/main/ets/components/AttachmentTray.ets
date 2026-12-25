@@ -172,7 +172,7 @@ struct AttachmentTile {
         Row() { this.Content(); }
           .margin({ top: 8, right: 8 })
           .bindMenu(this.PasteMenu)
-          .bindSheet($$this.previewing, this.Preview, { height: SheetSize.LARGE });
+          .bindSheet($$this.previewing, this.Preview, { height: SheetSize.LARGE, showClose: false });
       } else if (this.item.thumb !== undefined) {
         Row() { this.Content(); }
           .margin({ top: 8, right: 8 })

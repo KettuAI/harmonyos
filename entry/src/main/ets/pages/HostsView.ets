@@ -37,6 +37,7 @@ import {
   RelayRegionSnapshot,
 } from '../state/RelayRegionStore';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import { relayComboStrings } from '../theme/RelayComboStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -478,7 +479,7 @@ struct ComputerRowItem {
               if (this.runningCount > 0) {
                 Span(' · ').fontColor(this.palette.ink3);
               }
-              Span(`${this.needsYouCount}${this.strings.hostsNeedsYouSuffix}`)
+              Span(`${this.needsYouCount}${this.needsYouCount === 1 ? this.strings.hostsNeedsYouSuffix : this.strings.hostsNeedYouSuffix}`)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.att);
             }
@@ -1495,7 +1496,11 @@ export struct HostsView {
                 .backgroundColor(this.palette.card);
 
                 Column({ space: 2 }) {
-                  Text(this.strings.hostsPendingApprovalTitle.replace('{count}', String(Math.max(1, this.store.pendingPairingCount))))
+                  Text(formatCount(
+                    Math.max(1, this.store.pendingPairingCount),
+                    this.strings.hostsPendingApprovalTitle,
+                    this.strings.hostsPendingApprovalTitleMany,
+                  ))
                     .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                     .fontWeight(FontWeight.Bold)
                     .fontColor(this.palette.ink)
@@ -1740,6 +1745,7 @@ export struct HostsView {
         .bindSheet($$this.fleetSheetOpen, this.FleetUpdateSheetModal, {
           height: SheetSize.LARGE,
           dragBar: true,
+          showClose: false,
           backgroundColor: this.palette.desk,
           onDisappear: (): void => { this.fleetSheetOpen = false; },
         });

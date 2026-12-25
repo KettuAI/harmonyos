@@ -296,7 +296,9 @@ export interface RequestStrings {
   surfaceWhereTab: string;
   browserTargetTitle: string;
   browserTargetWhere: string;
+  browserUploadTitleOne: string;
   browserUploadTitle: string;
+  browserUploadWhereOne: string;
   browserUploadWhere: string;
   browserUploadFilesTitle: string;
   browserUploadAllow: string;
@@ -732,8 +734,10 @@ const EN: RequestStrings = {
   surfaceWhereTab: 'A tab you opened. {agent} will see what is on the page.',
   browserTargetTitle: 'Use your browser tab {name}',
   browserTargetWhere: 'A browser tab you opened. {agent} can view and interact with it.',
-  browserUploadTitle: 'Upload {count} file(s) to {host}',
-  browserUploadWhere: '{agent} wants to attach local file(s) on {url}.',
+  browserUploadTitleOne: 'Upload 1 file to {host}',
+  browserUploadTitle: 'Upload {count} files to {host}',
+  browserUploadWhereOne: '{agent} wants to attach a local file on {url}.',
+  browserUploadWhere: '{agent} wants to attach local files on {url}.',
   browserUploadFilesTitle: 'Files to upload',
   browserUploadAllow: 'Allow upload',
   browserUploadAllowed: 'Allowed file upload on {name}',
@@ -1160,7 +1164,9 @@ const ZH: RequestStrings = {
   surfaceWhereTab: '这是你打开的标签页。{agent} 可以看到页面上的内容。',
   browserTargetTitle: '使用你的浏览器标签页 {name}',
   browserTargetWhere: '这是你打开的浏览器标签页。{agent} 可以查看并与页面交互。',
+  browserUploadTitleOne: '上传 1 个文件到 {host}',
   browserUploadTitle: '上传 {count} 个文件到 {host}',
+  browserUploadWhereOne: '{agent} 请求在 {url} 上传本地文件。',
   browserUploadWhere: '{agent} 请求在 {url} 上传本地文件。',
   browserUploadFilesTitle: '待上传文件',
   browserUploadAllow: '允许上传',

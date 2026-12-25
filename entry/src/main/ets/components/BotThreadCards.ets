@@ -19,6 +19,7 @@ import type {
   BotRequestStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -206,7 +207,7 @@ export struct BotDispatchCard {
         this.actionError = botStrings(this.lang).sessionNoLongerManaged;
       }
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }
@@ -218,10 +219,10 @@ export struct BotDispatchCard {
     try {
       const updated = await this.store.retryBotRequest(this.hostId, this.entry.requestId);
       if (updated.status === 'failed' && updated.error !== undefined && updated.error.length > 0) {
-        this.actionError = updated.error;
+        this.actionError = friendlyErrorWords(updated.error, this.lang);
       }
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }
@@ -233,7 +234,7 @@ export struct BotDispatchCard {
     try {
       await this.store.cancelBotRequest(this.hostId, this.entry.requestId);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }

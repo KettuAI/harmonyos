@@ -16,6 +16,7 @@ import type {
   RoutineUpdatePatch,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { buildRoutineRunsParams, parseRoutineRunPage } from '../state/RoutineProtocol';
 import type { ThemePalette } from '../theme/Palette';
@@ -193,7 +194,7 @@ export struct RoutinePage {
       }
       await this.loadRuns(true);
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.refreshing = false;
     }
@@ -224,7 +225,7 @@ export struct RoutinePage {
           }
         }
       } catch (e) {
-        this.errorText = (e as Error).message;
+        this.errorText = friendlyErrorWords(e, this.lang);
       } finally {
         this.loadingRuns = false;
       }
@@ -248,7 +249,7 @@ export struct RoutinePage {
       }
       this.olderCursor = more.length === 0 ? undefined : page.older;
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.loadingEarlierRuns = false;
     }
@@ -260,7 +261,7 @@ export struct RoutinePage {
     try {
       await this.store.updateRoutine(this.hostId, this.routineId, patch);
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     }
   }
 
@@ -306,7 +307,7 @@ export struct RoutinePage {
         }
       }
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.runningNow = false;
     }
@@ -320,7 +321,7 @@ export struct RoutinePage {
       await this.store.cancelRoutineRun(this.hostId, runId);
       await this.loadRuns(true);
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
     } finally {
       this.cancellingRunId = '';
     }
@@ -334,7 +335,7 @@ export struct RoutinePage {
       this.confirmDelete = false;
       this.onBack();
     } catch (e) {
-      this.errorText = (e as Error).message;
+      this.errorText = friendlyErrorWords(e, this.lang);
       this.deleting = false;
     }
   }

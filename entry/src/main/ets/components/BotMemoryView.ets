@@ -40,6 +40,7 @@ import type {
   MemoryQueryMode,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings, relativeTimeText } from '../theme/BotV2Strings';
@@ -207,7 +208,7 @@ export struct BotMemoryView {
       this.onWriteCapabilityChanged(canWriteMemoryLayer(this.botLayerStatus()));
       await this.loadBotEntries(false);
     } catch (error) {
-      this.loadError = (error as Error).message;
+      this.loadError = friendlyErrorWords(error, this.lang);
     } finally {
       this.loading = false;
     }
@@ -281,7 +282,7 @@ export struct BotMemoryView {
     this.searchTimerId = setTimeout((): void => {
       this.searchTimerId = -1;
       void this.loadBotEntries(false).catch((error: Error): void => {
-        this.loadError = error.message;
+        this.loadError = friendlyErrorWords(error, this.lang);
       });
     }, BOT_SEARCH_DEBOUNCE_MS);
   }
@@ -411,7 +412,7 @@ export struct BotMemoryView {
       this.entries = next;
       this.editorOpen = false;
     } catch (error) {
-      this.saveError = (error as Error).message;
+      this.saveError = friendlyErrorWords(error, this.lang);
     } finally {
       this.saving = false;
     }
@@ -1184,7 +1185,7 @@ export struct BotMemoryView {
                   .onClick((): void => {
                     if (!this.loadingMore) {
                       void this.loadBotEntries(true).catch((error: Error): void => {
-                        this.loadError = error.message;
+                        this.loadError = friendlyErrorWords(error, this.lang);
                       });
                     }
                   });

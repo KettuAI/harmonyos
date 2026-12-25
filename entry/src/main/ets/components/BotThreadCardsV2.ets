@@ -57,6 +57,7 @@ import type {
   SessionThread,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { ownAnswers } from '../state/HostSessions';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
@@ -265,7 +266,7 @@ export struct BotDeliveryCard {
       await this.store.botDeliveryAction(this.hostId, this.entry.requestId, action, undefined, this.check);
       this.onAnswered();
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -574,7 +575,7 @@ export struct BotTargetAccessCard {
         decision !== 'decline' && registerProject ? true : undefined,
       );
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -813,7 +814,7 @@ export struct BotSshAccessCard {
         decision === 'decline' ? undefined : this.chosenLevel,
       );
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -1010,7 +1011,7 @@ export struct BotChannelReplyCard {
         this.hostId, this.entry.botId, this.entry.replyId, sendToChannel, customText, this.check);
       this.onAnswered();
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -1340,7 +1341,7 @@ export struct BotWorkRequestCard {
       await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId, undefined, this.check);
       this.onAnswered();
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -1663,7 +1664,7 @@ export struct BotWorkReadOnlyBar {
         : `${destHostId}/${result.session.id}`;
       this.onOpenSession(targetFullId);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.copying = false;
     }

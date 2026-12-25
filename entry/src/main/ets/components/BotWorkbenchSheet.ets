@@ -22,6 +22,7 @@ import type {
   BotWorkspaceList,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { formatBytes } from '../state/DeviceCache';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
@@ -1736,7 +1737,7 @@ struct BotWorkspaceFilePreviewSheet {
     try {
       this.fileContent = await this.store.botWorkspaceRead(this.hostId, this.botId, this.entry.path);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.loading = false;
     }
@@ -1892,7 +1893,7 @@ struct BotRoleEditorSheet {
       await this.store.updateBot(this.hostId, this.bot.id, { roleMarkdown: this.draft });
       this.onClose();
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.saving = false;
     }

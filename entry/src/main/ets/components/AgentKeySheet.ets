@@ -12,6 +12,7 @@ import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 
@@ -38,7 +39,7 @@ export struct AgentKeySheet {
       await this.onSave(clean);
       this.onClose();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Failed to save key';
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.saving = false;
     }
@@ -151,7 +152,7 @@ export struct HarnessLogSheet {
       .width('100%');
 
       if (this.task.message !== undefined && this.task.message.length > 0) {
-        Text(this.task.message)
+        Text(friendlyErrorWords(this.task.message, this.language))
           .fontSize(scaledFont(13, this.textSizeIndex))
           .fontColor(this.task.status === 'failed' ? this.palette.dangerStrong : this.palette.ink2)
           .width('100%');
@@ -256,8 +257,7 @@ export struct AddAgentSheet {
       await this.onAdd(this.harnessId, cleanName, folder.length > 0 ? folder : null);
       this.onClose();
     } catch (err) {
-      this.errorText = err instanceof Error && err.message.length > 0
-        ? err.message : hostAdminStrings(this.language).agentAddFailed;
+      this.errorText = friendlyErrorWords(err, this.language, hostAdminStrings(this.language).agentAddFailed);
     } finally {
       this.saving = false;
     }

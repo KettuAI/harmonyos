@@ -128,12 +128,14 @@ export interface ProjectStrings {
   removeProjectTitle: string;
   removeProjectAction: string;
   removeProjectSessionsLeave: string;
+  removeProjectRunningStopOne: string;
   removeProjectRunningStop: string;
   removeProjectFolderStays: string;
   couldNotRemoveProject: string;
 
   // ProjectPage & NoProjectPage
   projectGone: string;
+  searchSessionsPromptOne: string;
   searchSessionsPrompt: string;
   noSessionsOutsideProject: string;
   sessionsStartedInProject: string;
@@ -356,11 +358,13 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   removeProjectTitle: 'Remove {name}?',
   removeProjectAction: 'Remove',
   removeProjectSessionsLeave: 'Its {n} sessions leave Kettu.',
+  removeProjectRunningStopOne: '1 running session stops.',
   removeProjectRunningStop: '{n} running sessions stop.',
   removeProjectFolderStays: 'The folder and its files stay on {host}.',
   couldNotRemoveProject: 'Couldn’t remove the project',
 
   projectGone: 'This project is gone',
+  searchSessionsPromptOne: 'Search 1 session',
   searchSessionsPrompt: 'Search {n} sessions',
   noSessionsOutsideProject: 'No sessions outside a project on {host}.',
   sessionsStartedInProject: 'Sessions started in {name} show here.',
@@ -580,11 +584,13 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   removeProjectTitle: '移除「{name}」？',
   removeProjectAction: '移除',
   removeProjectSessionsLeave: '该项目下的 {n} 个会话将从 Kettu 中移除。',
+  removeProjectRunningStopOne: '1 个运行中的会话将停止。',
   removeProjectRunningStop: '{n} 个运行中的会话将停止。',
   removeProjectFolderStays: '{host} 上的文件夹和本地文件不会被删除。',
   couldNotRemoveProject: '无法移除项目',
 
   projectGone: '此项目已不存在',
+  searchSessionsPromptOne: '搜索 1 个会话',
   searchSessionsPrompt: '搜索 {n} 个会话',
   noSessionsOutsideProject: '{host} 上暂无无项目会话。',
   sessionsStartedInProject: '在 {name} 中发起的会话会显示在这里。',

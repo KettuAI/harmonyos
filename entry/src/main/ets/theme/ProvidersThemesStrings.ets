@@ -122,6 +122,7 @@ export interface ProvidersThemesCopy {
   sshEnableTitle: string;
   sshEnableSub: string;
   sshMismatchBannerTitle: string;
+  sshMismatchBannerBodyOne: string;
   sshMismatchBannerBody: string;
   sshTierAll: string;
   sshTierStandard: string;
@@ -221,6 +222,7 @@ export interface ProvidersThemesCopy {
   syncSasOutgoing: string;
   syncStatusNotIncluded: string;
   syncConflictsTitle: string;
+  syncConflictsBodyOne: string;
   syncConflictsBody: string;
   syncVaultSection: string;
   syncBackendLabel: string;
@@ -465,7 +467,8 @@ const EN: ProvidersThemesCopy = {
   sshEnableTitle: 'Managed SSH Vault',
   sshEnableSub: 'Allow agents to request time-limited, audited SSH access to servers saved on this computer.',
   sshMismatchBannerTitle: 'Host key changed',
-  sshMismatchBannerBody: '{n} server(s) reported a different SSH host key fingerprint. Review before trusting.',
+  sshMismatchBannerBodyOne: '1 server reported a different SSH host key fingerprint. Review before trusting.',
+  sshMismatchBannerBody: '{n} servers reported a different SSH host key fingerprint. Review before trusting.',
   sshTierAll: 'All tiers',
   sshTierStandard: 'Standard',
   sshTierProduction: 'Production',
@@ -563,7 +566,8 @@ const EN: ProvidersThemesCopy = {
   syncSasOutgoing: 'Compare the code on {device}, then approve it there.',
   syncStatusNotIncluded: 'Not available for this account',
   syncConflictsTitle: 'Text conflicts',
-  syncConflictsBody: '{n} item(s) changed on two computers at once. Resolve them on the computer.',
+  syncConflictsBodyOne: '1 item changed on two computers at once. Resolve it on the computer.',
+  syncConflictsBody: '{n} items changed on two computers at once. Resolve them on the computer.',
   syncVaultSection: 'Encrypted Vault',
   syncBackendLabel: 'Storage backend',
   syncFingerprintLabel: 'Key fingerprint',
@@ -803,6 +807,7 @@ const ZH: ProvidersThemesCopy = {
   sshEnableTitle: '托管 SSH 保险库',
   sshEnableSub: '允许智能体按需申请限时、可审计的 SSH 权限来访问保存在此电脑上的服务器。',
   sshMismatchBannerTitle: '主机公钥指纹已变更',
+  sshMismatchBannerBodyOne: '有 1 台服务器返回的 SSH 主机公钥与已固定指纹不一致，请核对后再信任。',
   sshMismatchBannerBody: '有 {n} 台服务器返回的 SSH 主机公钥与已固定指纹不一致，请核对后再信任。',
   sshTierAll: '全部等级',
   sshTierStandard: '普通节点',
@@ -901,6 +906,7 @@ const ZH: ProvidersThemesCopy = {
   syncSasOutgoing: '请在「{device}」上核对安全码，然后在那台电脑上批准。',
   syncStatusNotIncluded: '此账号暂不可用',
   syncConflictsTitle: '文本冲突',
+  syncConflictsBodyOne: '有 1 项配置在多台电脑上同时修改，请在桌面端查看并解决冲突。',
   syncConflictsBody: '有 {n} 项配置在多台电脑上同时修改，请在桌面端查看并解决冲突。',
   syncVaultSection: '加密保险库',
   syncBackendLabel: '存储后端',

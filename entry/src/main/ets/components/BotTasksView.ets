@@ -32,6 +32,7 @@ import type {
   BotView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -116,7 +117,7 @@ export struct BotTaskDetailSheet {
       }
       await this.store.botDeliveryAction(this.hostId, req.id, action);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -129,7 +130,7 @@ export struct BotTaskDetailSheet {
     try {
       await this.store.retryBotRequest(this.hostId, this.liveReq().id);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -142,7 +143,7 @@ export struct BotTaskDetailSheet {
     try {
       await this.store.cancelBotRequest(this.hostId, this.liveReq().id);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -160,7 +161,7 @@ export struct BotTaskDetailSheet {
       }, 'archive');
       this.onDismiss();
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -182,7 +183,7 @@ export struct BotTaskDetailSheet {
         this.onOpenSession(`${destHost}/${copied.session.id}`);
       }
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }

@@ -921,7 +921,7 @@ export struct ContextSheet {
                 .padding({ top: 14, bottom: 8 })
                 .bindSheet($$this.connectSheetOpen, this.McpConnectSheetBuilder, {
                   height: SheetSize.MEDIUM,
-                  showClose: true,
+                  showClose: false,
                   backgroundColor: this.palette.app,
                 });
 
@@ -1580,7 +1580,7 @@ export struct ContextSheet {
       .backgroundColor(this.palette.card)
       .bindSheet($$this.reviewSheetOpen, this.McpReviewSheetBuilder, {
         height: SheetSize.LARGE,
-        showClose: true,
+        showClose: false,
         backgroundColor: this.palette.app,
       });
     }

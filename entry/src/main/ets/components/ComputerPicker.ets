@@ -4,6 +4,7 @@
 import type { HostSignal, HostSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
+import { formatCount } from '../state/CountWords';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage } from '../theme/Strings';
@@ -137,7 +138,7 @@ export struct ComputerScopeCapsule {
     const needs = this.needsCountFor(host.id);
     const parts: string[] = [reach];
     if (running > 0) parts.push(projectStrings(this.lang).runningCount.replace('{n}', String(running)));
-    if (needs > 0) parts.push(projectStrings(this.lang).needsYouCount.replace('{n}', String(needs)));
+    if (needs > 0) parts.push(formatCount(needs, projectStrings(this.lang).needsYouCount, projectStrings(this.lang).needYouCount));
     return parts.join(' · ');
   }
 
@@ -306,7 +307,7 @@ export struct ComputerPickerSheet {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .flexShrink(1);
             if (this.needsCountFor(host.id) > 0) {
-              Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(host.id))))
+              Text(formatCount(this.needsCountFor(host.id), projectStrings(this.lang).needsYouCount, projectStrings(this.lang).needYouCount))
                 .fontSize(scaledFont(12, this.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.att);
@@ -413,7 +414,7 @@ export struct ComputerPickerSheet {
                     .fontSize(scaledFont(12.5, this.textSizeIndex))
                     .fontColor(this.palette.ink3);
                   if (this.needsCountFor(null) > 0) {
-                    Text(projectStrings(this.lang).needsYouCount.replace('{n}', String(this.needsCountFor(null))))
+                    Text(formatCount(this.needsCountFor(null), projectStrings(this.lang).needsYouCount, projectStrings(this.lang).needYouCount))
                       .fontSize(scaledFont(12, this.textSizeIndex))
                       .fontWeight(FontWeight.Medium)
                       .fontColor(this.palette.att);

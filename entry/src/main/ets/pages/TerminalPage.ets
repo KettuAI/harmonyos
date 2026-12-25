@@ -23,6 +23,7 @@ import {
 } from '@kettu/kit';
 import type { TerminalInfoFull, TerminalOutputStep } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { parseTerminalWireEvent } from '../state/TerminalProtocol';
 import type { HostWireEvent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
@@ -250,7 +251,7 @@ export struct TerminalPage {
       const step = this.output.failed(mark);
       if (step === null) return;
       this.take(step);
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     }
     this.loading = false;
   }
