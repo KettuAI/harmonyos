@@ -8,7 +8,12 @@ import {
   splitReply,
 } from '../main/ets/index.ts';
 import {
+  buildInlineMathKey,
+  computeEffectiveFontVp,
+  formulaExpectsVisibleInk,
   InlineMathCache,
+  sentinelRgbForToken,
+  verifyMathSnapshotBuffer,
 } from '../../../entry/src/main/ets/state/InlineMathCache.ts';
 
 test('decodeRenderBridgeOutcome guards against null Promise returns and parses valid/error payloads', () => {
@@ -525,4 +530,117 @@ test('InlineMathCache state machine protects retained on-screen formulas and evi
   assert.equal(cache.peek(fgRetry.key)?.status, 'ready');
   assert.equal(cache.peek(fgRetry.key)?.image, 'pm-w1');
   cache.release([fgRetry.key]);
+});
+
+test('parseMarkdown handles empty math blocks, streaming single-line display math, and multi-formula paragraphs', () => {
+  // Empty fenced math blocks must not receive an equation number (they fall back to a code frame instead of blank space).
+  for (const emptyFence of ['```math\n\n```', '```math\n   \n```']) {
+    const blocks = parseMarkdown(emptyFence);
+    assert.equal(blocks.length, 1);
+    assert.equal(blocks[0].kind, 'code');
+    assert.equal(blocks[0].language, 'math');
+    assert.equal(blocks[0].equationNumber, undefined);
+  }
+
+  // Completed standalone single-line `$$...$$` followed by more lines stays a display math block while streaming,
+  // whereas a trailing single-line `$$...$$` at the live streaming edge stays raw text until newline or stream end.
+  const midStreamBlocks = parseMarkdown('$$E = mc^2$$\n\nFollowing prose', { streaming: true });
+  assert.equal(midStreamBlocks.length, 2);
+  assert.equal(midStreamBlocks[0].kind, 'code');
+  assert.equal(midStreamBlocks[0].language, 'math');
+  assert.equal(midStreamBlocks[0].code, 'E = mc^2');
+  assert.equal(midStreamBlocks[0].equationNumber, 1);
+
+  const edgeStreamBlocks = parseMarkdown('$$E = mc^2$$', { streaming: true });
+  assert.equal(edgeStreamBlocks.length, 1);
+  assert.equal(edgeStreamBlocks[0].kind, 'paragraph');
+  assert.equal(edgeStreamBlocks[0].spans.some((s) => s.inlineMath === true), false);
+  assert.equal(edgeStreamBlocks[0].spans.map((s) => s.text).join(''), '$$E = mc^2$$');
+
+  // Empty double-dollar and unclosed display math stay raw source.
+  const unrenderable = parseMarkdown('Empty $$ $$ and unclosed:\n\n$$\n\\frac{1}{2} + x');
+  assert.equal(unrenderable.some((b) => b.kind === 'code' && b.language === 'math'), false);
+  assert.equal(unrenderable.some((b) => b.spans.some((s) => s.inlineMath === true)), false);
+
+  // Six+ distinct inline formulas mixed with Chinese plus a duplicate formula in one paragraph.
+  const multi = parseMarkdown(
+    '设 $f(x)=x^2+1$、$f\'(x)=2x$、$\\int_0^1 x\\,dx=\\frac{1}{2}$、$\\sum_{k=1}^n k$、$O(n\\log n)$、$S=\\{1,2,3\\}$、$\\vec{v}=(\\alpha,\\beta)$，再写一次 $f(x)=x^2+1$。',
+  );
+  const mathSpans = multi[0].spans.filter((s) => s.inlineMath === true);
+  assert.equal(mathSpans.length, 8);
+  assert.equal(mathSpans[0].text, 'f(x)=x^2+1');
+  assert.equal(mathSpans[7].text, 'f(x)=x^2+1');
+});
+
+test('InlineMathCache isolates display vs inline keys, scales effective vp font size, and verifies snapshot frames', () => {
+  // Display and inline cache keys must never collide for the same TeX/color/size/theme.
+  const inlineKey = buildInlineMathKey('E = mc^2', '#1F1F1F', 16, false, false);
+  const displayKey = buildInlineMathKey('E = mc^2', '#1F1F1F', 16, false, true);
+  assert.notEqual(inlineKey, displayKey);
+
+  const cache = new InlineMathCache(32);
+  assert.equal(cache.request('E = mc^2', '#1F1F1F', 16, false, true), true);
+  const req = cache.nextPending();
+  assert.ok(req);
+  assert.equal(req.display, true);
+  assert.equal(req.key, displayKey);
+  cache.resolveFailed(req.key, 4, true, 'Undefined control sequence');
+  assert.equal(cache.peek(displayKey)?.errorMessage, 'Undefined control sequence');
+  assert.equal(cache.peek(inlineKey), undefined);
+
+  // System font scaling multiplies fp size into effective vp size for both followed and pinned modes.
+  assert.equal(computeEffectiveFontVp(16, 1.3), 20.8);
+  assert.equal(computeEffectiveFontVp(16.2, 1.3), 21.1);
+  assert.equal(computeEffectiveFontVp(16, 1.0), 16);
+
+  // Visible-ink expectation check.
+  assert.equal(formulaExpectsVisibleInk('(n-1)!/2'), true);
+  assert.equal(formulaExpectsVisibleInk('   \\quad \\, ~  '), false);
+  assert.equal(formulaExpectsVisibleInk(''), false);
+
+  // Snapshot buffer verification rejects stale sentinel pixels and blank formula regions, and accepts valid BGRA/RGBA frames.
+  const s1 = sentinelRgbForToken(1);
+  const s2 = sentinelRgbForToken(2);
+  assert.notDeepEqual(s1, s2);
+
+  const w = 10;
+  const cropH = 10;
+  const h = 16;
+  const buf = new Uint8Array(w * h * 4);
+  const writeBgra = (x, y, r, g, b, a) => {
+    const o = (y * w + x) * 4;
+    buf[o] = b;
+    buf[o + 1] = g;
+    buf[o + 2] = r;
+    buf[o + 3] = a;
+  };
+  // Wrong sentinel -> stale
+  writeBgra(2, 13, s1.r, s1.g, s1.b, 255);
+  writeBgra(5, 5, 31, 31, 31, 255);
+  assert.equal(verifyMathSnapshotBuffer(buf, w, h, cropH, 'bgra', 2, 13, s2, true), 'stale');
+
+  // Matching sentinel + transparent formula region -> blank
+  buf.fill(0);
+  writeBgra(2, 13, s2.r, s2.g, s2.b, 255);
+  assert.equal(verifyMathSnapshotBuffer(buf, w, h, cropH, 'bgra', 2, 13, s2, true), 'blank');
+  // Invisible TeX allows transparent formula region when sentinel matches
+  assert.equal(verifyMathSnapshotBuffer(buf, w, h, cropH, 'bgra', 2, 13, s2, false), 'ok');
+
+  // Matching sentinel + visible ink in BGRA -> ok
+  writeBgra(5, 5, 31, 31, 31, 255);
+  assert.equal(verifyMathSnapshotBuffer(buf, w, h, cropH, 'bgra', 2, 13, s2, true), 'ok');
+
+  // Matching sentinel + visible ink in RGBA -> ok
+  const rgbaBuf = new Uint8Array(w * h * 4);
+  const so = (13 * w + 2) * 4;
+  rgbaBuf[so] = s2.r;
+  rgbaBuf[so + 1] = s2.g;
+  rgbaBuf[so + 2] = s2.b;
+  rgbaBuf[so + 3] = 255;
+  const io = (5 * w + 5) * 4;
+  rgbaBuf[io] = 230;
+  rgbaBuf[io + 1] = 230;
+  rgbaBuf[io + 2] = 230;
+  rgbaBuf[io + 3] = 255;
+  assert.equal(verifyMathSnapshotBuffer(rgbaBuf, w, h, cropH, 'rgba', 2, 13, s2, true), 'ok');
 });
