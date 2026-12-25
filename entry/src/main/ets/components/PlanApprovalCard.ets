@@ -28,6 +28,7 @@ export struct PlanApprovalCard {
   @Prop textSizeIndex: number = 2;
   @Prop online: boolean = true;
   @Prop answersInDock: boolean = false;
+  @Prop fieldAnchorPrefix: string = '';
   @State viewTab: 'plan' | 'changes' = 'plan';
   @State selectedOptionId: string = '';
   @State feedbackText: string = '';
@@ -36,6 +37,12 @@ export struct PlanApprovalCard {
   @State submitting: boolean = false;
   @State expandedSettled: boolean = false;
   onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+  onFieldFocus: (fieldId: string) => void = () => {};
+  onFieldBlur: (fieldId: string) => void = () => {};
+
+  private feedbackFieldId(): string {
+    return this.fieldAnchorPrefix.length > 0 ? `${this.fieldAnchorPrefix}:plan-feedback` : '';
+  }
 
   aboutToAppear(): void {
     this.selectedOptionId = preferredPlanOptionId(this.request.options);
@@ -402,6 +409,7 @@ export struct PlanApprovalCard {
                 text: this.feedbackText,
                 placeholder: requestStrings(this.strings.language).keepPlanningPlaceholder,
               })
+                .id(this.feedbackFieldId())
                 .fontSize(scaledFont(13.5, this.textSizeIndex))
                 .fontColor(this.palette.ink)
                 .placeholderColor(this.palette.faint)
@@ -414,6 +422,18 @@ export struct PlanApprovalCard {
                 })
                 .constraintSize({ minHeight: 42, maxHeight: 100 })
                 .enabled(this.online && !this.submitting)
+                .onFocus((): void => {
+                  const id = this.feedbackFieldId();
+                  if (id.length > 0) this.onFieldFocus(id);
+                })
+                .onBlur((): void => {
+                  const id = this.feedbackFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
+                .onDisAppear((): void => {
+                  const id = this.feedbackFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
                 .onChange((val: string): void => { this.feedbackText = val; });
             }
 

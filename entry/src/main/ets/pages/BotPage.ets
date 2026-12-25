@@ -19,6 +19,7 @@ import {
   isBotDefaultChat,
   isMemoryLayerDegraded,
   isMemoryLayerExternal,
+  modelNameOnly,
   resolveMemoryLayerStatus,
   waitingOnBackgroundText,
 } from '@kettu/kit';
@@ -31,6 +32,7 @@ import type {
   BotView,
   MemoryEntry,
   MemoryOverview,
+  ModelWords,
   PinMenuModel,
   SessionSummary,
 } from '@kettu/kit';
@@ -668,8 +670,21 @@ export struct BotPage {
     .bindContextMenu((): void => { this.ChatContextMenu(bot, chat); }, ResponseType.LongPress);
   }
 
+  private currentBotPaused(): boolean {
+    return this.liveBot()?.paused === true;
+  }
+
+  private currentBotName(): string {
+    return this.liveBot()?.name ?? '';
+  }
+
+  private currentBotModelWords(): ModelWords {
+    const bot = this.liveBot();
+    return bot !== undefined ? botModelWords(bot, this.store, this.hostId) : modelNameOnly('');
+  }
+
   @Builder
-  private BottomGlassBar(bot: BotView) {
+  private BottomGlassBar() {
     Column() {
       if (!this.hostOnline()) {
         Row({ space: 9 }) {
@@ -691,10 +706,10 @@ export struct BotPage {
         })
         .border({ width: 0.5, color: this.glassBorder() })
         .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
-      } else if (bot.paused) {
+      } else if (this.currentBotPaused()) {
         Row({ space: 10 }) {
           KettuIcon({ icon: 'pause', iconSize: 15, tint: this.palette.warning });
-          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink2)
             .maxLines(2)
@@ -707,7 +722,7 @@ export struct BotPage {
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(999)
             .onClick((): void => {
-              void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+              void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
             });
         }
         .width('100%')
@@ -740,7 +755,7 @@ export struct BotPage {
           .borderRadius(15)
           .backgroundColor(this.palette.primaryBg);
 
-          Text(botV2Strings(this.lang()).newChatWith.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).newChatWith.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -749,7 +764,7 @@ export struct BotPage {
             .layoutWeight(1);
 
           ModelNameLine({
-            words: botModelWords(bot, this.store, this.hostId),
+            words: this.currentBotModelWords(),
             textSize: scaledFont(12, this.store.textSizeIndex),
             nameColor: this.palette.ink2,
             originColor: this.palette.ink3,
@@ -1230,7 +1245,7 @@ export struct BotPage {
       .height('100%');
 
       if (this.liveBot() !== undefined) {
-        this.BottomGlassBar(this.liveBot()!);
+        this.BottomGlassBar();
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {

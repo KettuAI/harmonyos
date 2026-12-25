@@ -19,21 +19,67 @@ function block(start) {
 }
 
 /** The page's own methods, run as they are written there, over a list `height` tall in a window `view` tall. */
-function conversation() {
-  const names = ['cancelSearch', 'toBottom', 'followToEnd', 'didScroll', 'compactNow', 'handleSwitchAgentSend']
-    .filter((name) => text.includes(`private ${name}(`) || text.includes(`private async ${name}(`));
-  const methods = names.map((name) => block(text.includes(`private ${name}(`) ? `private ${name}(` : `private async ${name}(`));
+function conversation(options = {}) {
+  const names = [
+    'cancelSearch',
+    'toBottom',
+    'followToEnd',
+    'didScroll',
+    'compactNow',
+    'handleSwitchAgentSend',
+    'onThreadFieldFocus',
+    'onThreadFieldBlur',
+    'onViewportAreaChanged',
+    'onContentAreaChanged',
+    'onKeyboardChanged',
+    'scheduleKeepFocusedFieldVisible',
+    'keepFocusedFieldVisible',
+  ].filter((name) => text.includes(`private ${name}(`) || text.includes(`private async ${name}(`) || text.includes(`  ${name}(`));
+  const methods = names.map((name) => {
+    if (text.includes(`private ${name}(`)) return block(`private ${name}(`);
+    if (text.includes(`private async ${name}(`)) return block(`private async ${name}(`);
+    return block(`  ${name}(`);
+  });
   const onSend = /onSend: ([\s\S]*?),\n\s*onSwitchAgentSend/.exec(text)[1];
+  const scrollOffsetSrc = text.includes('scrollOffsetToShowField')
+    ? stripTypeScriptTypes(readFileSync(new URL('../main/ets/state/ThreadFieldScroll.ts', import.meta.url), 'utf8'))
+        .replace(/^export /gm, '')
+    : '';
   const page = new Function('ScrollState', 'Edge',
-    `${stripTypeScriptTypes(`class Page { ${methods.join('\n')}\n composerSend() { return ${onSend}; } }`)}\nreturn new Page();`,
+    `${scrollOffsetSrc}\n${stripTypeScriptTypes(`class Page { ${methods.join('\n')}\n composerSend() { return ${onSend}; } }`)}\nreturn new Page();`,
   )(ScrollState, { Bottom: 'bottom' });
-  const list = { height: 2000, view: 400, y: 1600 };
-  const end = () => list.height - list.view;
+  const list = { height: options.height ?? 2000, view: options.view ?? 400, y: options.y ?? 1600 };
+  const fields = options.fields ?? {};
+  const end = () => Math.max(0, list.height - list.view);
   Object.assign(page, {
     list, sessionId: 's1', searching: false, searchRowId: '', scrollGeneration: 0, scrollTimer: -1, searchTimer: -1,
+    revealTimer: -1, focusedFieldId: '', viewportHeight: list.view, contentHeight: list.height, keyboardUp: false,
+    fieldScrolledAway: false,
     followReplies: true, hasNewBelow: false, switchingToAgentId: 'codex', switchSummarize: false, sent: [],
     chooseSwitchAgent() {},
-    scroller: { isAtEnd: () => list.y >= end(), scrollEdge: () => { list.y = end(); } },
+    getUIContext() {
+      return {
+        px2vp: (px) => px,
+        getComponentUtils: () => ({
+          getRectangleById: (id) => {
+            if (id === `transcript:${encodeURIComponent(page.sessionId)}`) {
+              return { windowOffset: { x: 0, y: 100 }, size: { width: 390, height: list.view } };
+            }
+            const field = fields[id];
+            if (field !== undefined) {
+              return { windowOffset: { x: 16, y: 100 + field.top - list.y }, size: { width: 358, height: field.height } };
+            }
+            return { windowOffset: { x: 0, y: 0 }, size: { width: 0, height: 0 } };
+          },
+        }),
+      };
+    },
+    scroller: {
+      isAtEnd: () => list.y >= end(),
+      currentOffset: () => ({ xOffset: 0, yOffset: list.y }),
+      scrollEdge: () => { list.y = end(); },
+      scrollTo: ({ yOffset }) => { list.y = Math.max(0, Math.min(end(), yOffset)); },
+    },
   });
   page.store = {
     sendMessage: async (_id, message) => { page.sent.push(message); return true; },
@@ -45,10 +91,18 @@ function conversation() {
     list.y = to;
     page.didScroll(moved, state);
   };
-  page.resize = (view) => { list.view = view; page.scrollBy(0, ScrollState.Idle); };
+  page.resize = (view) => {
+    list.view = view;
+    if (typeof page.onViewportAreaChanged === 'function') page.onViewportAreaChanged(view);
+    page.scrollBy(0, ScrollState.Idle);
+  };
   page.reply = async (more) => {
     list.height += more;
-    if (more > 0 && page.followReplies) page.toBottom();
+    if (typeof page.onContentAreaChanged === 'function') {
+      page.onContentAreaChanged(list.height);
+    } else if (more > 0 && page.followReplies) {
+      page.toBottom();
+    }
     await new Promise((done) => setTimeout(done, 30));
     return end() - list.y;
   };
@@ -102,4 +156,63 @@ test('sending goes to the end and follows the reply', async () => {
     page.resize(700);
     assert.equal(await page.reply(500), 0);
   }
+});
+
+test('opening the keyboard while focused on a question note keeps that field visible instead of scrolling to the end', async () => {
+  // Content is 1400 tall; the question note field sits at y=900..944, with 456 vp of later content below it.
+  // Before the keyboard opens, viewport is 700 tall and y=700 (at the end, followReplies=true).
+  const fieldId = 'transcript:s1:q1:q-input';
+  const page = conversation({
+    height: 1400,
+    view: 700,
+    y: 700,
+    fields: { [fieldId]: { top: 900, height: 44 } },
+  });
+  assert.equal(typeof page.onThreadFieldFocus, 'function', 'SessionDetailPage must track focused thread fields');
+
+  // Tap the question's note field and open the keyboard (viewport shrinks from 700 to 320).
+  page.onThreadFieldFocus(fieldId);
+  page.keyboardUp = true;
+  if (typeof page.onKeyboardChanged === 'function') page.onKeyboardChanged();
+  page.resize(320);
+  // Something below the question (e.g. "Bot paused" event) arrives or relayout triggers content area change.
+  await page.reply(40);
+
+  // Field must stay inside [0, 320] relative to viewport (not scrolled above top by Edge.Bottom=1120).
+  const relTop = 900 - page.list.y;
+  const relBottom = relTop + 44;
+  assert.ok(relTop >= 0, `field scrolled above viewport top (relTop=${relTop}, y=${page.list.y})`);
+  assert.ok(relBottom <= 320, `field covered by keyboard (relBottom=${relBottom}, y=${page.list.y})`);
+});
+
+test('opening the keyboard while focused on the composer still follows the latest message', async () => {
+  // Viewport shrinks from 700 to 320 with no thread field focused: should stay at the end (1400 - 320 = 1080).
+  const page = conversation({ height: 1400, view: 700, y: 700 });
+  page.keyboardUp = true;
+  if (typeof page.onKeyboardChanged === 'function') page.onKeyboardChanged();
+  page.resize(320);
+  await new Promise((done) => setTimeout(done, 30));
+  assert.equal(page.list.y, 1080);
+});
+
+test('after blurring the thread field, incoming replies are followed again', async () => {
+  const fieldId = 'transcript:s1:q1:q-input';
+  const page = conversation({
+    height: 1400,
+    view: 700,
+    y: 700,
+    fields: { [fieldId]: { top: 900, height: 44 } },
+  });
+  assert.equal(typeof page.onThreadFieldFocus, 'function');
+  assert.equal(typeof page.onThreadFieldBlur, 'function');
+  page.onThreadFieldFocus(fieldId);
+  page.keyboardUp = true;
+  page.resize(320);
+  await new Promise((done) => setTimeout(done, 30));
+  assert.ok(page.list.y < 1400 - 320);
+
+  page.onThreadFieldBlur(fieldId);
+  page.keyboardUp = false;
+  page.resize(700);
+  assert.equal(await page.reply(200), 0);
 });
