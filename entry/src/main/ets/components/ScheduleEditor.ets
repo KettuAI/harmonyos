@@ -437,6 +437,7 @@ export struct ScheduleEditor {
             .padding({ left: 12, right: 12, top: 10, bottom: 10 })
             .enabled(!this.disabled)
             .onChange((val: string): void => {
+              if (val === this.cronExpr) return;
               this.cronExpr = val;
               this.emit();
             });

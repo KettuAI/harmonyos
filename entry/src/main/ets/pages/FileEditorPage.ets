@@ -6,13 +6,11 @@
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import {
-  adjustEditorIndent,
+  FileEditorState,
   computeEditorLineChanges,
   fileWriteLimitFor,
   findEditorMatches,
   parseMarkdown,
-  replaceAllEditorMatches,
-  replaceEditorMatch,
   tokenizeCodeLine,
   utf8ByteLength,
 } from '@kettu/kit';
@@ -44,7 +42,6 @@ import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
 import { BackArrow } from '../components/BackStep';
 
-const MAX_UNDO_STACK: number = 60;
 const EDITOR_LINE_HEIGHT: number = 20;
 
 interface EditorLineItem {
@@ -169,11 +166,37 @@ export struct FileEditorPage {
   @State private closeAfterSave: boolean = false;
   private textController: TextAreaController = new TextAreaController();
   private suppressUndoPush: boolean = false;
+  private editorState: FileEditorState = new FileEditorState();
 
   aboutToAppear(): void {
-    this.text = this.initialText;
-    this.savedText = this.initialText;
-    this.currentVersion = this.initialVersion;
+    this.editorState.reset(this.initialText, this.initialVersion);
+    this.syncEditorDraft();
+  }
+
+  aboutToDisappear(): void {
+    this.editorState.dispose();
+  }
+
+  private syncEditorDraft(): void {
+    this.text = this.editorState.text;
+    this.savedText = this.editorState.savedText;
+    this.currentVersion = this.editorState.currentVersion;
+    this.undoStack = this.editorState.undoStack;
+    this.redoStack = this.editorState.redoStack;
+    this.saving = this.editorState.saving;
+    this.closeAfterSave = this.editorState.closeAfterSave;
+  }
+
+  private closeEditor(): void {
+    if (!this.editorState.alive) return;
+    this.editorState.dispose();
+    this.onClose();
+  }
+
+  private cancelConflict(): void {
+    this.conflictConfirmOpen = false;
+    this.editorState.cancelConflict();
+    this.closeAfterSave = this.editorState.closeAfterSave;
   }
 
   private copy(): GitFilesCopy {
@@ -228,41 +251,29 @@ export struct FileEditorPage {
   }
 
   private applyTextChange(next: string, recordUndo: boolean): void {
-    if (next === this.text) return;
-    if (recordUndo && !this.suppressUndoPush) {
-      const nextUndo = this.undoStack.concat([this.text]);
-      this.undoStack = nextUndo.length > MAX_UNDO_STACK
-        ? nextUndo.slice(nextUndo.length - MAX_UNDO_STACK)
-        : nextUndo;
-      this.redoStack = [];
-    }
-    this.text = next;
+    if (!this.editorState.applyChange(next, recordUndo && !this.suppressUndoPush)) return;
+    this.syncEditorDraft();
     this.errorText = '';
   }
 
   private performUndo(): void {
-    if (this.undoStack.length === 0) return;
-    const prev = this.undoStack[this.undoStack.length - 1];
-    this.undoStack = this.undoStack.slice(0, this.undoStack.length - 1);
-    this.redoStack = this.redoStack.concat([this.text]);
+    if (!this.editorState.undo()) return;
     this.suppressUndoPush = true;
-    this.text = prev;
+    this.syncEditorDraft();
     this.suppressUndoPush = false;
   }
 
   private performRedo(): void {
-    if (this.redoStack.length === 0) return;
-    const next = this.redoStack[this.redoStack.length - 1];
-    this.redoStack = this.redoStack.slice(0, this.redoStack.length - 1);
-    this.undoStack = this.undoStack.concat([this.text]);
+    if (!this.editorState.redo()) return;
     this.suppressUndoPush = true;
-    this.text = next;
+    this.syncEditorDraft();
     this.suppressUndoPush = false;
   }
 
   private performIndent(outdent: boolean): void {
-    const res = adjustEditorIndent(this.text, this.selStart, this.selEnd, outdent);
-    this.applyTextChange(res.text, true);
+    const res = this.editorState.indent(this.selStart, this.selEnd, outdent);
+    this.syncEditorDraft();
+    this.errorText = '';
     this.selStart = res.start;
     this.selEnd = res.end;
   }
@@ -284,9 +295,10 @@ export struct FileEditorPage {
     const idx = this.clampedMatchIndex(matches);
     if (idx < 0) return;
     const target = matches[idx];
-    const next = replaceEditorMatch(this.text, target, this.replaceQuery);
-    this.applyTextChange(next, true);
-    const after = findEditorMatches(next, this.findQuery, this.findOptions());
+    if (!this.editorState.replaceMatch(target, this.replaceQuery)) return;
+    this.syncEditorDraft();
+    this.errorText = '';
+    const after = findEditorMatches(this.text, this.findQuery, this.findOptions());
     if (after.length === 0) {
       this.activeMatchIndex = 0;
     } else {
@@ -296,9 +308,9 @@ export struct FileEditorPage {
 
   private replaceAllMatches(): void {
     if (this.findQuery.length === 0) return;
-    const next = replaceAllEditorMatches(this.text, this.findQuery, this.replaceQuery, this.findOptions());
-    if (next !== this.text) {
-      this.applyTextChange(next, true);
+    if (this.editorState.replaceAll(this.findQuery, this.replaceQuery, this.findOptions())) {
+      this.syncEditorDraft();
+      this.errorText = '';
       this.activeMatchIndex = 0;
     }
   }
@@ -307,74 +319,92 @@ export struct FileEditorPage {
     if (this.isDirty()) {
       this.unsavedConfirmOpen = true;
     } else {
-      this.onClose();
+      this.closeEditor();
     }
   }
 
   private async saveFile(forceOverwrite: boolean): Promise<void> {
-    if (this.saving) return;
+    this.editorState.closeAfterSave = this.closeAfterSave;
     const limit = fileWriteLimitFor(this.relativePath);
-    if (utf8ByteLength(this.text) > limit) {
-      this.errorText = this.copy().tooLargeSaveError;
+    const begin = this.editorState.beginSave(forceOverwrite, limit);
+    if (!begin.started || begin.snapshot === null) {
+      if (begin.tooLarge) {
+        this.closeAfterSave = this.editorState.closeAfterSave;
+        this.errorText = this.copy().tooLargeSaveError;
+      }
       return;
     }
-    this.saving = true;
+    const snapshot = begin.snapshot;
+    this.saving = this.editorState.saving;
     this.errorText = '';
     try {
-      const versionToSend: string | null = forceOverwrite
-        ? null
-        : (this.currentVersion.length > 0 ? this.currentVersion : null);
       const raw = await this.store.requestHost(
         this.hostId,
         'files.write',
-        buildFilesWriteParams(this.projectPath, this.relativePath, this.text, versionToSend),
+        buildFilesWriteParams(this.projectPath, this.relativePath, snapshot.sentText, snapshot.versionToSend),
       );
       const written = parseFileWrittenResult(raw);
-      const nextVersion = written !== null ? written.version : this.currentVersion;
-      const nextSize = written !== null ? written.size : utf8ByteLength(this.text);
-      this.currentVersion = nextVersion;
-      this.savedText = this.text;
+      const effect = this.editorState.finishSaveSuccess(snapshot, written);
+      if (effect.ignored) return;
+      this.syncEditorDraft();
       this.conflictConfirmOpen = false;
-      this.unsavedConfirmOpen = false;
-      this.store.showToast(this.copy().fileSaved);
-      this.onSaved(this.text, nextVersion, nextSize);
-      if (this.closeAfterSave) {
-        this.closeAfterSave = false;
+      if (!effect.dirtyAfter) {
+        this.unsavedConfirmOpen = false;
+      }
+      if (effect.showSavedToast) {
+        this.store.showToast(this.copy().fileSaved);
+      }
+      if (effect.notifySaved) {
+        this.onSaved(effect.savedText, effect.nextVersion, effect.nextSize);
+      }
+      if (effect.shouldClose) {
         this.onClose();
       }
     } catch (err) {
-      if (!forceOverwrite && isFileConflictError(err)) {
+      const effect = this.editorState.finishSaveFailure(snapshot, isFileConflictError(err));
+      if (effect.ignored) return;
+      this.syncEditorDraft();
+      if (effect.conflict) {
         this.conflictConfirmOpen = true;
       } else {
         this.errorText = friendlyErrorWords(err, this.language);
       }
-    } finally {
-      this.saving = false;
     }
   }
 
   private async reloadLatestFromHost(): Promise<void> {
-    if (this.saving) return;
-    this.saving = true;
+    const snapshot = this.editorState.beginReload();
+    if (snapshot === null) return;
+    this.saving = this.editorState.saving;
+    this.closeAfterSave = this.editorState.closeAfterSave;
     this.errorText = '';
     try {
       const content = await this.store.readProjectFile(this.hostId, this.projectPath, this.relativePath);
-      const nextText = content.text ?? '';
-      const nextVersion = content.version ?? '';
+      const effect = this.editorState.finishReloadSuccess(
+        snapshot,
+        content.text ?? '',
+        content.version ?? '',
+        content.size,
+      );
+      if (effect.ignored) return;
       this.suppressUndoPush = true;
-      this.text = nextText;
-      this.savedText = nextText;
-      this.currentVersion = nextVersion;
-      this.undoStack = [];
-      this.redoStack = [];
+      this.syncEditorDraft();
       this.suppressUndoPush = false;
+      if (effect.conflictReopened) {
+        this.conflictConfirmOpen = true;
+        return;
+      }
       this.conflictConfirmOpen = false;
-      this.store.showToast(this.copy().fileReloaded);
-      this.onSaved(nextText, nextVersion, content.size ?? utf8ByteLength(nextText));
+      if (effect.showReloadedToast) {
+        this.store.showToast(this.copy().fileReloaded);
+      }
+      if (effect.notifySaved) {
+        this.onSaved(effect.nextText, effect.nextVersion, effect.nextSize);
+      }
     } catch (err) {
+      if (!this.editorState.finishReloadFailure()) return;
+      this.syncEditorDraft();
       this.errorText = friendlyErrorWords(err, this.language);
-    } finally {
-      this.saving = false;
     }
   }
 
@@ -540,7 +570,7 @@ export struct FileEditorPage {
           .borderRadius(12)
           .onClick((): void => {
             this.unsavedConfirmOpen = false;
-            this.onClose();
+            this.closeEditor();
           });
         Button(this.copy().cancel)
           .height(40)
@@ -605,7 +635,7 @@ export struct FileEditorPage {
           .fontColor(this.palette.ink)
           .backgroundColor(this.palette.subtle)
           .borderRadius(12)
-          .onClick((): void => { this.conflictConfirmOpen = false; });
+          .onClick((): void => { this.cancelConflict(); });
       }.width('100%');
     }
     .padding(20)
