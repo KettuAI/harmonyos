@@ -22,6 +22,7 @@ import type {
   InboxRecentItem,
   RawFileRead,
   UserForwardsStatus,
+  UserForwardVia,
 } from '../../../../../kettu_kit/src/main/ets/index';
 
 export type SyncRpcCaller = (method: string, params: Object | null) => Promise<Object | null>;
@@ -64,14 +65,15 @@ function strArray(v: unknown): string[] {
 export function parseRawFileRead(raw: unknown): RawFileRead | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
-  const bytesBase64 = str(o.bytes);
+  if (typeof o.kind === 'string' && o.kind !== 'granted') return undefined;
+  if (typeof o.bytes !== 'string') return undefined;
   return {
     name: str(o.name) || 'file',
     size: Math.max(0, Math.round(num(o.size, 0))),
     mimeType: str(o.mimeType) || 'application/octet-stream',
     offset: Math.max(0, Math.round(num(o.offset, 0))),
     length: Math.max(0, Math.round(num(o.length, 0))),
-    bytesBase64,
+    bytesBase64: o.bytes,
     mtimeMs: optNum(o.mtimeMs),
   };
 }
@@ -79,10 +81,11 @@ export function parseRawFileRead(raw: unknown): RawFileRead | undefined {
 export function parseFileArchiveResult(raw: unknown): FileArchiveResult | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
+  if (typeof o.kind === 'string' && o.kind !== 'granted') return undefined;
   const bytesBase64 = str(o.bytes);
   if (bytesBase64.length === 0) return undefined;
   return {
-    filename: str(o.filename) || 'archive.zip',
+    filename: str(o.archiveName) || str(o.filename) || 'archive.zip',
     bytesBase64,
   };
 }
@@ -107,7 +110,7 @@ export function parseHostFsRoots(raw: unknown): HostFsRootsResult {
   return {
     roots,
     platform: str(o.platform),
-    separator: str(o.separator) || '/',
+    separator: str(o.sep) || str(o.separator) || '/',
   };
 }
 
@@ -142,39 +145,48 @@ export function parseHostFsWrite(raw: unknown): HostFsWriteResult | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
   const path = str(o.path);
-  if (path.length === 0) return undefined;
+  const version = optStr(o.version);
+  if (path.length === 0 && version === undefined) return undefined;
   return {
     path,
     size: Math.max(0, Math.round(num(o.size, 0))),
-    version: optStr(o.version),
+    version,
   };
 }
 
 export function parseUserForwardsStatus(raw: unknown): UserForwardsStatus {
   const o = obj(raw) ?? {};
-  const active: ActiveUserForwardTunnel[] = [];
-  if (Array.isArray(o.active)) {
-    for (let i = 0; i < o.active.length; i++) {
-      const t = obj(o.active[i]);
+  const activeTunnels: ActiveUserForwardTunnel[] = [];
+  if (Array.isArray(o.activeTunnels)) {
+    for (let i = 0; i < o.activeTunnels.length; i++) {
+      const t = obj(o.activeTunnels[i]);
       if (t === undefined) continue;
-      const tunnelId = str(t.tunnelId);
-      if (tunnelId.length === 0) continue;
-      active.push({
-        tunnelId,
-        peerId: str(t.peerId),
+      const id = str(t.id);
+      if (id.length === 0) continue;
+      const rawVia = optStr(t.via);
+      const via: UserForwardVia | undefined =
+        rawVia === 'direct' || rawVia === 'relay' ? rawVia : undefined;
+      const tunnel: ActiveUserForwardTunnel = {
+        id,
+        deviceId: str(t.deviceId),
         deviceName: str(t.deviceName),
-        targetHost: str(t.targetHost) || '127.0.0.1',
-        targetPort: Math.max(0, Math.round(num(t.targetPort, 0))),
+        host: str(t.host) || '127.0.0.1',
+        port: Math.max(0, Math.round(num(t.port, 0))),
         openedAt: num(t.openedAt, 0),
-        bytesIn: Math.max(0, Math.round(num(t.bytesIn, 0))),
-        bytesOut: Math.max(0, Math.round(num(t.bytesOut, 0))),
-      });
+      };
+      if (via !== undefined) tunnel.via = via;
+      if (t.relayLabel === null) {
+        tunnel.relayLabel = null;
+      } else {
+        const relayLabel = optStr(t.relayLabel);
+        if (relayLabel !== undefined) tunnel.relayLabel = relayLabel;
+      }
+      activeTunnels.push(tunnel);
     }
   }
   return {
-    allowUserForwards: bool(o.allowUserForwards, true),
-    allowLanForwards: bool(o.allowLanForwards, false),
-    active,
+    enabled: bool(o.enabled, false),
+    activeTunnels,
   };
 }
 
@@ -187,11 +199,13 @@ export function parseDiscoveredPorts(raw: unknown): DiscoveredLoopbackPort[] {
     if (p === undefined) continue;
     const port = Math.round(num(p.port, 0));
     if (port <= 0) continue;
-    out.push({
-      port,
+    const entry: DiscoveredLoopbackPort = {
       host: str(p.host) || '127.0.0.1',
-      label: optStr(p.label),
-    });
+      port,
+    };
+    const processName = optStr(p.process);
+    if (processName !== undefined) entry.process = processName;
+    out.push(entry);
   }
   return out;
 }
@@ -204,19 +218,33 @@ export function parseHostInboxStatus(raw: unknown): HostInboxStatus {
       const r = obj(o.recent[i]);
       if (r === undefined) continue;
       recent.push({
-        name: str(r.name),
-        path: str(r.path),
-        size: Math.max(0, Math.round(num(r.size, 0))),
-        fromDevice: str(r.fromDevice),
+        transferId: str(r.transferId),
+        filename: str(r.filename),
+        savedPath: str(r.savedPath),
+        sizeBytes: Math.max(0, Math.round(num(r.sizeBytes, 0))),
+        deviceId: str(r.deviceId),
+        deviceName: str(r.deviceName),
         receivedAt: num(r.receivedAt, 0),
+        sha256Verified: bool(r.sha256Verified, false),
       });
     }
   }
-  return {
-    dir: str(o.dir),
+  const freeRaw = optNum(o.freeBytes);
+  const freeBytes: number | null = o.freeBytes === null || freeRaw === undefined
+    ? null
+    : Math.max(0, Math.round(freeRaw));
+  const status: HostInboxStatus = {
+    resolvedDir: str(o.resolvedDir),
+    defaultDir: str(o.defaultDir),
+    isCustomDir: bool(o.isCustomDir, false),
+    freeBytes,
     requireConfirm: bool(o.requireConfirm, false),
+    minFreeBytes: Math.max(0, Math.round(num(o.minFreeBytes, 0))),
+    activeTransfers: Math.max(0, Math.round(num(o.activeTransfers, 0))),
     recent,
   };
+  if (typeof o.canAsk === 'boolean') status.canAsk = o.canAsk;
+  return status;
 }
 
 function parseSyncDomainsList(raw: unknown, core: boolean): HostSyncDomainInfo[] {
@@ -320,8 +348,8 @@ export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
       id,
       label: str(b.name) || str(b.label) || id,
       kind: str(b.kind),
-      available: bool(b.available, true),
-      detail: optStr(b.detail),
+      available: typeof b.disabled === 'boolean' ? !b.disabled : bool(b.available, true),
+      detail: optStr(b.detail) ?? optStr(b.description),
     });
   }
   const onlinePeers: HostSyncOnlinePeer[] = [];
@@ -329,7 +357,7 @@ export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
     for (let i = 0; i < o.onlinePeers.length; i++) {
       const p = obj(o.onlinePeers[i]);
       if (p === undefined) continue;
-      const deviceId = str(p.deviceId);
+      const deviceId = str(p.hostId) || str(p.deviceId);
       if (deviceId.length === 0) continue;
       onlinePeers.push({
         deviceId,

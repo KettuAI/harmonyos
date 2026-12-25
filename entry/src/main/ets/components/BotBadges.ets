@@ -5,8 +5,8 @@ import {
   botChannelBadgeLabel,
   botChannelTitle,
   botTargetDisplayName,
-  isBotRequestWorking,
   modelNameOnly,
+  resolveBotContactSubtitle,
   standardBotLimits,
 } from '@kettu/kit';
 import type {
@@ -153,43 +153,26 @@ export function botStarterSuggestions(
   ];
 }
 
-export function botContactSubtitle(bot: BotView, requests: BotRequest[], lang: AppLanguage): BotContactSubtitle {
+export function botContactSubtitle(
+  bot: BotView,
+  requests: BotRequest[],
+  lang: AppLanguage,
+  nowMs: number = Date.now(),
+): BotContactSubtitle {
   const s = botStrings(lang);
-  const sorted = requests
-    .filter((r: BotRequest): boolean => r.archivedAt === undefined)
-    .sort((a: BotRequest, b: BotRequest): number => b.updatedAt - a.updatedAt);
-
-  const waiting = sorted.find((r: BotRequest): boolean => r.status === 'waiting_user');
-  if (waiting !== undefined) {
-    const detail = waiting.projectName.length === 0 ? waiting.title : `${waiting.projectName} · ${waiting.title}`;
-    return { prefix: s.needsApproval, text: detail, attention: true };
-  }
-  const running = sorted.find((r: BotRequest): boolean => isBotRequestWorking(r.status));
-  if (running !== undefined) {
-    const detail = running.projectName.length === 0 ? running.title : `${running.projectName} · ${running.title}`;
-    return { prefix: lang === 'zh-CN' ? '运行中' : 'Working', text: detail, attention: false };
-  }
-  const pending = sorted.find((r: BotRequest): boolean => r.status === 'waiting_host');
-  if (pending !== undefined) {
-    const detail = pending.targetHostName.length === 0 ? pending.title : `${pending.targetHostName} · ${pending.title}`;
-    return { prefix: s.waitingHost, text: detail, attention: false };
-  }
-  const latest = sorted[0];
-  if (latest !== undefined) {
-    if (latest.summary !== undefined && latest.summary.length > 0) {
-      return { prefix: null, text: latest.summary, attention: false };
-    }
-    if (latest.status === 'failed' && latest.error !== undefined && latest.error.length > 0) {
-      return { prefix: s.failed, text: latest.error, attention: true };
-    }
-    if (latest.title.length > 0) {
-      return { prefix: null, text: latest.title, attention: false };
-    }
-  }
-  if (bot.paused) return { prefix: null, text: s.paused, attention: false };
-  if (bot.description.length > 0) return { prefix: null, text: bot.description, attention: false };
-  if (bot.handle.length > 0) return { prefix: null, text: `@${bot.handle}`, attention: false };
-  return { prefix: null, text: s.ready, attention: false };
+  return resolveBotContactSubtitle(
+    bot,
+    requests,
+    {
+      needsApproval: s.needsApproval,
+      working: lang === 'zh-CN' ? '运行中' : 'Working',
+      waitingHost: s.waitingHost,
+      failed: s.failed,
+      paused: s.paused,
+      ready: s.ready,
+    },
+    nowMs,
+  );
 }
 
 export function botProjectsChipLabel(bot: BotView, lang: AppLanguage): string {

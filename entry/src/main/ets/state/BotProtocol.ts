@@ -1351,6 +1351,7 @@ export function parseBotRequest(value: unknown, hostId: string): BotRequest | un
     status: str(raw.status, 'queued') as BotRequestStatus,
     summary: optStr(raw.summary),
     error: optStr(raw.error),
+    failureSeen: optBool(raw.failureSeen),
     dedupKey: optStr(raw.dedupKey),
     createdAt: num(raw.createdAt, 0),
     updatedAt: num(raw.updatedAt, 0),
