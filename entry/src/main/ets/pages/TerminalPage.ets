@@ -17,9 +17,10 @@ import {
   TERMINAL_FG,
   terminalDisplayName,
   TerminalLockMachine,
+  TerminalOutput,
   Vt100Emulator,
 } from '@kettu/kit';
-import type { TerminalInfoFull } from '@kettu/kit';
+import type { TerminalInfoFull, TerminalOutputStep } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
 import { parseTerminalWireEvent } from '../state/TerminalProtocol';
 import type { HostWireEvent } from '../state/LiveSessions';
@@ -75,8 +76,8 @@ export struct TerminalPage {
   private canvasReady: boolean = false;
   private canvasWidthVp: number = 360;
   private canvasHeightVp: number = 480;
-  private replayed: boolean = false;
-  private earlyChunks: string[] = [];
+  // Joins the host's replay with the output that follows it.
+  private output: TerminalOutput = new TerminalOutput();
   private pendingOutput: string = '';
   private flushTimer: number = -1;
   private resizeTimer: number = -1;
@@ -196,45 +197,56 @@ export struct TerminalPage {
     } else if (parsed.kind === 'terminal.removed') {
       this.onClose();
     } else if (parsed.kind === 'terminal.replay' && parsed.replay !== undefined) {
-      if (!this.replayed) return;
-      this.emulator.reset();
-      this.emulator.feed(parsed.replay);
-      this.unackedChars = 0;
-      this.redraw();
+      this.take(this.output.replay(parsed.replay));
     } else if (parsed.kind === 'terminal.data' && parsed.data !== undefined) {
-      if (!this.replayed) {
-        this.earlyChunks.push(parsed.data);
-      } else {
-        this.pendingOutput += parsed.data;
-        if (this.flushTimer === -1) {
-          this.flushTimer = setTimeout((): void => this.flushOutput(), 16);
-        }
+      this.take(this.output.data(parsed.data));
+    }
+  }
+
+  private take(step: TerminalOutputStep | null): void {
+    if (step === null) return;
+    if (step.replay !== null) {
+      this.dropPending();
+      this.unackedChars = 0;
+      this.emulator.reset();
+      if (step.replay.length > 0) this.emulator.feed(step.replay);
+      if (step.output.length > 0) this.writeChunkAndAck(step.output);
+      this.redraw();
+    } else if (step.output.length > 0) {
+      this.pendingOutput += step.output;
+      if (this.flushTimer === -1) {
+        this.flushTimer = setTimeout((): void => this.flushOutput(), 16);
       }
     }
+  }
+
+  private dropPending(): void {
+    clearTimeout(this.flushTimer);
+    this.flushTimer = -1;
+    this.pendingOutput = '';
   }
 
   private async attachNow(): Promise<void> {
     this.loading = true;
     this.errorText = '';
-    this.replayed = false;
-    this.earlyChunks = [];
+    this.dropPending();
     this.unackedChars = 0;
+    const mark = this.output.attach();
     try {
-      const replay = await this.store.terminalAttach(this.hostId, this.terminalId);
-      this.emulator.reset();
-      if (replay.length > 0) this.emulator.feed(replay);
-      this.replayed = true;
-      for (let i = 0; i < this.earlyChunks.length; i++) {
-        this.writeChunkAndAck(this.earlyChunks[i]);
-      }
-      this.earlyChunks = [];
-      this.redraw();
+      const replay = await this.store.terminalAttach(this.hostId, this.terminalId,
+        (): void => this.output.answered(mark));
+      const step = this.output.attached(mark, replay);
+      // The page went on to another terminal meanwhile.
+      if (step === null) return;
+      this.take(step);
       this.scheduleResize(true);
     } catch (err) {
+      const step = this.output.failed(mark);
+      if (step === null) return;
+      this.take(step);
       this.errorText = err instanceof Error ? err.message : String(err);
-    } finally {
-      this.loading = false;
     }
+    this.loading = false;
   }
 
   private flushOutput(): void {

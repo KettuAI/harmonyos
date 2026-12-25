@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus, takesStartMode } from '../main/ets/state/HostAgentsProtocol.ts';
-import { encodeHostSettingsPatch, parseHostSettings, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { encodeHostSettingsPatch, parseHostSettings, parseIdleReleaseState, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
 import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
 import {
@@ -153,13 +153,16 @@ test('LiveSessions decodes diagnostics, report, computer, updates, host.load, sh
     id: diagReq.id,
     result: {
       recording: { startedAt: 1000, sessionId: 's1' },
-      verboseUntil: 999999,
+      canClearVerbose: true,
       logsPath: '/Users/me/Library/Logs/Kettu',
       debugMode: { cdpKind: 'electron', cdpPort: 9222, inspectors: [9229] },
     },
   });
   assert.equal(diagRes.diagnosticsStatus.recording.startedAt, 1000);
   assert.equal(diagRes.diagnosticsStatus.debugMode.cdpPort, 9222);
+  assert.equal(diagRes.diagnosticsStatus.canClearVerbose, true);
+  // The answer to deleting the detailed records says nothing of the rest.
+  assert.equal(wire.receive({ type: 'response', id: wire.diagnosticsClearVerbose().id, result: null }).diagnosticsStatus, undefined);
 
   // Stop recording returns span + updated status
   const stopReq = wire.diagnosticsStopRecording();
@@ -287,9 +290,9 @@ test('LiveSessions decodes diagnostics, report, computer, updates, host.load, sh
   const idleRes = wire.receive({
     type: 'response',
     id: idleReq.id,
-    result: { enabled: true, minutes: 30, liveCount: 4, releasedCount: 2, rules: [] },
+    result: { memory: 'tight', rule: { outOfView: 5, inView: 15, limit: 3, now: false }, fallback: [] },
   });
-  assert.equal(idleRes.idleRelease.liveCount, 4);
+  assert.deepEqual(idleRes.idleRelease.rule, { outOfView: 5, inView: 15, limit: 3 });
 });
 
 test('parseRelayRegionSamples sanitizes bare IPs, URLs, and *.kettu.sh hostnames and never uses raw URL as id', () => {
@@ -491,6 +494,47 @@ test('Plugin settings parser supports multi-language objects on title, descripti
   assert.equal(pluginSettingDescription(botSetting, 'en'), 'Pick the closest endpoint.');
 });
 
+test("a computer's settings are read where it keeps them", () => {
+  const settings = parseHostSettings({
+    general: { defaultAgent: null, defaultAgentUnset: 'last', sessionTitles: true },
+    proxy: { mode: 'custom', url: 'http://127.0.0.1:7890', noProxy: 'localhost', applyToBrowser: true },
+    terminal: { shellPath: '/bin/zsh' },
+    git: { worktreeRoot: '/work/trees' },
+    updates: { automatic: 'notify', channel: 'stable' },
+    idleSessions: { release: 'never', outOfView: 5, inView: 15, limit: null },
+  });
+  assert.deepEqual([settings.general.defaultAgent, settings.general.defaultAgentUnset], ['', 'last']);
+  assert.deepEqual(settings.proxy, { mode: 'custom', url: 'http://127.0.0.1:7890', noProxy: 'localhost', applyToBrowser: true });
+  assert.deepEqual(
+    [settings.terminal.shellPath, settings.git.worktreeRoot, settings.updates.automatic, settings.idleSessions.release],
+    ['/bin/zsh', '/work/trees', 'notify', 'never'],
+  );
+  const bare = parseHostSettings({});
+  assert.deepEqual([bare.proxy.mode, bare.general.defaultAgentUnset, bare.git.worktreeRoot], ['environment', undefined, '']);
+
+  const rule = { outOfView: 5, inView: 15, limit: null, now: false };
+  assert.deepEqual(parseIdleReleaseState({ memory: 'plenty', rule, fallback: [] }), { rule: { outOfView: 5, inView: 15, limit: null } });
+  assert.deepEqual(parseIdleReleaseState({ memory: 'plenty', rule: null, fallback: [] }), {});
+});
+
+test("changes to a computer's settings name only what it takes", () => {
+  // Anything beside the mode has the whole change refused, except with a proxy of one's own.
+  assert.deepEqual(encodeHostSettingsPatch({ proxy: { mode: 'off', url: 'http://127.0.0.1:7890' } }), { proxy: { mode: 'off' } });
+  assert.deepEqual(
+    encodeHostSettingsPatch({ proxy: { mode: 'custom', url: 'http://127.0.0.1:7890' } }),
+    { proxy: { mode: 'custom', url: 'http://127.0.0.1:7890', noProxy: '' } },
+  );
+  const patch = {
+    general: { defaultAgent: null, defaultAgentUnset: 'ask' },
+    terminal: { shellPath: null },
+    git: { worktreeRoot: null },
+    updates: { automatic: 'off' },
+    idleSessions: { release: 'auto' },
+    diagnostics: { verboseUntil: 1000 },
+  };
+  assert.deepEqual(encodeHostSettingsPatch(patch), patch);
+});
+
 const agentStatus = {
   id: 'claude-code~work', name: 'Work', harnessId: 'claude-code', harnessName: 'Claude Code', isDefault: false,
   state: 'ready', color: 'rose', apiKey: null, canLogout: false, account: { kind: 'account', label: 'Plan', email: null },
@@ -560,4 +604,18 @@ test('changes to an agent have the shape the computer takes', () => {
   const answer = { unit: 'percent', min: 10, max: 100, all: 85, allOther: null, models: null, file: null };
   const { autoCompactSettings } = wire.receive({ type: 'response', id: asked.id, result: answer });
   assert.deepEqual([autoCompactSettings.unit, autoCompactSettings.all], ['percent', 85]);
+});
+
+test('detailed records are turned on and off in the settings of the computer', () => {
+  assert.deepEqual(encodeHostSettingsPatch({ diagnostics: { verboseUntil: null } }), { diagnostics: { verboseUntil: null } });
+  // What the page shows is read from the settings too, as the status says nothing of it.
+  const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+  const store = read('state/AppStore.ets');
+  const from = store.indexOf('async setDiagnosticsVerbose(');
+  const set = store.slice(from, store.indexOf('\n  }', from));
+  assert.match(set, /verboseUntil: verbose \? .+ : null/);
+  assert.doesNotMatch(set, /clearDiagnosticsVerbose/);
+  const section = read('components/HostDiagnosticsSection.ets');
+  assert.match(section, /hostSettingsByHost\[this\.hostId\]\?\.diagnostics\?\.verboseUntil/);
+  assert.match(section, /canClearVerbose === true && !isHostVerboseActive/);
 });

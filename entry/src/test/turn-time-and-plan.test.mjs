@@ -12,6 +12,8 @@ import { AttachmentDraft, restoredTile } from '../main/ets/state/AttachmentDraft
 import * as swarm from '../main/ets/state/SwarmProtocol.ts';
 import { withSessionChanges, withThread } from '../main/ets/state/SessionUpdates.ts';
 import { listAllAgentProviders, listModelProviders } from '../main/ets/state/ProvidersProtocol.ts';
+import { parseDiscoveryRequestEvent } from '../main/ets/state/DiscoveryProtocol.ts';
+import { cachePhase, cacheRemainingMs, resolvePromptCacheSnapshot } from '../main/ets/state/PromptCacheModel.ts';
 import { buildGlobalNeedItems, isSessionPending, pendingAskReadKey } from '../main/ets/state/RequestStore.ts';
 
 const AT = 1_798_000_000_000;
@@ -115,6 +117,42 @@ test('a session that is read tells the clock too', async () => {
   const { store, hosts } = phone({ h1: HOUR });
   await hosts.h1.client.call(hosts.h1.client.wire.snapshotSession('s1'));
   near(store.onPhoneClock('h1', AT), AT - HOUR, 'h1');
+});
+
+// What counts down to a time the computer set (#309), with this phone five minutes ahead of the
+// computer, five behind, and right.
+const DIFFERENCES = [300_000, -300_000, 0];
+
+test('a request in a session has the time the computer gave it', async () => {
+  for (const ahead of DIFFERENCES) {
+    const { store, hosts } = phone({ h1: -ahead });
+    await hosts.h1.client.call(hosts.h1.client.wire.snapshotSession('s1'));
+    const offset = store.onPhoneClock('h1', 0);
+    near(offset, ahead, 'the difference');
+    const expiresAt = AT - offset + 120_000;
+    assert.equal(kit.formatCountdown(store.onPhoneClock('h1', expiresAt), AT), '2:00');
+    assert.equal(kit.formatCountdown(expiresAt + offset, AT + 119_000), '0:01');
+    assert.equal(kit.formatCountdown(expiresAt + offset, AT + 121_000), '0:00');
+  }
+});
+
+test('the prompt cache ends when the computer says', () => {
+  for (const ahead of DIFFERENCES) {
+    const summary = { ...session('s1'), cache: { lastRequestAt: AT - ahead - 180_000, ttl: 300_000 } };
+    const { expiry } = resolvePromptCacheSnapshot(undefined, summary, null, ahead);
+    assert.equal(cacheRemainingMs(expiry, AT), 120_000);
+    assert.equal(cachePhase(expiry, AT), 'warm');
+    assert.equal(cachePhase(expiry, AT + 120_000), 'expired');
+  }
+});
+
+test('the time left of a device to confirm is read from the computer', () => {
+  const read = (remainingMs) => parseDiscoveryRequestEvent({ requestId: 1, request: {
+    state: 'confirm', device: { name: "Sam's iPad" }, code: '482915', startedAt: AT, expiresAt: AT + 300_000,
+    deviceConfirmed: false, remainingMs,
+  } }).request.remainingMs;
+  assert.equal(read(60_000), 60_000);
+  for (const unsaid of [undefined, null, '300000', -1]) assert.equal(read(unsaid), undefined);
 });
 
 const user = (id, over = {}) => ({ id, kind: 'user', content: [{ type: 'text', text: id }], createdAt: AT, ...over });

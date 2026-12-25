@@ -803,7 +803,7 @@ export struct ArtifactViewerPage {
         if (this.inTrash) {
           Row() {
             Row({ space: 10 }) {
-              Text(`${this.copy().deletedNotice} · ${artifactDaysLeftInTrash(this.art.deletedAt)} ${this.zh() ? '天后清除' : 'days left'}`)
+              Text(`${this.copy().deletedNotice} · ${artifactDaysLeftInTrash(this.art.deletedAt, this.store.hostClockNow(this.art.hostId))} ${this.zh() ? '天后清除' : 'days left'}`)
                 .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.palette.ink).maxLines(1);
               Button({ type: ButtonType.Normal }) {
                 Row({ space: 4 }) {

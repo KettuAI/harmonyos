@@ -55,6 +55,7 @@ export struct DeviceAccessCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop clockOffset: number = 0;
   @State busy: boolean = false;
   onAnswer: (entryId: string, decision: DeviceAccessChoice) => Promise<void> = async () => {};
   onRevoke: (deviceId: string) => Promise<void> = async () => {};
@@ -120,6 +121,7 @@ export struct DeviceAccessCard {
           if (!this.answersInDock && (this.entry.expiresAt ?? 0) > 0) {
             RequestCountdown({
               expiresAt: this.entry.expiresAt ?? 0,
+              clockOffset: this.clockOffset,
               palette: this.palette,
               lang: this.lang,
               textSizeIndex: this.textSizeIndex,
@@ -170,6 +172,7 @@ export struct DeviceAccessCard {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
@@ -197,6 +200,7 @@ export struct SurfaceAccessCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop clockOffset: number = 0;
   @State busy: boolean = false;
   onAnswer: (entryId: string, decision: SurfaceAccessChoice) => Promise<void> = async () => {};
   onRevokeTerminal: (terminalId: string) => Promise<void> = async () => {};
@@ -407,6 +411,7 @@ export struct SurfaceAccessCard {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,
@@ -435,6 +440,7 @@ export struct HostRequestCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop clockOffset: number = 0;
   @State busy: boolean = false;
   onAnswerSite: (entryId: string, decision: SiteAccessChoice) => Promise<void> = async () => {};
   onAnswerApp: (entryId: string, decision: ComputerAppChoice) => Promise<void> = async () => {};
@@ -637,6 +643,7 @@ export struct HostRequestCard {
           Divider().color(this.palette.lineSubtle).strokeWidth(0.5);
           RequestWaitingFooter({
             expiresAt: this.entry.expiresAt ?? 0,
+            clockOffset: this.clockOffset,
             palette: this.palette,
             lang: this.lang,
             textSizeIndex: this.textSizeIndex,

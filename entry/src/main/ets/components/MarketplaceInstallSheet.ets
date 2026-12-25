@@ -91,7 +91,8 @@ export struct MarketplaceInstallSheet {
   @State private reopeningOnHost: boolean = false;
   @State private copiedSignInLink: boolean = false;
   @State private copiedTryPrompt: boolean = false;
-  @State private deviceNowMs: number = Date.now();
+  /** Now by the clock of the computer, which set the end of the code. */
+  @State private deviceNowMs: number = 0;
 
   // Plugin consent state
   @State private pluginPlan: InspectedPluginPlan | null = null;
@@ -157,9 +158,9 @@ export struct MarketplaceInstallSheet {
 
   private startDeviceCountdown(): void {
     this.clearDeviceTimer();
-    this.deviceNowMs = Date.now();
+    this.deviceNowMs = this.store.hostClockNow(this.selectedHostId);
     this.deviceTimerId = setInterval((): void => {
-      this.deviceNowMs = Date.now();
+      this.deviceNowMs = this.store.hostClockNow(this.selectedHostId);
     }, 30000);
   }
 

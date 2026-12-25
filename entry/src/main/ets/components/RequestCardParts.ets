@@ -94,6 +94,8 @@ export struct RequestReasonBar {
 @Component
 export struct RequestCountdown {
   @Prop expiresAt: number = 0;
+  /** What to add to the computer's times to get this phone's. */
+  @Prop clockOffset: number = 0;
   @Prop closes: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -116,7 +118,7 @@ export struct RequestCountdown {
 
   private labelText(): string {
     const s = requestStrings(this.lang);
-    const time = formatCountdown(this.expiresAt, this.now);
+    const time = formatCountdown(this.expiresAt + this.clockOffset, this.now);
     return (this.closes ? s.closesIn : s.autoDenyIn).replace('{time}', time);
   }
 
@@ -245,6 +247,7 @@ export struct RequestDoneLine {
 export struct RequestWaitingFooter {
   @Prop text: string = '';
   @Prop expiresAt: number = 0;
+  @Prop clockOffset: number = 0;
   @Prop closes: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
@@ -267,6 +270,7 @@ export struct RequestWaitingFooter {
       if (this.expiresAt > 0) {
         RequestCountdown({
           expiresAt: this.expiresAt,
+          clockOffset: this.clockOffset,
           closes: this.closes,
           palette: this.palette,
           lang: this.lang,
