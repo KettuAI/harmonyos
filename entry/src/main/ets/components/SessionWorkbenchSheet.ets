@@ -23,8 +23,7 @@ import type {
   SessionSummary,
   TerminalInfoFull,
 } from '@kettu/kit';
-import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
-import type { HostWireEvent } from '../state/LiveSessions';
+import type { AppStore } from '../state/AppStore';
 import {
   getOpenedPluginPanelEntries,
   listPluginPanelEntries,
@@ -37,10 +36,9 @@ import type { PluginPanelEntry } from '../state/PluginPanelProtocol';
 import {
   buildSessionsSnapshotParams,
   countSwarmActivity,
-  extractSwarmFromHostEvent,
   parseSwarmFromSessionSnapshot,
+  registerSwarmFullSnapshot,
 } from '../state/SwarmProtocol';
-import type { SwarmSnapshot } from '../state/SwarmProtocol';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -151,7 +149,6 @@ export struct SessionWorkbenchGrid {
   @State private devices: MobileDeviceInfo[] = [];
   @State private pluginEntries: PluginPanelEntry[] = [];
   @State private openedPluginEntries: PluginPanelEntry[] = [];
-  @State private swarmSnapshot: SwarmSnapshot | null = null;
   @State private addPanelOpen: boolean = false;
   // How many files have changed in the folder; undefined until the computer has said.
   @State private changedFiles: number | undefined = undefined;
@@ -160,17 +157,8 @@ export struct SessionWorkbenchGrid {
   private online: boolean = false;
   // The git status the last count goes with.
   private statusSeen: GitPanelStatus | undefined = undefined;
-  private unsub: HostEventUnsubscribe | null = null;
 
   aboutToAppear(): void {
-    this.unsub = this.store.onHostEvent((hId: string, ev: HostWireEvent): void => {
-      if (hId !== this.resolvedHostId()) return;
-      const rawSid = this.rawSessionId();
-      if (rawSid.length > 0) {
-        const sw = extractSwarmFromHostEvent(ev.type, ev.raw, rawSid);
-        if (sw !== null) this.swarmSnapshot = sw;
-      }
-    });
     this.online = this.store.hostOnline(this.resolvedHostId());
     void this.readChanges();
     void this.loadTelemetry();
@@ -221,13 +209,6 @@ export struct SessionWorkbenchGrid {
     }
     // A later read has the last word.
     if (read === this.changesRead) this.changedFiles = count;
-  }
-
-  aboutToDisappear(): void {
-    if (this.unsub !== null) {
-      this.unsub();
-      this.unsub = null;
-    }
   }
 
   private copy(): WorkbenchSwarmCopy {
@@ -284,7 +265,10 @@ export struct SessionWorkbenchGrid {
 
     if (results[3] !== null) {
       const swState = parseSwarmFromSessionSnapshot(results[3], rawSid);
-      this.swarmSnapshot = swState.snapshot;
+      if (swState.snapshot !== null) {
+        registerSwarmFullSnapshot(`${hId}/${rawSid}`, swState.snapshot);
+        this.store.swarmRevision++;
+      }
     }
     if (this.sessionId.length > 0) {
       void this.store.refreshBrowserTabs(this.sessionId).catch((): void => {});
@@ -322,7 +306,7 @@ export struct SessionWorkbenchGrid {
     const out: WorkbenchTileDescriptor[] = [];
 
     // 1. Conditional Swarm tile (blue highlight border when present)
-    const activeSwarm = this.swarmSnapshot ?? (hasSession ? this.store.swarmSnapshotFor(this.sessionId) : null);
+    const activeSwarm = hasSession && this.store.swarmRevision >= 0 ? this.store.swarmSnapshotFor(this.sessionId) : null;
     if (hasSession && (activeSwarm !== null || this.store.hasSwarmFor(this.sessionId))) {
       const pending = this.store.swarmApprovalsFor(this.sessionId, c.swarmApprovalFallbackTitle, this.strings.language === 'zh-CN');
       const counts = countSwarmActivity(activeSwarm, pending, this.store.swarmBadgeFor(this.sessionId));
@@ -464,20 +448,20 @@ export struct SessionWorkbenchGrid {
     // 9. Sub-sessions (session-scoped)
     if (hasSession) {
       const subs = this.subSessions();
-      const needsYou = subs.some((s: SessionSummary): boolean => sessionNeedsAnswer(s));
+      const needsYou = subs.filter((s: SessionSummary): boolean => sessionNeedsAnswer(s)).length;
       const runningSubs = subs.some((s: SessionSummary): boolean => isSessionAtWork(s));
       out.push({
         id: 'tile:subSessions',
         kind: 'subSessions',
         icon: 'subsession',
         title: c.tileSubSessions,
-        subtitle: needsYou
-          ? c.subNeedsYou
+        subtitle: needsYou > 0
+          ? fmtWb(needsYou === 1 ? c.subNeedsYouOne : c.subNeedsYouOther, [['count', `${needsYou}`]])
           : (subs.length > 0 ? `${subs.length}` : c.subNone),
         agentRunning: runningSubs,
         highlight: false,
         dashed: false,
-        badgeDot: needsYou ? this.palette.attDot : '',
+        badgeDot: needsYou > 0 ? this.palette.attDot : '',
       });
     }
 

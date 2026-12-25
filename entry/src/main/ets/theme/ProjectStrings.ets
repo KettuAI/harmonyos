@@ -54,6 +54,9 @@ export interface ProjectStrings {
   needYouCount: string;
   readingRequest: string;
   waitingForYou: string;
+  waitingForAnswer: string;
+  waitingForPlan: string;
+  waitingForSignIn: string;
   allClear: string;
   requestOfflineHost: string;
   suggestsWorkflow: string;
@@ -280,6 +283,9 @@ const EN_PROJECT_STRINGS: ProjectStrings = {
   needYouCount: '{n} need you',
   readingRequest: 'Reading the request…',
   waitingForYou: 'Waiting for you',
+  waitingForAnswer: 'Waiting for your answer',
+  waitingForPlan: 'Plan ready for your review',
+  waitingForSignIn: 'Sign in required',
   allClear: 'All caught up',
   requestOfflineHost: '{host} is offline — reconnect to answer',
   suggestsWorkflow: 'Suggests a workflow: {title}',
@@ -501,6 +507,9 @@ const ZH_PROJECT_STRINGS: ProjectStrings = {
   needYouCount: '{n} 项需要你',
   readingRequest: '正在读取请求…',
   waitingForYou: '等待你处理',
+  waitingForAnswer: '等待你的答复',
+  waitingForPlan: '计划等待你确认',
+  waitingForSignIn: '需要登录',
   allClear: '已全部处理',
   requestOfflineHost: '{host} 当前离线，重新连接后可回复',
   suggestsWorkflow: '建议工作流：{title}',
@@ -740,6 +749,23 @@ export function localizedProjectIconName(name: ProjectIconName, lang: AppLanguag
     case 'music': return zh ? '音乐' : 'Music';
     case 'camera': return zh ? '影像' : 'Media';
     case 'bookmark': return zh ? '书签' : 'Bookmark';
+  }
+}
+
+/** What a session waits for, in words: `reason` is its state as the computer sends it. */
+export function needsYouWords(reason: string, lang: AppLanguage): string {
+  const s = projectStrings(lang);
+  switch (reason) {
+    case 'awaiting_permission':
+    case 'awaiting_question':
+      return s.waitingForAnswer;
+    case 'plan_approval':
+      return s.waitingForPlan;
+    case 'auth_required':
+      return s.waitingForSignIn;
+    // The other states say how the session runs, not what it waits for.
+    default:
+      return s.waitingForYou;
   }
 }
 

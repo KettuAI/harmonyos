@@ -116,6 +116,8 @@ export struct ComposerBar {
   @Prop canAttach: boolean = false;
   @Prop isDark: boolean = false;
   @Prop openCard: ComposerCardKind = 'none';
+  /** What to add to the computer's times to get this phone's. */
+  @Prop clockOffset: number = 0;
   @Prop limitPercent: number = -1;
   @Prop limitLabel: string = '';
   @Prop limitLevel: 'ok' | 'warn' | 'bad' = 'ok';
@@ -411,7 +413,7 @@ export struct ComposerBar {
   // MARK: Prompt Cache
 
   private cacheSnapshot(): PromptCacheSnapshot {
-    return resolvePromptCacheSnapshot(this.thread, this.session, null);
+    return resolvePromptCacheSnapshot(this.thread, this.session, null, this.clockOffset);
   }
 
   private currentCachePhase(): CacheExpiryPhase | null {
