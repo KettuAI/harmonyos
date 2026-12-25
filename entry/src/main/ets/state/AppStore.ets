@@ -599,6 +599,8 @@ import {
   pendingAskReadKey,
 } from './RequestStore';
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
+import type { AnswerOutcome } from './RequestAnswerFeedback';
+export type { AnswerOutcome } from './RequestAnswerFeedback';
 import type { WaitingPlace } from './PublishedNotices';
 import { showAppToast } from '../components/ToastOverlay';
 import { friendlyErrorWords } from './ErrorWords';
@@ -867,13 +869,6 @@ export interface OverviewResolvedRecord {
 interface SnapshotRequestParams {
   sessionId: string;
   from?: number;
-}
-
-/** How an answer went: nothing is set when the computer took it. */
-export interface AnswerOutcome {
-  /** The request was answered on another device or withdrawn before the answer came. */
-  gone?: boolean;
-  failure?: string;
 }
 
 /** The computer takes a day at most, so this leaves room for a phone whose clock runs ahead. */
@@ -6400,6 +6395,25 @@ export class AppStore {
     if (id === this.activeSessionId) this.sessionIssue = code;
   }
 
+  /** Clears the generic session action error when the active request surface already displays it. */
+  clearActionIssue(sessionId: string): void {
+    if (this.sessionIssues.get(sessionId) === 'action') {
+      this.clearIssue(sessionId);
+    }
+  }
+
+  private failureOutcomeFor(error: unknown): AnswerOutcome {
+    const code = (error as HostCallError)?.code;
+    const msg = (error as Error)?.message;
+    const raw = (msg !== undefined && msg.length > 0)
+      ? msg
+      : (code !== undefined && code.length > 0 ? code : 'Request failed');
+    if (code !== undefined && code.length > 0) {
+      return { failure: raw, failureCode: code };
+    }
+    return { failure: raw };
+  }
+
   private async call(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest): Promise<boolean> {
     this.clearIssue(sessionId);
     try {
@@ -6446,11 +6460,7 @@ export class AppStore {
         return { gone: true };
       }
       this.issue(sessionId, 'action');
-      const msg = (error as Error)?.message;
-      const raw = (msg !== undefined && msg.length > 0)
-        ? msg
-        : (code !== undefined && code.length > 0 ? code : 'Request failed');
-      return { failure: raw };
+      return this.failureOutcomeFor(error);
     }
   }
 
@@ -6540,7 +6550,7 @@ export class AppStore {
     const slash = primaryFullId.indexOf('/');
     const primaryHostId = slash > 0 ? primaryFullId.substring(0, slash) : '';
     if (primaryTarget === undefined || (primaryHostId.length > 0 && !this.hostOnline(primaryHostId))) {
-      return { failure: 'Computer is offline' };
+      return { failure: 'Computer is offline', failureCode: 'offline' };
     }
     this.clearIssue(sessionId);
     try {
@@ -6580,11 +6590,7 @@ export class AppStore {
               }
               refused?.(fallbackErr as Error);
               this.issue(sessionId, 'action');
-              const fbMsg = (fallbackErr as Error)?.message;
-              const fbRaw = (fbMsg !== undefined && fbMsg.length > 0)
-                ? fbMsg
-                : (fbCode !== undefined && fbCode.length > 0 ? fbCode : 'Request failed');
-              return { failure: fbRaw };
+              return this.failureOutcomeFor(fallbackErr);
             }
           }
         }
@@ -6592,11 +6598,7 @@ export class AppStore {
       }
       refused?.(error as Error);
       this.issue(sessionId, 'action');
-      const msg = (error as Error)?.message;
-      const raw = (msg !== undefined && msg.length > 0)
-        ? msg
-        : (code !== undefined && code.length > 0 ? code : 'Request failed');
-      return { failure: raw };
+      return this.failureOutcomeFor(error);
     }
   }
 
@@ -6972,11 +6974,10 @@ export class AppStore {
     return outcome;
   }
 
-  async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
+  async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerDeviceAccess(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerDeviceAccess(target.id, entryId, decision));
   }
 
   async revokeDeviceAccess(sessionId: string, deviceId: string): Promise<void> {
@@ -6986,25 +6987,22 @@ export class AppStore {
     }
   }
 
-  async answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): Promise<void> {
+  async answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectMcp(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerProjectMcp(target.id, entryId, decision));
   }
 
-  async answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): Promise<void> {
+  async answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectHooks(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerProjectHooks(target.id, entryId, decision));
   }
 
-  async answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): Promise<void> {
+  async answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerMcpChange(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerMcpChange(target.id, entryId, decision));
   }
 
   async undoMcpChange(sessionId: string, entryId: string): Promise<void> {
@@ -7014,11 +7012,10 @@ export class AppStore {
     }
   }
 
-  async answerMemory(sessionId: string, entryId: string, remember: boolean): Promise<void> {
+  async answerMemory(sessionId: string, entryId: string, remember: boolean): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerMemory(target.id, entryId, remember));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerMemory(target.id, entryId, remember));
   }
 
   async undoMemory(sessionId: string, entryId: string): Promise<void> {
@@ -7028,32 +7025,28 @@ export class AppStore {
     }
   }
 
-  async answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): Promise<void> {
+  async answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerControlAsk(target.id, entryId, outcome));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerControlAsk(target.id, entryId, outcome));
   }
 
-  async answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): Promise<void> {
+  async answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerComputerApp(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerComputerApp(target.id, entryId, decision));
   }
 
-  async declineComputerSetup(sessionId: string, entryId: string): Promise<void> {
+  async declineComputerSetup(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.declineComputerSetup(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.declineComputerSetup(target.id, entryId));
   }
 
-  async declineFileAccess(sessionId: string, entryId: string): Promise<void> {
+  async declineFileAccess(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.declineFileAccess(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.declineFileAccess(target.id, entryId));
   }
 
   async dismissFileAccessFallback(sessionId: string, entryId: string): Promise<void> {
@@ -7063,18 +7056,16 @@ export class AppStore {
     }
   }
 
-  async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<void> {
+  async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerBrowserOrigin(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerBrowserOrigin(target.id, entryId, decision));
   }
 
-  async answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): Promise<void> {
+  async answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerSettingsChange(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerSettingsChange(target.id, entryId, decision));
   }
 
   async undoSettingsChange(sessionId: string, entryId: string): Promise<void> {
@@ -7084,11 +7075,10 @@ export class AppStore {
     }
   }
 
-  async answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): Promise<void> {
+  async answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerSurfaceAccess(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerSurfaceAccess(target.id, entryId, decision));
   }
 
   async revokeTerminalAccess(sessionId: string, terminalId: string): Promise<void> {
@@ -7118,18 +7108,23 @@ export class AppStore {
     if (cloud) {
       const submitted = await target.client.call(target.client.wire.submitReport(ref));
       const reportId = submitted.submittedReport?.id ?? '';
-      await this.answerReportOutcome(sessionId, entryId, { kind: 'sent', reportId });
+      const outcome = await this.answerReportOutcome(sessionId, entryId, { kind: 'sent', reportId });
+      if (outcome.failure !== undefined && outcome.failure.length > 0) {
+        throw new HostCallError(outcome.failureCode ?? 'request_failed', outcome.failure);
+      }
       return reportId;
     }
-    await this.answerReportOutcome(sessionId, entryId, { kind: 'saved' });
+    const outcome = await this.answerReportOutcome(sessionId, entryId, { kind: 'saved' });
+    if (outcome.failure !== undefined && outcome.failure.length > 0) {
+      throw new HostCallError(outcome.failureCode ?? 'request_failed', outcome.failure);
+    }
     return '';
   }
 
-  async answerReportOutcome(sessionId: string, entryId: string, outcome: ProblemReportOutcome): Promise<void> {
+  async answerReportOutcome(sessionId: string, entryId: string, outcome: ProblemReportOutcome): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerReport(target.id, entryId, outcome));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerReport(target.id, entryId, outcome));
   }
 
   async answerPublish(
@@ -7176,9 +7171,9 @@ export class AppStore {
     } catch { /* Older hosts throw unknown_method. */ }
   }
 
-  async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<void> {
+  async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target === undefined) return;
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
     const options: Record<string, string | boolean> = {};
     if (reply === 'start') {
       const config = this.getThread(sessionId).config ?? [];
@@ -7187,6 +7182,7 @@ export class AppStore {
       }
     }
     const agentId = this.findSession(sessionId)?.agentId ?? this.getThread(sessionId).agentId;
+    this.clearIssue(sessionId);
     try {
       const res = await target.client.call(target.client.wire.answerWorkflowSuggestion(cardId, reply, agentId, options));
       if (res.workflowSuggestion !== undefined) {
@@ -7194,13 +7190,15 @@ export class AppStore {
         const hostId = slash > 0 ? sessionId.substring(0, slash) : (this.findSession(sessionId)?.hostId ?? '');
         if (hostId.length > 0) this.upsertWorkflowSuggestion(hostId, res.workflowSuggestion);
       }
+      return {};
     } catch (error) {
       const code = (error as HostCallError)?.code;
       if (code === 'not_found') {
         this.requestWasGone(sessionId);
-        return;
+        return { gone: true };
       }
       this.issue(sessionId, 'action');
+      return this.failureOutcomeFor(error);
     }
   }
 
@@ -7229,14 +7227,14 @@ export class AppStore {
     payload?: GenUiStateMap,
   ): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target === undefined) return { failure: 'Computer is offline' };
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
     return this.callSessionRequestOutcome(
       sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
   }
 
   async genUiDismiss(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target === undefined) return { failure: 'Computer is offline' };
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
     return this.callSessionRequestOutcome(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
   }
 

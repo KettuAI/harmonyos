@@ -2,6 +2,7 @@
 
 import type { AgentQuestion, NotificationActionKind } from '../../../../../kettu_kit/src/main/ets/index';
 import type { NeedItem } from './RequestStore';
+export { evaluateAnswerOutcome } from './RequestAnswerFeedback';
 
 /** What a notification with buttons shows. */
 export interface NoticeSubject {
