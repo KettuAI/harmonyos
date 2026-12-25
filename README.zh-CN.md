@@ -108,9 +108,9 @@ Kettu for HarmonyOS（`sh.kettu.harmonyos`）面向 **HarmonyOS NEXT（API 23 / 
 npm test --prefix kettu_kit
 ```
 
-### 2. 编译运行鸿蒙 HAP（需 DevEco Studio 6.1.0+ / API 23+）
+### 2. 编译运行鸿蒙 HAP（需 DevEco Studio 26.0+ / SDK API 26+）
 
-直接使用 **DevEco Studio 6.1.0+** 打开本仓库根目录，或使用 HarmonyOS 命令行工具构建：
+直接使用 **DevEco Studio 26.0+** 打开本仓库根目录，或使用 HarmonyOS 命令行工具构建：
 
 ```sh
 ohpm install --all

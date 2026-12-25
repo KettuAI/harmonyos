@@ -108,9 +108,9 @@ Use [KettuAI/ios](https://github.com/KettuAI/ios) and [KettuAI/android](https://
 npm test --prefix kettu_kit
 ```
 
-### 2. Build & run the HarmonyOS HAP (DevEco Studio 6.1.0+ / API 23+)
+### 2. Build & run the HarmonyOS HAP (DevEco Studio 26.0+ / SDK API 26+)
 
-Open this folder in **DevEco Studio 6.1.0+** (or install HarmonyOS Command Line Tools):
+Open this folder in **DevEco Studio 26.0+** (or install HarmonyOS Command Line Tools):
 
 ```sh
 ohpm install --all
