@@ -2668,10 +2668,6 @@ export class AppStore {
     }
   }
 
-  async moveProject(hostId: string, projectPath: string, beforePath: string | null): Promise<boolean> {
-    return (await this.moveProjectResult(hostId, projectPath, beforePath)).ok;
-  }
-
   async removeProject(hostId: string, projectPath: string): Promise<boolean> {
     const client = this.clients.get(hostId);
     if (client === undefined || !this.hostOnline(hostId)) return false;
@@ -2709,15 +2705,6 @@ export class AppStore {
     } catch (error) {
       return { ok: false, error: error as BotActionError };
     }
-  }
-
-  async setProjectSessionSort(
-    hostId: string,
-    sort: SessionSort,
-    group: SessionSortGroup,
-    order?: string[],
-  ): Promise<boolean> {
-    return (await this.setProjectSessionSortResult(hostId, sort, group, order)).ok;
   }
 
   async fetchWorktreeSettings(hostId: string, projectPath: string): Promise<ProjectWorktreeSettings> {
@@ -4355,10 +4342,6 @@ export class AppStore {
       this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, previous);
       return { ok: false, error: error as BotActionError };
     }
-  }
-
-  async setHostPromptSuggestions(hostId: string, enabled: boolean): Promise<boolean> {
-    return (await this.setHostPromptSuggestionsResult(hostId, enabled)).ok;
   }
 
   /** Attaches the signed-in Kettu account to an unsigned daemon that supports `account-attach`. */
@@ -9117,10 +9100,6 @@ export class AppStore {
     }
   }
 
-  async setSessionMuted(fullSessionId: string, muted: boolean): Promise<boolean> {
-    return (await this.setSessionMutedResult(fullSessionId, muted)).ok;
-  }
-
   /** Mutes or unmutes a session and shows a localized failure toast if the computer refuses or disconnects. */
   async toggleSessionMutedAction(fullSessionId: string, muted: boolean, language: string): Promise<boolean> {
     const res = await this.setSessionMutedResult(fullSessionId, muted);
@@ -9176,10 +9155,6 @@ export class AppStore {
     }
   }
 
-  async sideAsk(fullSessionId: string, question: string, quote?: string, agentId?: string): Promise<boolean> {
-    return (await this.sideAskResult(fullSessionId, question, quote, agentId)).ok;
-  }
-
   async sideStopResult(fullSessionId: string): Promise<ActionResult> {
     const target = this.target(fullSessionId);
     if (target === undefined) return { ok: false, error: new Error('offline') };
@@ -9191,10 +9166,6 @@ export class AppStore {
     }
   }
 
-  async sideStop(fullSessionId: string): Promise<boolean> {
-    return (await this.sideStopResult(fullSessionId)).ok;
-  }
-
   async sideClearResult(fullSessionId: string, undo: boolean = false): Promise<ActionResult> {
     const target = this.target(fullSessionId);
     if (target === undefined) return { ok: false, error: new Error('offline') };
@@ -9204,10 +9175,6 @@ export class AppStore {
     } catch (error) {
       return { ok: false, error: error as BotActionError };
     }
-  }
-
-  async sideClear(fullSessionId: string, undo: boolean = false): Promise<boolean> {
-    return (await this.sideClearResult(fullSessionId, undo)).ok;
   }
 
   async sideAgents(fullSessionId: string): Promise<SideChatAgent[]> {

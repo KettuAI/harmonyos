@@ -81,15 +81,6 @@ export async function saveMediaBytesToDeviceResult(
   }
 }
 
-export async function saveMediaBytesToDevice(
-  context: common.UIAbilityContext | undefined,
-  filename: string,
-  bytes: Uint8Array,
-  lang: AppLanguage,
-): Promise<boolean> {
-  return (await saveMediaBytesToDeviceResult(context, filename, bytes, lang)).status === 'saved';
-}
-
 async function applyWindowOrientation(context: common.UIAbilityContext | undefined, landscape: boolean): Promise<void> {
   if (context === undefined) return;
   try {

@@ -110,6 +110,7 @@ export struct ArtifactViewerPage {
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop ownToasts: boolean = true;
   @Prop initialSheet: string = '';
   @State private loading: boolean = true;
   @State private errorText: string = '';
@@ -1048,19 +1049,21 @@ export struct ArtifactViewerPage {
       if (this.renaming) {
         this.RenameModal();
       }
-      Column() {
-        ToastOverlay({
-          palette: this.palette,
-          textSizeIndex: this.store.textSizeIndex,
-          bottomOffset: 24,
-          language: this.language,
-        });
+      if (this.ownToasts) {
+        Column() {
+          ToastOverlay({
+            palette: this.palette,
+            textSizeIndex: this.store.textSizeIndex,
+            bottomOffset: 24,
+            language: this.language,
+          });
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.None);
       }
-      .width('100%')
-      .height('100%')
-      .justifyContent(FlexAlign.End)
-      .alignItems(HorizontalAlign.Center)
-      .hitTestBehavior(HitTestMode.None);
       Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
       Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
       Column().width(0).height(0).bindSheet($$this.shareOpen, this.ShareSheetBuilder, { height: SheetSize.LARGE, showClose: false });

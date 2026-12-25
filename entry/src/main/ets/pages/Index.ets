@@ -2006,7 +2006,7 @@ struct Index {
       return;
     }
     if (press.action === 'mute' && this.store.isHostConnected(sessionId.split('/')[0]) &&
-      await this.store.setSessionMuted(sessionId, true)) {
+      await this.store.toggleSessionMutedAction(sessionId, true, this.strings().language)) {
       return;
     }
     const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
@@ -2222,6 +2222,7 @@ struct Index {
         palette: this.palette(),
         language: this.strings().language,
         isDark: this.isDark(),
+        ownToasts: false,
         initialSheet: route.artifactInitialSheet ?? '',
         onClose: (): void => { this.popRoute(); },
         onOpenSession: (sid: string): void => {

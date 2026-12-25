@@ -791,6 +791,7 @@ export struct SessionPanelSheet {
           palette: this.palette,
           language: this.strings.language,
           isDark: this.isDark,
+          ownToasts: !this.embedded,
           onClose: (): void => { this.detailArtifact = undefined; },
         });
       }

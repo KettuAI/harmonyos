@@ -348,10 +348,10 @@ test('without a draft, the same message sent again runs once and one that arrive
   const host = studio();
   const store = phone(t, host).start();
   host.lost = 1;
-  assert.equal(await store.sideAsk('h1/s1', 'Go'), false);
-  assert.equal(await store.sideAsk('h1/s1', 'Go'), true);
+  assert.equal((await store.sideAskResult('h1/s1', 'Go')).ok, false);
+  assert.equal((await store.sideAskResult('h1/s1', 'Go')).ok, true);
   assert.deepEqual(host.ran, ['Go']);
-  assert.equal(await store.sideAsk('h1/s1', 'Go'), true);
+  assert.equal((await store.sideAskResult('h1/s1', 'Go')).ok, true);
   assert.equal(host.ran.length, 2);
 
   let told = 0;

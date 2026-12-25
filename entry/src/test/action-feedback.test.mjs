@@ -236,7 +236,6 @@ test('HomeSessionsTab.handleProjectMove reports failures and bumps tick on pinne
         isHostConnected: () => err.message !== 'offline',
         homeFlatProjectOrder: [],
         moveProjectResult: async () => ({ ok: false, error: err }),
-        moveProject: async () => false,
         showToast: (msg, _label, _cb, icon) => { toasts.push({ msg, icon }); },
       },
     });
@@ -311,10 +310,11 @@ test('AppStore preserves error reasons for moveProjectResult and reports failure
     assertNoRawToken(toasts[0].msg, ['permission_denied', 'host_restarted']);
   }
 
-  // HomeSessionsTab, ProjectPage, and SessionDetailPage all route session mute through toggleSessionMutedAction.
+  // HomeSessionsTab, ProjectPage, SessionDetailPage, and Index notification mute route through toggleSessionMutedAction.
   assert.match(read('pages/HomeSessionsTab.ets'), /toggleSessionMutedAction\(/);
   assert.match(read('pages/ProjectPage.ets'), /toggleSessionMutedAction\(/);
   assert.match(read('pages/SessionDetailPage.ets'), /toggleSessionMutedAction\(/);
+  assert.match(read('pages/Index.ets'), /toggleSessionMutedAction\(/);
 });
 
 // 5. MediaViewerSheet.saveActiveMedia & ToastOverlay inside sheet
@@ -332,7 +332,6 @@ test('MediaViewerSheet.saveActiveMedia reports save failures in EN and ZH, stays
     const Harness = buildClassFromMethods('components/MediaViewerSheet.ets', ['saveActiveMedia'], {
       decodeFlexibleBase64: () => new Uint8Array([1, 2, 3]),
       saveMediaBytesToDeviceResult: async () => saveOutcome,
-      saveMediaBytesToDevice: async () => false,
     });
     const h = new Harness();
     const toasts = [];
@@ -391,7 +390,6 @@ test('SideChatSheet.handleUndoClear keeps Undo visible on failure so user can re
           if (attempt === 1) return { ok: false, error: err };
           return { ok: true };
         },
-        sideClear: async () => false,
         showToast: (msg, _label, _cb, icon) => { toasts.push({ msg, icon }); },
       },
     });
@@ -465,6 +463,14 @@ test('ActionFeedback pure helpers format refusal, offline, timeout, disconnect, 
   const mediaSpaceZh = formatMediaSaveFailure('video', { code: 'ENOSPC', message: '' }, 'zh-CN');
   assert.match(mediaSpaceZh, /无法保存视频。/);
   assert.match(mediaSpaceZh, /存储空间不足/);
+
+  // BusinessError carrying both a numeric code and raw English message prefers the localized code table.
+  const businessSpaceZh = formatMediaSaveFailure('image', { code: 13900025, message: 'No space left on device' }, 'zh-CN');
+  assert.equal(businessSpaceZh, '无法保存图片。设备存储空间不足。');
+  const businessSpaceEn = formatMediaSaveFailure('image', { code: 13900025, message: 'No space left on device' }, 'en');
+  assert.equal(businessSpaceEn, 'Could not save image. Not enough storage space on this device.');
+  const businessPermZh = formatMediaSaveFailure('video', { code: 201, message: 'Permission denied' }, 'zh-CN');
+  assert.equal(businessPermZh, '无法保存视频。没有保存文件的权限，请检查权限后重试。');
 
   const mediaAudioEn = formatMediaSaveFailure('audio', new Error('No space left on device'), 'en');
   assert.match(mediaAudioEn, /Could not save audio\. No space left on device/);
@@ -593,7 +599,9 @@ test('Audited pages report user-tapped action failures and keep dialogs truthful
     ['pages/HostSharingSettingsPage.ets', /formatAppActionFailure\('host_copy_shared_link'/],
     ['pages/HostNotificationsSettingsPage.ets', /formatAppActionFailure\('host_notifications'/],
     ['pages/HomeSessionsTab.ets', /formatAppActionFailure\('project_archive'/],
-    ['pages/ArtifactViewerPage.ets', /ToastOverlay\(/],
+    ['pages/ArtifactViewerPage.ets', /if \(this\.ownToasts\)[\s\S]*ToastOverlay\(/],
+    ['pages/Index.ets', /ArtifactViewerPage\(\{[\s\S]*ownToasts:\s*false/],
+    ['components/SessionPanelSheets.ets', /ArtifactViewerPage\(\{[\s\S]*ownToasts:\s*!this\.embedded/],
   ];
   for (const [file, pattern] of checks) {
     assert.match(read(file), pattern, `${file} should report failures via ActionFeedback`);

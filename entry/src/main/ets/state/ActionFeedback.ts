@@ -268,18 +268,18 @@ export function formatMediaSaveFailure(
   }
 
   const zh = isZhLanguage(language);
+  if (normCode.length > 0) {
+    const byCode = deviceSaveSentenceForToken(normCode, zh);
+    if (byCode !== null) {
+      return zh ? `${lead}${byCode}` : `${lead} ${byCode}`;
+    }
+  }
   if (message.length > 0) {
     const byMsg = deviceSaveSentenceForToken(normMsg, zh);
     if (byMsg !== null) {
       return zh ? `${lead}${byMsg}` : `${lead} ${byMsg}`;
     }
     return zh ? `${lead}${message}` : `${lead} ${message}`;
-  }
-  if (normCode.length > 0) {
-    const byCode = deviceSaveSentenceForToken(normCode, zh);
-    if (byCode !== null) {
-      return zh ? `${lead}${byCode}` : `${lead} ${byCode}`;
-    }
   }
   return zh ? `${lead}请重试。` : `${lead} Try again.`;
 }
