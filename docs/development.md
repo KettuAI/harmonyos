@@ -41,6 +41,10 @@ With the paired computer, send an idle prompt and a running follow-up, answer pe
 
 Drafts (text, attachments, mentions and the options chosen with them) and messages held during reconnection are stored locally per session, per empty Bot chat and for New session, until they are sent or emptied. `ComposerDrafts` owns them; a text area reports its changes through `typeDraft`, which only counts for the open session. A restored draft with an uncertain-delivery message requires checking the conversation before sending again. Long-press the send control to send the current draft immediately or queue it while a turn runs. On a connected computer advertising the byte-stream capability, the composer's **+** menu accepts photos, camera captures and files. Pick up to 20 attachments per message. Each appears in the draft while it uploads. When every attachment is ready, send or queue the message with or without text. The same menu is available for the first message of a new session. Restored attachment drafts are checked against their owning computer before sending. Local conversation history caching is follow-up work.
 
+## Terminals
+
+[terminals.md](./terminals.md) has the rule for joining a terminal's replay with the output that follows it.
+
 ## Signing in and chatting
 
 When the computer offers a next-message suggestion, the empty session input shows it in gray. Swipe left inside the input to copy it into the draft, then edit or send it.

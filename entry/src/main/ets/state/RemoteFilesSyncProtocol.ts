@@ -220,8 +220,15 @@ export function parseHostInboxStatus(raw: unknown): HostInboxStatus {
 }
 
 function parseSyncDomainsList(raw: unknown, core: boolean): HostSyncDomainInfo[] {
-  if (!Array.isArray(raw)) return [];
   const out: HostSyncDomainInfo[] = [];
+  // The computer says which are on by name.
+  const byName = obj(raw);
+  if (byName !== undefined) {
+    const keys = Object.keys(byName);
+    for (let i = 0; i < keys.length; i++) out.push({ key: keys[i], enabled: byName[keys[i]] === true, core });
+    return out;
+  }
+  if (!Array.isArray(raw)) return out;
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
     if (typeof item === 'string' && item.length > 0) {
@@ -250,8 +257,10 @@ function parseSyncPendingApprovals(raw: unknown): HostSyncPendingApproval[] {
   for (let i = 0; i < raw.length; i++) {
     const item = obj(raw[i]);
     if (item === undefined) continue;
-    const id = str(item.id) || str(item.itemId) || `gate-${i}`;
-    const name = str(item.name) || str(item.label) || str(item.title) || id;
+    const status = str(item.status);
+    if (status === 'approved' || status === 'rejected') continue;
+    const id = str(item.id) || `gate-${i}`;
+    const name = str(item.itemId) || id;
     out.push({
       id,
       domain: str(item.domain) || 'mcp',
@@ -273,15 +282,8 @@ function parseSyncConflicts(raw: unknown): HostSyncConflict[] {
   for (let i = 0; i < raw.length; i++) {
     const item = obj(raw[i]);
     if (item === undefined) continue;
-    const id = str(item.id) || str(item.path) || `conflict-${i}`;
-    out.push({
-      id,
-      domain: str(item.domain) || 'settings',
-      path: str(item.path) || id,
-      localUpdatedAt: optNum(item.localUpdatedAt),
-      remoteUpdatedAt: optNum(item.remoteUpdatedAt),
-      summary: optStr(item.summary),
-    });
+    const id = str(item.id) || `conflict-${i}`;
+    out.push({ id, domain: str(item.domain), title: str(item.title) || id });
   }
   return out;
 }
@@ -289,18 +291,15 @@ function parseSyncConflicts(raw: unknown): HostSyncConflict[] {
 function parseSyncHandoff(raw: unknown): HostSyncKeyHandoffRequest | undefined {
   const h = obj(raw);
   if (h === undefined) return undefined;
-  const sasCode = str(h.sasCode) || str(h.code) || str(h.sas);
-  const id = str(h.id) || str(h.requestId);
-  if (sasCode.length === 0 && id.length === 0) return undefined;
+  const id = str(h.requestId);
+  if (id.length === 0) return undefined;
   return {
-    id: id || sasCode,
-    fromDeviceId: str(h.fromDeviceId) || str(h.deviceId),
-    fromDeviceName: str(h.fromDeviceName) || str(h.deviceName) || 'Another device',
-    fromPlatform: optStr(h.fromPlatform) ?? optStr(h.platform),
-    sasCode,
-    requestedAt: num(h.requestedAt, num(h.createdAt, 0)),
-    expiresAt: optNum(h.expiresAt),
-    status: optStr(h.status),
+    id,
+    incoming: str(h.direction) === 'incoming',
+    deviceName: str(h.peerDeviceName),
+    sasCode: str(h.sasCode),
+    status: str(h.status),
+    error: optStr(h.error),
   };
 }
 
@@ -319,7 +318,7 @@ export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
     if (id.length === 0) continue;
     backends.push({
       id,
-      label: str(b.label) || id,
+      label: str(b.name) || str(b.label) || id,
       kind: str(b.kind),
       available: bool(b.available, true),
       detail: optStr(b.detail),
@@ -361,7 +360,7 @@ export function parseHostConfigSyncState(raw: unknown): HostConfigSyncState {
     o.pendingApprovals ?? o.pendingGateItems ?? o.gateItems,
   );
   const conflicts = parseSyncConflicts(o.conflicts);
-  const handoff = parseSyncHandoff(o.handoff ?? o.pendingHandoff);
+  const handoff = parseSyncHandoff(o.handoff);
   const syncedDomainCount = optNum(o.syncedDomainCount) ?? (domains.length > 0 ? domains.length : undefined);
 
   return {
@@ -436,34 +435,12 @@ export async function setCloudSyncBackend(rpc: SyncRpcCaller, backendId: string)
 export async function requestCloudSyncHandoff(
   rpc: SyncRpcCaller,
   targetHostId?: string,
-): Promise<HostSyncKeyHandoffRequest | undefined> {
+): Promise<HostConfigSyncState> {
   const params: WireObject = {};
   if (targetHostId !== undefined && targetHostId.length > 0) {
     params.targetHostId = targetHostId;
   }
   const res = await rpc('sync.handoff', params as Object);
-  const o = obj(res);
-  return parseSyncHandoff(o?.handoff ?? o);
-}
-
-export async function resolveCloudSyncGateItems(
-  rpc: SyncRpcCaller,
-  approveIds: string[],
-  rejectIds: string[],
-): Promise<HostConfigSyncState> {
-  const params: WireObject = { approveIds, rejectIds };
-  const res = await rpc('sync.resolveGateItems', params as Object);
-  return parseHostConfigSyncState(res);
-}
-
-export async function answerCloudSyncKeyHandoff(
-  rpc: SyncRpcCaller,
-  id: string,
-  approve: boolean,
-): Promise<HostConfigSyncState> {
-  const params: WireObject = { id };
-  const method = approve ? 'sync.approveKeyHandoff' : 'sync.rejectKeyHandoff';
-  const res = await rpc(method, params as Object);
   return parseHostConfigSyncState(res);
 }
 
