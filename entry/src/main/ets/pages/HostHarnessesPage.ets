@@ -4,6 +4,8 @@
 
 import type { AgentInstallMethod, HostEnvironmentInfo, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { agentUpdateLabel, hostAdminStrings } from '../theme/HostAdminStrings';
@@ -60,8 +62,14 @@ export struct HostHarnessesPage {
       await this.store.reloadHostEnvironment(this.hostId);
       await this.store.checkHostAgents(this.hostId);
       showAppToast(hostAdminStrings(this.strings.language).done, '', undefined, 'check-circle');
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_reload_env', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.reloadingEnv = false;
     }

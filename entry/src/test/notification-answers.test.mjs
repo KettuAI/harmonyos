@@ -99,7 +99,15 @@ function phone() {
       submitNoticeAnswer: async (id, requestId, given) => { done.push(['question', id, requestId, given[0].choices]); return store.taken; },
       taken: true,
       submitTypedReply: async (id, requestId, text) => { done.push(['question', id, requestId, text]); return store.taken; },
-      setSessionMuted: async (id, muted) => { if (store.online) done.push(['mute', id, muted]); return store.online; },
+      toggleSessionMutedAction: async (id, muted, lang) => {
+        if (!store.online) return false;
+        if (!store.taken) {
+          done.push(['toast', `mute failed (${lang})`]);
+          return false;
+        }
+        done.push(['mute', id, muted]);
+        return true;
+      },
       draftText: (id) => drafts.get(id) ?? '', setDraft: (id, text) => drafts.set(id, text),
     };
     const Page = part('pages/Index.ets', '  private qualifyDeepLinkSessionId', '  private stepAdjacentSession', {
@@ -311,6 +319,13 @@ test('Mute of a finished turn mutes that session, once, and opens it while its c
   app.store.online = false;
   await app.press(on.button('notifActionMute'));
   assert.deepEqual(app.done.map((it) => it.slice(0, 2)), [['open', 'mac/s1']]);
+
+  await app.controller.publishTurnEvent(turn, 'en');
+  app.done.length = 0;
+  app.store.online = true;
+  app.store.taken = false;
+  await app.press(on.button('notifActionMute'));
+  assert.deepEqual(app.done.map((it) => it.slice(0, 2)), [['toast', 'mute failed (en)'], ['open', 'mac/s1']]);
 });
 
 test('after a restart the buttons still work, or open the session while nothing has been read yet', async () => {

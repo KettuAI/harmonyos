@@ -2625,7 +2625,7 @@ export struct SessionDetailPage {
           },
           onToggleMute: (): void => {
             const nextMuted = !this.store.isSessionMuted(this.sessionId);
-            void this.store.setSessionMuted(this.sessionId, nextMuted);
+            void this.store.toggleSessionMutedAction(this.sessionId, nextMuted, this.strings.language);
           },
           onOpenPullRequest: (url: string): void => {
             this.activePrUrl = url;

@@ -32,6 +32,10 @@ import type {
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
 import { friendlyErrorWords } from '../state/ErrorWords';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { sessionStrings } from '../theme/SessionStrings';
+import { ToastOverlay } from '../components/ToastOverlay';
 import {
   parseArtifactConsentAsk,
   parseArtifactConsentSettledEvent,
@@ -106,6 +110,7 @@ export struct ArtifactViewerPage {
   @Prop palette: ThemePalette;
   @Prop language: AppLanguage = 'en';
   @Prop isDark: boolean = false;
+  @Prop ownToasts: boolean = true;
   @Prop initialSheet: string = '';
   @State private loading: boolean = true;
   @State private errorText: string = '';
@@ -538,6 +543,64 @@ export struct ArtifactViewerPage {
     }
   }
 
+  private async restoreArtifactFromViewer(): Promise<void> {
+    const store = this.store;
+    const art = this.art;
+    const lang = this.language;
+    const copy = this.copy();
+    try {
+      await store.changeArtifact(art, 'undelete');
+      store.showToast(copy.artifactRestored);
+      this.onClose();
+    } catch (error) {
+      store.showToast(
+        formatAppActionFailure('artifact_restore', error as BotActionError, lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+    }
+  }
+
+  private async trashArtifactFromViewer(): Promise<void> {
+    const store = this.store;
+    const art = this.art;
+    const lang = this.language;
+    const copy = this.copy();
+    const title = this.displayTitle();
+    const retryRestore = async (): Promise<void> => {
+      try {
+        await store.changeArtifact(art, 'undelete');
+      } catch (error) {
+        store.showToast(
+          formatAppActionFailure('artifact_restore', error as BotActionError, lang),
+          sessionStrings(lang).retryAction,
+          (): void => { void retryRestore(); },
+          'alert',
+          5,
+        );
+      }
+    };
+    try {
+      await store.changeArtifact(art, 'delete');
+      store.showToast(
+        artifactMovedToTrashMessage(title, lang),
+        copy.undo,
+        (): void => { void retryRestore(); },
+      );
+      this.onClose();
+    } catch (error) {
+      store.showToast(
+        formatAppActionFailure('artifact_delete', error as BotActionError, lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+    }
+  }
+
   private moreMenuItems(): ChoiceMenuItem[] {
     const items: ChoiceMenuItem[] = [];
     const copy = this.copy();
@@ -545,12 +608,7 @@ export struct ArtifactViewerPage {
       items.push({
         key: 'restore',
         label: copy.restore,
-        action: (): void => {
-          void this.store.changeArtifact(this.art, 'undelete').then((): void => {
-            this.store.showToast(copy.artifactRestored);
-            this.onClose();
-          });
-        },
+        action: (): void => { void this.restoreArtifactFromViewer(); },
       });
       return items;
     }
@@ -633,17 +691,7 @@ export struct ArtifactViewerPage {
     items.push({
       key: 'trash',
       label: copy.moveToTrash,
-      action: (): void => {
-        const title = this.displayTitle();
-        void this.store.changeArtifact(this.art, 'delete').then((): void => {
-          this.store.showToast(
-            artifactMovedToTrashMessage(title, this.language),
-            copy.undo,
-            (): void => { void this.store.changeArtifact(this.art, 'undelete'); },
-          );
-          this.onClose();
-        });
-      },
+      action: (): void => { void this.trashArtifactFromViewer(); },
     });
     return items;
   }
@@ -832,12 +880,7 @@ export struct ArtifactViewerPage {
               }
               .height(30).padding({ left: 10, right: 12 }).borderRadius(15)
               .backgroundColor(this.palette.subtle)
-              .onClick((): void => {
-                void this.store.changeArtifact(this.art, 'undelete').then((): void => {
-                  this.store.showToast(this.copy().artifactRestored);
-                  this.onClose();
-                });
-              });
+              .onClick((): void => { void this.restoreArtifactFromViewer(); });
             }
             .padding({ left: 14, right: 6, top: 5, bottom: 5 })
             .borderRadius(999)
@@ -1005,6 +1048,21 @@ export struct ArtifactViewerPage {
 
       if (this.renaming) {
         this.RenameModal();
+      }
+      if (this.ownToasts) {
+        Column() {
+          ToastOverlay({
+            palette: this.palette,
+            textSizeIndex: this.store.textSizeIndex,
+            bottomOffset: 24,
+            language: this.language,
+          });
+        }
+        .width('100%')
+        .height('100%')
+        .justifyContent(FlexAlign.End)
+        .alignItems(HorizontalAlign.Center)
+        .hitTestBehavior(HitTestMode.None);
       }
       Column().width(0).height(0).bindSheet($$this.commentsOpen, this.CommentsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });
       Column().width(0).height(0).bindSheet($$this.versionsOpen, this.VersionsSheetBuilder, { height: SheetSize.MEDIUM, showClose: false });

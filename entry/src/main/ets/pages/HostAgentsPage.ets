@@ -6,6 +6,9 @@
 
 import type { RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { showAppToast } from '../components/ToastOverlay';
 import { harnessesToAddTo } from '../state/HostAgentsProtocol';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -48,8 +51,14 @@ export struct HostAgentsPage {
     this.checking = true;
     try {
       await this.store.checkHostAgentUpdates(this.hostId);
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_check_agent_updates', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.checking = false;
     }

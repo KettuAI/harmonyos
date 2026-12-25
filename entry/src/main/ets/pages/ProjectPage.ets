@@ -33,6 +33,8 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { ActionResult } from '../state/ActionFeedback';
 import type { LiveAgent } from '../state/LiveSessions';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { formatCount } from '../state/CountWords';
@@ -353,7 +355,17 @@ export struct ProjectPage {
     const group: SessionSortGroup = this.activePath === null
       ? { kind: 'no_project' }
       : { kind: 'project', projectPath: this.activePath };
-    void this.store.setProjectSessionSort(this.hostId, sort, group);
+    void this.store.setProjectSessionSortResult(this.hostId, sort, group).then((res: ActionResult): void => {
+      if (!res.ok) {
+        this.store.showToast(
+          formatAppActionFailure('session_sort', res.error, this.lang()),
+          '',
+          undefined,
+          'alert',
+          4.5,
+        );
+      }
+    });
   }
 
   private switchProjectInPlace(nextPath: string | null): void {
@@ -716,7 +728,7 @@ export struct ProjectPage {
             })
               .onClick((): void => {
                 const muted = this.store.isSessionMuted(node.session!.id);
-                void this.store.setSessionMuted(node.session!.id, !muted);
+                void this.store.toggleSessionMutedAction(node.session!.id, !muted, this.lang());
               });
           }
         }
