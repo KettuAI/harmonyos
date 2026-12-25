@@ -37,7 +37,9 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
 import { formatBotCount } from '../state/BotCountText';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -314,7 +316,7 @@ export struct BotPage {
       const res = await this.store.newBotChat(this.hostId, this.botId);
       this.onOpenChat(this.hostId, this.botId, res.chatId);
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.creatingChat = false;
     }
@@ -334,11 +336,12 @@ export struct BotPage {
             .replace('{title}', title)
             .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
         : s.archivedToast.replace('{title}', title);
+      const lang = this.lang();
       this.store.showToast(msg, s.undo, (): void => {
-        void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
+        void this.store.restoreBotChatAction(this.hostId, this.botId, chat.id, lang);
       }, 'archive');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -348,9 +351,7 @@ export struct BotPage {
     if (!this.hostOnline() || this.busyAction) return;
     this.busyAction = true;
     try {
-      await this.store.restoreBotChat(this.hostId, this.botId, chat.id);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.restoreBotChatAction(this.hostId, this.botId, chat.id, this.lang());
     } finally {
       this.busyAction = false;
     }
@@ -364,7 +365,7 @@ export struct BotPage {
       await this.store.setBotDefaultChat(this.hostId, this.botId, chat.id);
       this.store.showToast(botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', title), '', undefined, 'star-filled');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -401,7 +402,7 @@ export struct BotPage {
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -416,7 +417,7 @@ export struct BotPage {
       await this.store.renameBotChat(this.hostId, this.botId, chat.id, trimmed);
       this.renamingChat = null;
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -492,10 +493,10 @@ export struct BotPage {
             ? botV2Strings(this.lang()).resumeNamedBot.replace('{name}', this.liveBot()!.name)
             : botV2Strings(this.lang()).pauseNamedBot.replace('{name}', this.liveBot()?.name ?? ''),
         })
-          .enabled(this.hostOnline())
+          .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
           .onClick((): void => {
             const b = this.liveBot();
-            if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
+            if (b !== undefined) void this.store.toggleBotPausedAction(this.hostId, b.id, !b.paused, this.lang());
           });
       }
     }
@@ -550,6 +551,7 @@ export struct BotPage {
         .borderRadius(12)
         .height('100%')
         .padding({ left: 12, right: 12 })
+        .enabled(this.hostOnline() && !this.busyAction)
         .onClick((): void => { void this.archiveChat(bot, chat); });
     }
     .padding({ left: 8 })
@@ -722,8 +724,10 @@ export struct BotPage {
             .padding({ left: 11, right: 11, top: 6, bottom: 6 })
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(999)
+            .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
+            .opacity(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)) ? 1 : 0.45)
             .onClick((): void => {
-              void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
+              if (this.hostOnline()) void this.store.toggleBotPausedAction(this.hostId, this.botId, false, this.lang());
             });
         }
         .width('100%')
@@ -1058,9 +1062,10 @@ export struct BotPage {
                     .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                     .backgroundColor(this.palette.primaryBg)
                     .borderRadius(999)
-                    .opacity(this.hostOnline() ? 1 : 0.45)
+                    .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
+                    .opacity(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)) ? 1 : 0.45)
                     .onClick((): void => {
-                      if (this.hostOnline()) void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
+                      if (this.hostOnline()) void this.store.toggleBotPausedAction(this.hostId, this.botId, false, this.lang());
                     });
                 }
                 .width('100%')
@@ -1182,11 +1187,11 @@ export struct BotPage {
                 this.ChatRow(this.liveBot()!, this.defaultChatItem(this.liveBot()!)!);
               }
               .swipeAction({
-                end: {
+                end: this.hostOnline() ? {
                   builder: (): void => {
                     this.ChatSwipeActions(this.liveBot()!, this.defaultChatItem(this.liveBot()!)!);
                   },
-                },
+                } : undefined,
               });
             }
 
@@ -1196,7 +1201,7 @@ export struct BotPage {
                 this.ChatRow(this.liveBot()!, chat);
               }
               .swipeAction({
-                end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
+                end: this.hostOnline() ? { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } } : undefined,
               });
             }, (chat: BotChat): string => `yc-${chat.id}-${chat.updatedAt}-${chat.title}`);
 
@@ -1210,7 +1215,7 @@ export struct BotPage {
                   this.ChatRow(this.liveBot()!, chat);
                 }
                 .swipeAction({
-                  end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
+                  end: this.hostOnline() ? { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } } : undefined,
                 });
               }, (chat: BotChat): string => `cc-${chat.id}-${chat.updatedAt}-${chat.title}`);
             }

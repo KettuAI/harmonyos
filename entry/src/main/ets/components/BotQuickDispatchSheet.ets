@@ -25,6 +25,7 @@ import type {
   NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
 import { friendlyErrorWords } from '../state/ErrorWords';
 import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
@@ -45,6 +46,7 @@ import { KettuButton } from './KettuControls';
 import { ChoiceMenu } from './ChoiceMenu';
 import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
+import { ToastOverlay } from './ToastOverlay';
 
 @Component
 export struct BotQuickDispatchSheet {
@@ -397,8 +399,9 @@ export struct BotQuickDispatchSheet {
   }
 
   build() {
-    Column({ space: 0 }) {
-      // Header
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 0 }) {
+        // Header
       Row({ space: 11 }) {
         BotAvatarView({
           avatar: this.liveBot().avatar,
@@ -473,9 +476,13 @@ export struct BotQuickDispatchSheet {
                   .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                   .backgroundColor(this.palette.primaryBg)
                   .borderRadius(9)
+                  .enabled(this.store.isHostConnected(this.hostId) &&
+                    !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.liveBot().id)))
+                  .opacity(this.store.isHostConnected(this.hostId) &&
+                    !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.liveBot().id)) ? 1 : 0.45)
                   .onClick((): void => {
                     if (this.store.isHostConnected(this.hostId)) {
-                      void this.store.setBotPaused(this.hostId, this.liveBot().id, false).catch(() => {});
+                      void this.store.toggleBotPausedAction(this.hostId, this.liveBot().id, false, this.lang);
                     }
                   });
               }
@@ -1032,5 +1039,15 @@ export struct BotQuickDispatchSheet {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+
+      ToastOverlay({
+        palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: 84,
+        language: this.lang,
+      });
+    }
+    .width('100%')
+    .height('100%');
   }
 }

@@ -32,6 +32,7 @@ import type {
   BotView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
 import { friendlyErrorWords } from '../state/ErrorWords';
 import { discardQuestion } from '../state/WorktreeQuestions';
 import type { ThemePalette } from '../theme/Palette';
@@ -156,8 +157,9 @@ export struct BotTaskDetailSheet {
     try {
       await this.store.archiveBotRequests(this.hostId, [reqId]);
       const s = botV2Strings(this.lang);
+      const lang = this.lang;
       this.store.showToast(s.dismissedOneToast, s.undo, (): void => {
-        void this.store.unarchiveBotRequests(this.hostId, [reqId]).catch(() => {});
+        void this.store.unarchiveBotRequestsAction(this.hostId, [reqId], lang);
       }, 'archive');
       this.onDismiss();
     } catch (error) {
@@ -592,7 +594,7 @@ export struct BotMoveRequestSheet {
       await this.store.moveBotRequest(this.hostId, this.request.id, targetHostId);
       this.onDismiss();
     } catch (error) {
-      this.errorMsg = (error as Error).message;
+      this.errorMsg = friendlyErrorWords(error, this.lang);
     } finally {
       this.busy = false;
     }
@@ -717,17 +719,39 @@ struct BotNotDoneSheet {
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   @State busyId: string = '';
+  @State dismissingAll: boolean = false;
   onDismiss: () => void = () => {};
   onInspect: (req: BotRequest) => void = () => {};
-  onArchiveIds: (ids: string[]) => Promise<void> = async () => {};
+  onArchiveIds: (ids: string[]) => Promise<boolean> = async (): Promise<boolean> => false;
 
   private async retryOne(req: BotRequest): Promise<void> {
-    if (this.busyId.length > 0 || !this.online) return;
+    if (this.busyId.length > 0 || this.dismissingAll || !this.online) return;
     this.busyId = req.id;
     try {
-      await this.store.retryBotRequest(this.hostId, req.id);
-    } catch { /* ignore */ }
-    this.busyId = '';
+      await this.store.runBotAction(
+        `bot:retryTask:${this.hostId}/${req.id}`,
+        botActionFailedLead('bot_retry_task', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.retryBotRequest(this.hostId, req.id);
+        },
+      );
+    } finally {
+      this.busyId = '';
+    }
+  }
+
+  private async dismissAllNotDone(): Promise<void> {
+    if (this.dismissingAll || this.busyId.length > 0 || !this.online) return;
+    const ids = this.requests.map((r: BotRequest): string => r.id);
+    if (ids.length === 0) return;
+    this.dismissingAll = true;
+    try {
+      const ok = await this.onArchiveIds(ids);
+      if (ok) this.onDismiss();
+    } finally {
+      this.dismissingAll = false;
+    }
   }
 
   build() {
@@ -753,10 +777,10 @@ struct BotNotDoneSheet {
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.control)
+              .enabled(!this.dismissingAll && this.busyId.length === 0)
+              .opacity(!this.dismissingAll && this.busyId.length === 0 ? 1 : 0.45)
               .onClick((): void => {
-                const ids = this.requests.map((r: BotRequest): string => r.id);
-                void this.onArchiveIds(ids);
-                this.onDismiss();
+                void this.dismissAllNotDone();
               });
           }
           Stack({ alignContent: Alignment.Center }) {
@@ -1136,20 +1160,26 @@ export struct BotTasksView {
       sec.todayDone.length > 0;
   }
 
-  private async archiveRequestsWithUndo(ids: string[]): Promise<void> {
-    if (!this.hostOnline() || ids.length === 0) return;
-    try {
-      await this.store.archiveBotRequests(this.hostId, ids);
-      const s = botV2Strings(this.lang);
-      const msg = ids.length === 1
-        ? s.dismissedOneToast
-        : s.dismissedManyToast.replace('{n}', String(ids.length));
-      this.store.showToast(msg, s.undo, (): void => {
-        void this.store.unarchiveBotRequests(this.hostId, ids).catch(() => {});
-      }, 'archive');
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
-    }
+  private archiveRequestsWithUndo(ids: string[]): Promise<boolean> {
+    if (!this.hostOnline() || ids.length === 0) return Promise.resolve(false);
+    const lang = this.lang;
+    return this.store.runBotAction(
+      `bot:archiveTasks:${this.hostId}/${ids.join(',')}`,
+      botActionFailedLead('bot_archive_tasks', lang, '', ids.length),
+      lang,
+      async (): Promise<void> => {
+        await this.store.archiveBotRequests(this.hostId, ids);
+      },
+      (): void => {
+        const s = botV2Strings(lang);
+        const msg = ids.length === 1
+          ? s.dismissedOneToast
+          : s.dismissedManyToast.replace('{n}', String(ids.length));
+        this.store.showToast(msg, s.undo, (): void => {
+          void this.store.unarchiveBotRequestsAction(this.hostId, ids, lang);
+        }, 'archive');
+      },
+    );
   }
 
   private async moveToFront(req: BotRequest): Promise<void> {
@@ -1158,7 +1188,7 @@ export struct BotTasksView {
     try {
       await this.store.moveBotRequestToFront(this.hostId, req.id);
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.busyActionId = '';
     }
@@ -1168,9 +1198,14 @@ export struct BotTasksView {
     if (!this.hostOnline() || this.busyActionId.length > 0) return;
     this.busyActionId = req.id;
     try {
-      await this.store.retryBotRequest(this.hostId, req.id);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.runBotAction(
+        `bot:retryTask:${this.hostId}/${req.id}`,
+        botActionFailedLead('bot_retry_task', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.retryBotRequest(this.hostId, req.id);
+        },
+      );
     } finally {
       this.busyActionId = '';
     }
@@ -1362,6 +1397,7 @@ export struct BotTasksView {
         .borderRadius(12)
         .height('100%')
         .padding({ left: 12, right: 12 })
+        .enabled(this.hostOnline())
         .onClick((): void => { void this.archiveRequestsWithUndo([req.id]); });
     }
     .padding({ left: 8 })
@@ -1641,7 +1677,7 @@ export struct BotTasksView {
               this.RequestCard(req, 'done');
             }
             .swipeAction({
-              end: { builder: (): void => { this.DoneSwipeDismiss(req); } },
+              end: this.hostOnline() ? { builder: (): void => { this.DoneSwipeDismiss(req); } } : undefined,
             });
           }, (req: BotRequest): string => `td-${req.id}-${req.updatedAt}`);
         }
@@ -1758,7 +1794,7 @@ export struct BotTasksView {
           lang: this.lang,
           onDismiss: (): void => { this.notDoneSheetOpen = false; },
           onInspect: (req: BotRequest): void => { this.inspectingRequest = req; },
-          onArchiveIds: (ids: string[]): Promise<void> => this.archiveRequestsWithUndo(ids),
+          onArchiveIds: (ids: string[]): Promise<boolean> => this.archiveRequestsWithUndo(ids),
         });
       }
 

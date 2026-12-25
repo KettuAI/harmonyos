@@ -103,7 +103,7 @@ export struct BotSpaceView {
     try {
       this.previewContent = await this.store.botWorkspaceRead(this.hostId, this.bot.id, entry.path);
     } catch (error) {
-      this.previewError = (error as Error).message;
+      this.previewError = friendlyErrorWords(error, this.lang);
     } finally {
       this.previewLoading = false;
     }
@@ -133,7 +133,7 @@ export struct BotSpaceView {
       this.store.showToast(botV2Strings(this.lang).uploadedFileToast.replace('{name}', name), '', undefined, 'upload');
       await this.reloadSpace();
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.uploading = false;
     }
@@ -156,7 +156,7 @@ export struct BotSpaceView {
       );
       await this.reloadSpace();
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.cleaning = false;
     }

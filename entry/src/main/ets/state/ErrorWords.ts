@@ -10,6 +10,31 @@ interface CodedError {
 
 export type ServiceErrorTarget = 'ssh' | 'mcp' | 'provider';
 
+/** Whether a host error leaves the outcome uncertain because the request may have run before the link timed out or broke. */
+export type HostErrorDeliveryOutcome = 'definite' | 'uncertain_timeout' | 'uncertain_disconnected';
+
+function hostDeliveryOutcomeForToken(token: string): HostErrorDeliveryOutcome {
+  switch (token) {
+    case 'timeout':
+    case 'timed_out':
+    case 'request_timed_out':
+    case 'request_timeout':
+    case 'gateway_timeout':
+    case 'deadline_exceeded':
+    case 'host_response_timed_out':
+      return 'uncertain_timeout';
+    case 'host_restarted':
+    case 'connection_reset':
+    case 'connection_closed':
+    case 'connection_lost':
+    case 'disconnected':
+    case 'closed':
+      return 'uncertain_disconnected';
+    default:
+      return 'definite';
+  }
+}
+
 function isZh(language: string): boolean {
   return language === 'zh-CN' || language.startsWith('zh');
 }
@@ -185,6 +210,37 @@ function sentenceForHostToken(token: string, zh: boolean): string | null {
         ? '网络连接出现问题，请检查网络后重试。'
         : 'A network problem interrupted the request. Check your connection and try again.';
 
+    case 'not_found':
+      return zh
+        ? '这台电脑上已找不到对应内容，刷新后再试。'
+        : 'This computer could not find that item. Refresh and try again.';
+
+    case 'internal_error':
+    case 'server_error':
+    case 'request_failed':
+    case 'failed':
+      return zh
+        ? '这台电脑处理请求时出错，请重试。'
+        : 'This computer hit an error handling the request. Try again.';
+
+    case 'invalid_params':
+    case 'bad_request':
+      return zh
+        ? '这台电脑拒绝了这次请求的参数，刷新后再试。'
+        : 'This computer rejected the request details. Refresh and try again.';
+
+    case 'conflict':
+    case 'busy':
+      return zh
+        ? '这台电脑正忙或状态已变化，请稍后再试。'
+        : 'This computer is busy or the state changed. Try again in a moment.';
+
+    case 'rate_limited':
+    case 'too_many_requests':
+      return zh
+        ? '请求过于频繁，请稍后再试。'
+        : 'Too many requests at once. Try again in a moment.';
+
     default:
       return null;
   }
@@ -309,6 +365,41 @@ function sentenceForCloudflareReason(token: string, zh: boolean): string | null 
     default:
       return null;
   }
+}
+
+/**
+ * Classifies whether a host-RPC error happened after the request may have already reached the computer
+ * (timeout or mid-flight disconnect), versus a definite refusal or pre-send offline failure.
+ * Reuses the exact same code/message normalization as `friendlyErrorWords`.
+ */
+export function classifyHostErrorDelivery(error: unknown): HostErrorDeliveryOutcome {
+  const extracted = extractCodeAndMessage(error);
+  const code = extracted[0];
+  const message = extracted[1];
+  const normCode = normalizeToken(code);
+
+  if (normCode === 'unknown_method' || normCode === 'method_not_found' || isUnknownMethodMessage(message)) {
+    return 'definite';
+  }
+
+  if (message.length > 0 && !isGenericPlaceholderMessage(message)) {
+    const byMsg = hostDeliveryOutcomeForToken(normalizeToken(message));
+    if (byMsg !== 'definite') return byMsg;
+    const prefix = colonPrefixWithoutSpaces(message);
+    if (prefix.length > 0) {
+      const normPrefix = normalizeToken(prefix);
+      if (isLinkPrefixToken(normPrefix)) {
+        const byPrefix = hostDeliveryOutcomeForToken(normPrefix);
+        if (byPrefix !== 'definite') return byPrefix;
+      }
+    }
+  }
+
+  if (normCode.length > 0) {
+    return hostDeliveryOutcomeForToken(normCode);
+  }
+
+  return 'definite';
 }
 
 /**

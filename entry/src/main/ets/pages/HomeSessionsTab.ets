@@ -71,6 +71,7 @@ import type {
 } from '@kettu/kit';
 import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
@@ -1447,9 +1448,9 @@ export struct HomeSessionsTab {
             .onClick((): void => this.handleBotMenuPin(bot, fromPinned));
         }
         MenuItem({ content: bot.paused ? projectStrings(this.lang()).resume : projectStrings(this.lang()).pause })
-          .enabled(this.store.isHostConnected(bot.hostId))
+          .enabled(this.store.isHostConnected(bot.hostId) && !this.store.isBotActionBusy(botPauseActionKey(bot.hostId, bot.id)))
           .onClick((): void => {
-            void this.store.setBotPaused(bot.hostId, bot.id, !bot.paused);
+            void this.store.toggleBotPausedAction(bot.hostId, bot.id, !bot.paused, this.lang());
           });
         MenuItem({ content: projectStrings(this.lang()).botSettings })
           .onClick((): void => this.onOpenBotAction(bot.hostId, bot.id, 'settings'));

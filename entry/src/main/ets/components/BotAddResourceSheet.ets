@@ -24,6 +24,7 @@ import type {
   ManagedSshServer,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
@@ -183,7 +184,7 @@ export struct BotAddResourceSheet {
         this.folderError = denied.reason;
       }
     } catch (error) {
-      this.folderError = (error as Error).message;
+      this.folderError = friendlyErrorWords(error, this.lang);
     } finally {
       this.checkingFolder = false;
     }
@@ -422,7 +423,7 @@ export struct BotAddResourceSheet {
                     .fontColor(this.palette.ink)
                     .backgroundColor(this.palette.subtle)
                     .borderRadius(11)
-                    .enabled(this.extraFolderPath.trim().length > 0 && !this.checkingFolder)
+                    .enabled(this.store.isHostConnected(this.hostId) && this.extraFolderPath.trim().length > 0 && !this.checkingFolder)
                     .onClick((): void => { void this.addExtraFolder(); });
                 }
                 .width('100%');
@@ -558,7 +559,7 @@ export struct BotAddResourceSheet {
             .fontColor(this.palette.primaryInk)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(13)
-            .enabled(this.selectedGrants.length > 0)
+            .enabled(this.store.isHostConnected(this.hostId) && this.selectedGrants.length > 0)
             .onClick((): void => this.commitSelection());
         }
         .width('100%')

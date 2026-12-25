@@ -2030,10 +2030,12 @@ export struct SessionDetailPage {
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     isDark: this.isDark,
-                    onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
-                      this.store.resolvePermission(this.sessionId, requestId, optionId, note),
-                    onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-                      this.store.submitQuestion(this.sessionId, requestId, answers),
+                    onResolvePermission: async (requestId: string, optionId: string, note?: string): Promise<void> => {
+                      await this.store.resolvePermission(this.sessionId, requestId, optionId, note);
+                    },
+                    onSubmitQuestion: async (requestId: string, answers: QuestionAnswer[]): Promise<void> => {
+                      await this.store.submitQuestion(this.sessionId, requestId, answers);
+                    },
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
                     onOpenBotTasks: (hostId: string, botId: string): void => this.onOpenBotTasks(hostId, botId),

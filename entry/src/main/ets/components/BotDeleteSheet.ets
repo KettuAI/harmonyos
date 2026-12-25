@@ -10,6 +10,7 @@ import { allBotChats } from '@kettu/kit';
 import type { BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { formatBotCount } from '../state/BotCountText';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -56,7 +57,7 @@ export struct BotDeleteSheet {
   }
 
   private async runDeleteFlow(): Promise<void> {
-    if (this.working) return;
+    if (this.working || !this.store.isHostConnected(this.hostId)) return;
     this.working = true;
     this.errorMsg = '';
     try {
@@ -77,7 +78,7 @@ export struct BotDeleteSheet {
       this.onDismiss();
       this.onDeleted();
     } catch (error) {
-      this.errorMsg = (error as Error).message;
+      this.errorMsg = friendlyErrorWords(error, this.lang);
     } finally {
       this.working = false;
     }
@@ -298,7 +299,7 @@ export struct BotDeleteSheet {
           .height(44)
           .backgroundColor(this.palette.dangerStrong)
           .borderRadius(14)
-          .enabled(!this.working)
+          .enabled(!this.working && this.store.isHostConnected(this.hostId))
           .onClick((): void => { void this.runDeleteFlow(); });
         }
         .width('100%')

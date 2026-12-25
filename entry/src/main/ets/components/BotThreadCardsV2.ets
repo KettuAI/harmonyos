@@ -11,6 +11,7 @@
 // 9. BotWorkReadOnlyBar (SessionDetailPage bottom bar when session.origin === 'bot_work')
 
 import {
+  AnswerNotShown,
   AnswerPause,
   botChatForSessionId,
   botDeliveryAwaitsChoice,
@@ -57,6 +58,8 @@ import type {
   SessionThread,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead, formatBotActionFailure } from '../state/BotActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import { friendlyErrorWords } from '../state/ErrorWords';
 import { ownAnswers } from '../state/HostSessions';
 import { discardQuestion } from '../state/WorktreeQuestions';
@@ -1338,10 +1341,26 @@ export struct BotWorkRequestCard {
     this.busy = true;
     this.actionError = '';
     try {
-      await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId, undefined, this.check);
+      const outcome = await this.store.resolvePermission(this.fullWorkSessionId(), requestId, optionId, undefined, this.check);
+      if (outcome.gone === true) {
+        return;
+      }
+      if (outcome.failure !== undefined && outcome.failure.length > 0) {
+        this.actionError = formatBotActionFailure(
+          botActionFailedLead('bot_answer_request', this.lang),
+          outcome.failure,
+          this.lang,
+        );
+        return;
+      }
       this.onAnswered();
     } catch (error) {
-      this.actionError = friendlyErrorWords(error, this.lang);
+      if (error instanceof AnswerNotShown) return;
+      this.actionError = formatBotActionFailure(
+        botActionFailedLead('bot_answer_request', this.lang),
+        error as BotActionError,
+        this.lang,
+      );
     } finally {
       this.busy = false;
     }

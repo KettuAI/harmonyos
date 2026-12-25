@@ -19,6 +19,7 @@ import type {
   BotRequestStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
 import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -656,9 +657,17 @@ export struct BotChangeCard {
     if (this.busy.length > 0 || !this.online) return;
     this.busy = decision;
     try {
-      await this.store.answerBotChange(this.fullSessionId, this.entry.id, decision, this.entry.bot.keepSessions);
-    } catch { /* host reports error */ }
-    this.busy = '';
+      await this.store.runBotAction(
+        `bot:changeCard:${this.fullSessionId}/${this.entry.id}`,
+        botActionFailedLead('bot_answer_request', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.answerBotChange(this.fullSessionId, this.entry.id, decision, this.entry.bot.keepSessions);
+        },
+      );
+    } finally {
+      this.busy = '';
+    }
   }
 
   build() {
