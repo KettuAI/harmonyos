@@ -191,16 +191,18 @@ export struct OverviewPanoramaView {
       const r = this.store.routines[i];
       if (!r.enabled) continue;
       if (this.hostScope !== null && r.hostId !== this.hostScope) continue;
-      let computed: number | undefined = r.nextRunAt !== undefined && r.nextRunAt > nowMs
+      // Its times are by the computer's clock.
+      const hostNow = nowMs - this.store.onPhoneClock(r.hostId, 0);
+      let computed: number | undefined = r.nextRunAt !== undefined && r.nextRunAt > hostNow
         ? r.nextRunAt
         : undefined;
       if (computed === undefined && r.trigger.schedule !== undefined) {
-        const nextRuns = nextScheduleRuns(r.trigger.schedule, nowMs, 1);
+        const nextRuns = nextScheduleRuns(r.trigger.schedule, hostNow, 1);
         if (nextRuns.length > 0) {
           computed = nextRuns[0].at;
         }
       }
-      if (computed !== undefined && computed > nowMs) {
+      if (computed !== undefined && computed > hostNow) {
         out.push({ routine: r, nextAt: computed });
       }
     }
@@ -1191,7 +1193,7 @@ export struct OverviewPanoramaView {
           KettuIcon({ icon: 'clock', iconSize: 12, tint: this.palette.ink3 });
           Text(
             `${formatClockTime(entry.nextAt)} · ` +
-            overviewStrings(this.lang).routinesInTime.replace('{time}', fmtShortCountdown(entry.nextAt, this.tickNow, this.lang))
+            overviewStrings(this.lang).routinesInTime.replace('{time}', fmtShortCountdown(this.store.onPhoneClock(entry.routine.hostId, entry.nextAt), this.tickNow, this.lang))
           )
             .fontSize(scaledFont(12, this.textSizeIndex))
             .fontColor(this.palette.ink3)
