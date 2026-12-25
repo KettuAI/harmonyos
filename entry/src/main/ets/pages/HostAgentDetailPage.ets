@@ -247,14 +247,15 @@ export struct HostAgentDetailPage {
   }
 
   private async confirmUninstallHarness(): Promise<void> {
-    let programError: string | undefined = undefined;
+    const programErrors: string[] = [];
     const done = await this.change(async (): Promise<void> => {
-      programError = await this.store.uninstallHostAgent(this.hostId, this.agentId);
+      const err = await this.store.uninstallHostAgent(this.hostId, this.agentId);
+      if (err !== undefined && err.length > 0) programErrors.push(err);
     });
     this.confirmRemove = false;
     if (!done) return;
-    if (programError !== undefined && programError.length > 0) {
-      showAppToast(programError, '', undefined, 'alert');
+    if (programErrors.length > 0) {
+      showAppToast(programErrors[0], '', undefined, 'alert');
     }
     this.onBack();
   }
