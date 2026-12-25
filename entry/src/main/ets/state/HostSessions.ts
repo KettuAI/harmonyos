@@ -8,6 +8,8 @@ export const ownAnswers: OwnAnswers = new OwnAnswers();
 
 interface PendingCall {
   method: string;
+  /** Told once, when the answer starts to arrive and before any event that follows it. */
+  answering?: () => void;
   resolve(update: LiveSessionUpdate): void;
   reject(error: Error): void;
 }
@@ -48,12 +50,17 @@ export class HostSessions {
     this.wire = new LiveSessions(hostId, hostName);
   }
 
-  call(request: LiveSessionRequest, upload?: Uint8Array): Promise<LiveSessionUpdate> {
+  /**
+   * `answering` tells the place of the answer among the events: those read before it were sent
+   * before the host answered, those read after it later. The promise settles too late for that.
+   */
+  call(request: LiveSessionRequest, upload?: Uint8Array, answering?: () => void): Promise<LiveSessionUpdate> {
     return new Promise((resolve, reject) => {
       const answer = answerNameOf(request.method, request.params);
       ownAnswers.sending(answer);
       this.calls.set(request.id, {
         method: request.method,
+        answering,
         resolve: (update: LiveSessionUpdate): void => {
           ownAnswers.sent(answer);
           resolve(update);
@@ -77,6 +84,15 @@ export class HostSessions {
     return update.answerDiscoveryResult ?? 'counted';
   }
 
+  /** The answer to a request starts to arrive, in line with the events. */
+  answering(requestId: number): void {
+    const call = this.calls.get(requestId);
+    const tell = call?.answering;
+    if (call === undefined || tell === undefined) return;
+    call.answering = undefined;
+    tell();
+  }
+
   receive(raw: unknown): void {
     const update = this.wire.receive(raw);
     if (update === null) return;
@@ -84,6 +100,7 @@ export class HostSessions {
     if (id !== undefined) {
       const call = this.calls.get(id);
       if (!call) return;
+      if (!update.error) this.answering(id);
       this.calls.delete(id);
       if (update.error) call.reject(new HostCallError(update.error.code, update.error.message, update.error.reason));
       else call.resolve(update);

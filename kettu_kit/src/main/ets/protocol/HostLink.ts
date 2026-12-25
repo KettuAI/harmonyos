@@ -20,6 +20,8 @@ export interface HostLinkCallbacks {
   onState(signal: HostSignal, reason?: string): void;
   onConnected(host: PairedHost, resumed: boolean, deviceId: string): void;
   onReceive(raw: string): void;
+  /** An answer that comes in parts starts here, in line with the events around it; `onReceive` has it once it is whole. */
+  onAnswering?: (requestId: number) => void;
 }
 
 interface LinkRequest {
@@ -540,6 +542,10 @@ export class HostLink {
     const link = new HostConnection(this.dialer, this.options, {
       onReceive: (raw: string): void => {
         if (this.connection === link) this.receive(raw);
+      },
+      onAnswering: (wire: number): void => {
+        const id = this.connection === link ? this.inFlight.get(wire) : undefined;
+        if (id !== undefined) this.callbacks.onAnswering?.(id);
       },
       onDisconnect: (error: Error): void => {
         if (this.standby === link) {

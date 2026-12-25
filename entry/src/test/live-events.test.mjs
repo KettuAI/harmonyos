@@ -49,7 +49,6 @@ const EVENTS = {
   'memory.changed': {},
   'providers.changed': {},
   'agentProviders.changed': { agentId: 'codex' },
-  'remote.pairing': { request: { id: 'p1', deviceName: 'Phone' } },
   'remote.changed': { status: {} },
   'settings.changed': { settings: {} },
   'star.changed': { state: { gh: { installed: true, account: 'demo' }, starred: false } },
@@ -209,6 +208,29 @@ test('a task started, answered and removed on one computer shows at once, and on
   assert.deepEqual(store.tasks.map((t) => t.hostId), ['h2']);
   assert.equal(store.taskViewFor('h1', 't1'), undefined);
   assert.notEqual(store.taskViewFor('h2', 't1'), undefined);
+});
+
+test('a session renamed on the computer keeps that name when it is opened', async () => {
+  const { store, hosts } = connect('h1');
+  const names = () => [store.sessions.find((s) => s.id === 'h1/s1')?.title, store.activeSummary?.title];
+  hosts.h1.answers['sessions.watch'] = {};
+  // The thread carries the title the agent gave, the summary the one the user gave.
+  hosts.h1.answers['sessions.open'] = { session: { ...summary('s1'), title: 'Agent title' }, entries: [], seq: 1 };
+  hosts.h1.event({ type: 'session.summary', summary: { ...summary('s1'), title: 'Renamed' } });
+
+  await store.openSession('h1/s1');
+  await settle();
+  assert.equal(store.threads['h1/s1']?.title, 'Agent title');
+  assert.deepEqual(names(), ['Renamed', 'Renamed']);
+
+  hosts.h1.event({ type: 'session.patches', batch: { sessionId: 's1', seq: 2,
+    patches: [{ op: 'session.update', changes: { title: 'Agent title 2' } }] } });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(store.threads['h1/s1']?.title, 'Agent title 2');
+  assert.deepEqual(names(), ['Renamed', 'Renamed']);
+
+  hosts.h1.event({ type: 'session.summary', summary: { ...summary('s1'), title: 'Renamed again' } });
+  assert.deepEqual(names(), ['Renamed again', 'Renamed again']);
 });
 
 test('projects, routines, browser tabs and the star follow the computer they came from', () => {

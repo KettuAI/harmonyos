@@ -1635,6 +1635,7 @@ export struct BotChatPage {
     .bindSheet($$this.quickDispatchOpen, this.QuickDispatchSheetBuilder, {
       detents: [SheetSize.LARGE],
       dragBar: true,
+      showClose: false,
       backgroundColor: this.palette.app,
     });
   }

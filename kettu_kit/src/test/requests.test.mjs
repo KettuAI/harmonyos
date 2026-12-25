@@ -40,6 +40,7 @@ import {
   planBuildOptions,
   planDiffStats,
   planFeedbackOption,
+  rejectOnceFirst,
   preferredPlanOptionId,
   projectMcpIsWhole,
   projectMcpWaits,
@@ -736,4 +737,13 @@ test('a line that wraps in large text gets the room of the button beside it', ()
   assert.deepEqual([replyStandsBelow(2, false, false, 2), replyStandsBelow(1, true, false, 2)], [true, true]);
   const dock = readFileSync(new URL('../../../entry/src/main/ets/components/RequestDock.ets', import.meta.url), 'utf8');
   assert.equal(dock.split('this.replyBelow()').length - 1, 2);
+});
+
+test('rejecting once comes before rejecting for good, whatever order the agent sends', () => {
+  const option = (kind) => ({ optionId: kind, label: kind, kind, tone: 'secondary' });
+  const ordered = (...kinds) => rejectOnceFirst(kinds.map(option)).map((opt) => opt.kind);
+  assert.deepEqual(ordered('reject_always', 'allow_always', 'reject_once', 'allow_once'),
+    ['reject_once', 'allow_always', 'reject_always', 'allow_once']);
+  assert.deepEqual(ordered('allow_once', 'reject_once', 'reject_always'), ['allow_once', 'reject_once', 'reject_always']);
+  assert.deepEqual(ordered('reject_always', 'allow_once'), ['reject_always', 'allow_once']);
 });

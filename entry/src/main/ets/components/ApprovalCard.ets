@@ -10,6 +10,7 @@ import {
   permissionAllows,
   permissionOpenKey,
   permissionRiskOf,
+  rejectOnceFirst,
   permissionTarget,
   permissionTargetLine,
   requestVerdict,
@@ -17,7 +18,7 @@ import {
 import type { AllowStep, DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
-import { requestStrings } from '../theme/RequestStrings';
+import { permissionOptionLabel, requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
 import { DiffBlock } from './DiffBlock';
@@ -148,7 +149,7 @@ export struct ApprovalCard {
     const mayAllow = step === 'now' || step === 'warn';
     const opts = this.request.options.filter((o: PermissionOption): boolean =>
       permissionAllows(o.kind) ? mayAllow && !(destructive && o.kind === 'allow_always') : true);
-    const deny = opts.find((o: PermissionOption): boolean => !permissionAllows(o.kind));
+    const deny = rejectOnceFirst(opts).find((o: PermissionOption): boolean => !permissionAllows(o.kind));
     const always = destructive ? undefined : opts.find((o: PermissionOption): boolean => o.kind === 'allow_always');
     const once = opts.find((o: PermissionOption): boolean => o.kind === 'allow_once');
     const out: PermissionOption[] = [];
@@ -174,13 +175,7 @@ export struct ApprovalCard {
   }
 
   private optionLabel(opt: PermissionOption): string {
-    const s = requestStrings(this.strings.language);
-    if (opt.optionId === KETTU_ALLOW_BOT_MCP_OPTION_ID) return s.alwaysAllowForBot;
-    if (opt.optionId === KETTU_ALLOW_SESSION_OPTION_ID) return s.allowForSession;
-    if (opt.kind === 'allow_once') return s.allowOnce;
-    if (opt.kind === 'allow_always') return s.alwaysAllow;
-    if (opt.kind === 'reject_once') return s.deny;
-    return opt.label;
+    return permissionOptionLabel(opt, this.strings.language);
   }
 
   private settledTone(): DoneLineTone {
@@ -457,6 +452,24 @@ export struct ApprovalCard {
                   }
                   .backgroundColor(this.palette.controlTint)
                   .border({ width: 0.5, color: this.palette.control })
+                  .borderRadius(10)
+                  .height(36)
+                  .enabled(this.online && !this.submitting)
+                  .padding({ left: 12, right: 12 })
+                  .margin({ right: 8, bottom: 6 })
+                  .onClick((): void => { void this.respond(option); });
+                } else if (option.kind === 'reject_always') {
+                  Button() {
+                    Row({ space: 5 }) {
+                      KettuIcon({ icon: 'minus-circle', iconSize: 14, tint: this.palette.dangerStrong });
+                      Text(this.optionLabel(option))
+                        .fontSize(scaledFont(13.5, this.textSizeIndex))
+                        .fontWeight(FontWeight.Medium)
+                        .fontColor(this.palette.dangerStrong);
+                    }
+                  }
+                  .backgroundColor(this.palette.card)
+                  .border({ width: 1, color: this.palette.dangerBorder })
                   .borderRadius(10)
                   .height(36)
                   .enabled(this.online && !this.submitting)
