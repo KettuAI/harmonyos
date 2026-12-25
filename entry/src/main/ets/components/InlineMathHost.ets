@@ -8,10 +8,12 @@ import { webview } from '@kit.ArkWeb';
 import { image } from '@kit.ImageKit';
 import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import {
+  computeMathSnapshotSize,
   formulaExpectsVisibleInk,
   INLINE_MATH_ACTIVE_KEY,
   InlineMathRequest,
   inlineMathStore,
+  MAX_MATH_SNAPSHOT_PIXELS,
   sentinelRgbForToken,
   verifyMathSnapshotBuffer,
 } from '../state/InlineMathStore';
@@ -148,7 +150,7 @@ export struct InlineMathHost {
       const info = pixelMap.getImageInfoSync();
       const imgW = info.size.width;
       const imgH = info.size.height;
-      if (imgW <= 0 || imgH <= 0) return 'blank';
+      if (imgW <= 0 || imgH <= 0 || imgW * imgH > MAX_MATH_SNAPSHOT_PIXELS) return 'blank';
       const scaleX = imgW / Math.max(1, wVp);
       const scaleY = imgH / Math.max(1, totalHVp);
       const cropH = Math.min(imgH, Math.max(1, Math.round(hVp * scaleY)));
@@ -247,9 +249,24 @@ export struct InlineMathHost {
       const maxH = isDisplay ? 2048 : 256;
       const minW = isDisplay ? 12 : 6;
       const minH = isDisplay ? 16 : 10;
-      const w = Math.min(Math.max(minW, Math.ceil(outcome.width ?? 16)), maxW);
-      const h = Math.min(Math.max(minH, Math.ceil(outcome.height ?? 18)), maxH);
+      const rawW = Math.ceil(outcome.width ?? 16);
+      const rawH = Math.ceil(outcome.height ?? 18);
+      if (rawW > maxW || rawH > maxH) {
+        inlineMathStore.resolveSourceFallback(req.key);
+        settled = true;
+        return;
+      }
+      const w = Math.max(minW, rawW);
+      const h = Math.max(minH, rawH);
       const totalH = h + SENTINEL_STRIP_VP;
+      const density = this.screenDensity();
+      const snapSize = computeMathSnapshotSize(w, totalH, density);
+      if (snapSize === undefined) {
+        // Formula exceeds the snapshot pixel budget: render readable source text instead of allocating a giant bitmap.
+        inlineMathStore.resolveSourceFallback(req.key);
+        settled = true;
+        return;
+      }
 
       if (w > this.stageW || totalH > this.stageH) {
         this.stageW = Math.max(this.stageW, w);
@@ -270,9 +287,8 @@ export struct InlineMathHost {
         this.confirmedH = Math.max(this.confirmedH, requestedH, paintOutcome.height ?? 0);
       }
 
-      const density = this.screenDensity();
-      const pxW = Math.min(8192, Math.max(1, Math.ceil(w * density)));
-      const pxTotalH = Math.min(4096, Math.max(1, Math.ceil(totalH * density)));
+      const pxW = snapSize.pxW;
+      const pxTotalH = snapSize.pxTotalH;
       const expectsInk = formulaExpectsVisibleInk(req.tex);
 
       let verifiedMap: image.PixelMap | undefined = undefined;

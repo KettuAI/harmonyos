@@ -141,6 +141,7 @@ export struct ThreadEntryView {
   onOpenPullRequestUrl?: (url: string) => void;
   @State expanded: boolean = false;
   @State canExpand: boolean = false;
+  @State private userBubbleAvailableWidthVp: number = 0;
 
   aboutToAppear(): void {
     this.revealSearchHit();
@@ -254,6 +255,7 @@ export struct ThreadEntryView {
           MarkdownText({
             blocks: this.row.markdown,
             user: true,
+            availableWidthVp: this.userBubbleAvailableWidthVp,
             palette: this.palette,
             language: this.strings.language,
             textSizeIndex: this.textSizeIndex,
@@ -345,7 +347,16 @@ export struct ThreadEntryView {
         });
       } else if (this.row.entries[0].kind === 'user') {
         Column({ space: 4 }) { this.UserBubble(); }
-          .alignItems(HorizontalAlign.End).padding({ left: 59 }).width('100%');
+          .alignItems(HorizontalAlign.End).padding({ left: 59 }).width('100%')
+          .onAreaChange((_old: Area, next: Area): void => {
+            // Available content width inside UserBubble = full row width - left indent (59) - bubble horizontal padding (14 * 2).
+            const rowW = Number(next.width);
+            if (!Number.isFinite(rowW) || rowW <= 0) return;
+            const avail = Math.max(120, Math.floor(rowW - 59 - 28));
+            if (Math.abs(avail - this.userBubbleAvailableWidthVp) >= 2) {
+              this.userBubbleAvailableWidthVp = avail;
+            }
+          });
       } else if (this.row.entries[0].kind === 'assistant') {
         MarkdownText({
           blocks: this.row.markdown,

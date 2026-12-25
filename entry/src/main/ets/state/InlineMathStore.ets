@@ -2,30 +2,49 @@
 
 import { image } from '@kit.ImageKit';
 import {
+  appendInlineMathWidthBucket,
   argbHexToCssColor,
   buildInlineMathKey,
   computeEffectiveFontVp,
+  computeMathSnapshotSize,
   fitInlineMathSize,
   formulaExpectsVisibleInk,
   InlineMathCache,
   InlineMathCacheEntry,
   InlineMathRequest,
   MAX_INLINE_MATH_TRANSIENT_RETRIES,
+  MAX_MATH_SNAPSHOT_PIXELS,
+  mathWidthBucket,
+  maxInlineMathWidthVp,
+  resolveMathContainerWidthVp,
   sentinelRgbForToken,
   verifyMathSnapshotBuffer,
 } from './InlineMathCache';
-import type { SentinelRgb, SnapshotPixelFormat, SnapshotVerifyResult } from './InlineMathCache';
+import type { MathSnapshotSize, SentinelRgb, SnapshotPixelFormat, SnapshotVerifyResult } from './InlineMathCache';
 
 export {
+  appendInlineMathWidthBucket,
   argbHexToCssColor,
   buildInlineMathKey,
   computeEffectiveFontVp,
+  computeMathSnapshotSize,
   fitInlineMathSize,
   formulaExpectsVisibleInk,
+  MAX_MATH_SNAPSHOT_PIXELS,
+  mathWidthBucket,
+  maxInlineMathWidthVp,
+  resolveMathContainerWidthVp,
   sentinelRgbForToken,
   verifyMathSnapshotBuffer,
 };
-export type { InlineMathCacheEntry, InlineMathRequest, SentinelRgb, SnapshotPixelFormat, SnapshotVerifyResult };
+export type {
+  InlineMathCacheEntry,
+  InlineMathRequest,
+  MathSnapshotSize,
+  SentinelRgb,
+  SnapshotPixelFormat,
+  SnapshotVerifyResult,
+};
 
 export const INLINE_MATH_REVISION_KEY = 'kettu_inline_math_revision';
 export const INLINE_MATH_ACTIVE_KEY = 'kettu_inline_math_active';
@@ -164,6 +183,14 @@ class InlineMathStore {
       this.clearRetryTimer(key);
     }
     const rev = this.cache.resolveFailed(key, errorStart, isParseError, errorMessage);
+    try {
+      AppStorage.setOrCreate<number>(INLINE_MATH_REVISION_KEY, rev);
+    } catch {}
+  }
+
+  resolveSourceFallback(key: string): void {
+    this.clearRetryTimer(key);
+    const rev = this.cache.resolveSourceFallback(key);
     try {
       AppStorage.setOrCreate<number>(INLINE_MATH_REVISION_KEY, rev);
     } catch {}
