@@ -1,5 +1,5 @@
 import type {
-  AgentCapabilities, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
+  AgentCapabilities, AgentDotColor, AgentInboxAnswer, AgentInboxChangedEvent, AgentInboxItem, AgentInboxListStatus,
   AgentQuestion, ArtifactCommentThread, ArtifactSummary, AttachmentRecord,
   BackgroundTask, BackgroundTaskStatus,
   BotAvatarCrop, BotChangeDecision, BotChanges, BotChannelBindingPatch, BotChannelConfigPatch, BotChannelTestResult,
@@ -38,6 +38,7 @@ import type {
   WorktreeSavedCommits,
 } from '../../../../../kettu_kit/src/main/ets/index';
 import {
+  AGENT_DOT_COLORS,
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
   DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
@@ -145,6 +146,8 @@ export interface LiveSessionRequest {
 export interface LiveAgent {
   id: string;
   name: string;
+  harnessId?: string;
+  color?: string;
   forkSession?: boolean;
   capabilities?: AgentCapabilities;
   accountEmail?: string;
@@ -2179,7 +2182,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
   return null;
 }
 
-function configOptions(value: unknown): SessionConfig[] {
+export function configOptions(value: unknown): SessionConfig[] {
   return array(value ?? []).map((value: unknown): SessionConfig => {
     const option = object(value);
     return { id: identifier(option.id), category: text(option.category), name: text(option.name),
@@ -2190,7 +2193,8 @@ function configOptions(value: unknown): SessionConfig[] {
       choices: array(option.choices ?? []).map((choice: unknown): ConfigChoice => {
         const item = object(choice);
         return { value: text(item.value), name: text(item.name), group: text(item.group) || undefined,
-          description: text(item.description) || undefined, modelId: text(item.modelId) || undefined };
+          description: text(item.description) || undefined, modelId: text(item.modelId) || undefined,
+          shownAs: text(item.shownAs) || undefined };
       }) };
   });
 }
@@ -5117,7 +5121,14 @@ export class LiveSessions {
         const missing = ['not-installed', 'node-missing', 'node-outdated'].includes(stateStr);
         if (!missing && agent.registered !== false && agent.disabled !== true && agent.hidden !== true &&
           (pkg.installed !== false || (agent.cli !== undefined && agent.cli !== null))) {
-          const entry: LiveAgent = { id, name };
+          const rawColor = text(agent.color).trim();
+          const dotColor = AGENT_DOT_COLORS.find((dot: AgentDotColor): boolean => dot.id === rawColor)?.hex;
+          const entry: LiveAgent = {
+            id,
+            name,
+            harnessId: text(agent.harnessId) || id.split('~')[0],
+          };
+          if (dotColor !== undefined) entry.color = dotColor;
           if (accountEmail !== undefined) entry.accountEmail = accountEmail;
           if (accountObj !== undefined) entry.account = { kind: text(accountObj.kind), label: text(accountObj.label) };
           if (capabilities !== undefined) {
@@ -5540,6 +5551,10 @@ export class LiveSessions {
     const subagentCanCancel = rawSubagent !== undefined && typeof rawSubagent.canCancel === 'boolean'
       ? rawSubagent.canCancel : undefined;
     const subagentDescription = text(rawSubagent?.description).trim() || undefined;
+    const subagentModel = text(rawSubagent?.model).trim() || undefined;
+    const subagentEffort = text(rawSubagent?.effort).trim() || undefined;
+    const rawSubagentSwarm = optionalObject(rawSubagent?.swarmMember);
+    const subagentSwarmModel = text(rawSubagentSwarm?.model).trim() || undefined;
     return { sessionId, entries, queuedMessages, plan, config, older: raw.older, queuePaused: raw.session.queuePaused === true,
       title: threadTitle, agentId: threadAgentId, projectPath: threadProjectPath,
       sideChat: mapSideChatView(raw.session.sideChat),
@@ -5554,7 +5569,7 @@ export class LiveSessions {
       noRewind: raw.session.noRewind === true ? true : undefined,
       rewound: parseSessionRewound(raw.session.rewound),
       heldOutside: raw.session.heldOutside === true,
-      origin, parentId, subagentCanCancel, subagentDescription,
+      origin, parentId, subagentCanCancel, subagentDescription, subagentModel, subagentEffort, subagentSwarmModel,
       startedAt: number(raw.session.turnStartedAt) || undefined, planOwnTurn: planIsOfLatestTurn(raw.entries),
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
       contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
@@ -5812,6 +5827,7 @@ export class LiveSessions {
       waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
       backgroundWork: still === undefined ? undefined : work.kind === 'background',
       backgroundTasks: work.tasks,
+      stillRunningSubagents: still !== undefined && still !== null ? still.subagents : undefined,
       interrupted: raw.interrupted !== undefined && raw.interrupted !== null ? true : undefined,
     };
   }

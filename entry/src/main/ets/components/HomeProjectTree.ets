@@ -12,10 +12,11 @@ import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { agentMarkMedia } from './AgentMark';
+import { AgentMark } from './AgentMark';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
+import { SubagentCountBadge } from './SubagentRows';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { BackgroundWait } from './BackgroundWait';
 import { TaskRing } from './TaskRing';
@@ -579,22 +580,16 @@ export struct HomeTreeSessionRow {
             offColor: this.palette.lineSubtle,
             reduceMotion: !this.hostOnline || this.store.reduceMotion,
           });
-        } else if (this.sessionAgentMedia() !== null) {
-          Image(this.sessionAgentMedia() as Resource)
-            .width(18)
-            .height(18)
-            .objectFit(ImageFit.Contain);
-        } else {
-          Stack({ alignContent: Alignment.Center }) {
-            Text(this.sessionAgentInitial())
-              .fontSize(10.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2);
-          }
-          .width(18)
-          .height(18)
-          .borderRadius(9)
-          .backgroundColor(this.palette.subtle);
+        } else if (this.node.session !== undefined) {
+          AgentMark({
+            agentId: this.node.session.agentId,
+            agentName: this.node.session.agentName,
+            isDark: this.isDark,
+            ink: this.palette.ink,
+            markSize: 18,
+            accountColor: this.store.agentDotColor(this.node.session.hostId, this.node.session.agentId),
+            dotRingColor: this.isSelectedSession() ? this.palette.selected : this.palette.app,
+          });
         }
       }
       .width(20)
@@ -619,8 +614,17 @@ export struct HomeTreeSessionRow {
       .layoutWeight(1)
       .alignItems(VerticalAlign.Center);
 
-      // 行尾紧凑状态：可选子会话胶囊（不做三层缩进）+ 优先级状态
+      // 行尾紧凑状态：可选子会话胶囊（不做三层缩进）+ 运行中子智能体计数 + 优先级状态
       Row({ space: 6 }) {
+        if (this.node.session !== undefined) {
+          SubagentCountBadge({
+            store: this.store,
+            sessionId: this.node.session.id,
+            palette: this.palette,
+            strings: this.strings,
+            compact: true,
+          });
+        }
         if (this.node.children.length > 0) {
           Row({ space: 2.5 }) {
             KettuIcon({ icon: 'subsession', iconSize: 11, tint: this.palette.faint });

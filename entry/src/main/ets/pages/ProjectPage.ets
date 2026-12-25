@@ -1280,7 +1280,7 @@ export struct ProjectPage {
                   end: { builder: (): void => this.NodeSwipeEnd(node) },
                 });
               }, (node: HomeNode): string =>
-                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}`);
+                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}:${node.session !== undefined ? this.store.runningSubagentCount(node.session.id) : 0}/${node.session !== undefined ? this.store.allSubagentsOf(node.session.id).length : 0}/${this.store.showFinishedSubagents ? 1 : 0}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}`);
             }, (group: ProjectSessionGroup): string => `${group.key}:${group.nodes.length}`);
           }
 

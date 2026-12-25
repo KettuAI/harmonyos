@@ -37,6 +37,7 @@ import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
 import { ProjectIconMark } from './ProjectIconMark';
 import { archiveSessionWithPinUndo } from './PinPlaceSheet';
+import { SubagentCountBadge } from './SubagentRows';
 import { SwarmSidebarMemberRows } from './SwarmMarks';
 import { TaskMark } from './TaskRing';
 import { TurnDots } from './TurnDots';
@@ -143,7 +144,9 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
     return `${node.id}|${t.updatedAt}|${t.status}|${t.unread ? 1 : 0}|${t.pinnedAt ?? 0}|${t.pinScope ?? ''}|${stepStatesKey(t.steps)}|${viewSig}|${childParts.join(',')}`;
   }
   const s = node.session;
-  return `${node.id}|${s?.updatedAt ?? 0}|${s?.phase ?? ''}|${s?.unread ? 1 : 0}|${s?.pinnedAt ?? 0}|${s?.pinScope ?? ''}|${s?.lastTurnReason ?? ''}|${node.subagents.length}|${childParts.join(',')}`;
+  const subSig = node.subagents.map((sa: SessionSummary): string =>
+    `${sa.id}:${sa.status ?? ''}:${sa.phase}:${sa.pendingRequestCount}`).join(',');
+  return `${node.id}|${s?.updatedAt ?? 0}|${s?.phase ?? ''}|${s?.unread ? 1 : 0}|${s?.pinnedAt ?? 0}|${s?.pinScope ?? ''}|${s?.lastTurnReason ?? ''}|${s?.stillRunningSubagents ?? 0}|${subSig}|${childParts.join(',')}`;
 }
 
 interface ChildRenderState {
@@ -395,19 +398,14 @@ export struct HomeTreeChildRow {
             .flexShrink(0);
         }
 
-        if (this.runningSubagentCount() > 0) {
-          Row({ space: 3 }) {
-            KettuIcon({ icon: 'subagent', iconSize: 12, tint: this.palette.ink3 });
-            Text(`${this.runningSubagentCount()}`)
-              .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2);
-          }
-          .padding({ left: 5, right: 6, top: 1, bottom: 1 })
-          .height(18)
-          .borderRadius(9)
-          .backgroundColor(this.palette.subtle)
-          .flexShrink(0);
+        if (this.child.sessionId !== undefined && this.child.sessionId.length > 0) {
+          SubagentCountBadge({
+            store: this.store,
+            sessionId: this.child.sessionId,
+            palette: this.palette,
+            strings: this.strings,
+            compact: true,
+          });
         }
 
         Blank().layoutWeight(1);
@@ -904,6 +902,12 @@ export struct HomeSessionNodeCard {
                 bubbleColor: this.palette.subtle,
                 ink: this.palette.ink,
                 bubbleSize: PARENT_BUBBLE_SIZE,
+                accountColor: (this.node.needsYou && !this.isOpen()) ||
+                  this.session().phase === 'running' ||
+                  this.store.runningSubagentCount(this.session().id) > 0
+                  ? ''
+                  : this.store.agentDotColor(this.session().hostId, this.session().agentId),
+                dotRingColor: this.palette.app,
               });
             }
             if (this.node.needsYou && !this.isOpen()) {
@@ -914,7 +918,7 @@ export struct HomeSessionNodeCard {
                 .backgroundColor(this.palette.attDot)
                 .border({ width: 2, color: this.palette.app })
                 .offset({ x: 2, y: 2 });
-            } else if (this.session().phase === 'running' || (this.store.subSessionStats(this.session().id)?.running ?? 0) > 0) {
+            } else if (this.session().phase === 'running' || this.store.runningSubagentCount(this.session().id) > 0) {
               Row() {
                 TurnDots({
                   phase: 'chase',
@@ -943,18 +947,12 @@ export struct HomeSessionNodeCard {
                 .wordBreak(WordBreak.BREAK_ALL)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1);
-              if (this.activeSubagentCount() > 0) {
-                Row({ space: 3 }) {
-                  KettuIcon({ icon: 'subagent', iconSize: 12, tint: this.palette.ink3 });
-                  Text(`${this.activeSubagentCount()}`)
-                    .fontSize(scaledFont(11.5, this.store.textSizeIndex))
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink2);
-                }
-                .padding({ left: 5, right: 6, top: 2, bottom: 2 })
-                .borderRadius(999)
-                .backgroundColor(this.palette.subtle);
-              }
+              SubagentCountBadge({
+                store: this.store,
+                sessionId: this.session().id,
+                palette: this.palette,
+                strings: this.strings,
+              });
               if (this.session().worktree !== undefined) {
                 KettuIcon({ icon: 'git-fork', iconSize: 12.5, tint: this.palette.control });
               }
@@ -1146,7 +1144,7 @@ export struct HomeSessionNodeCard {
               nowMs: this.nowMs,
               onSelectSession: this.onSelectSession,
             });
-          }, (child: HomeChild) => `${child.id}:${child.session?.phase ?? ''}:${child.session?.updatedAt ?? 0}:${child.placeLast ? 1 : 0}`);
+          }, (child: HomeChild) => `${child.id}:${child.session?.phase ?? ''}:${child.session?.updatedAt ?? 0}:${child.sessionId !== undefined ? this.store.runningSubagentCount(child.sessionId) : 0}:${this.store.showFinishedSubagents ? 1 : 0}:${child.placeLast ? 1 : 0}`);
         }
         .width('100%')
         .padding({ bottom: 6 });

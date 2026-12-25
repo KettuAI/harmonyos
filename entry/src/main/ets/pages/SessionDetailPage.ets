@@ -115,7 +115,9 @@ import {
 } from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
+import { SubagentInfoSheet } from '../components/SubagentInfoSheet';
 import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { ThreadRefDetailsSheet } from '../components/ThreadRefViews';
 import { ThreadCarriedRefsView } from '../components/ThreadRichCards';
@@ -308,6 +310,10 @@ export struct SessionDetailPage {
     this.resetScroll();
     this.store.ensureSessionLimits?.(this.sessionId);
     this.store.refreshSwarmMemberAsks(this.sessionId);
+    if (this.isSubAgentSession()) {
+      const above = this.store.sessionAboveSubagent(this.sessionId);
+      if (above.length > 0) this.store.ensureParentModelMenus(above);
+    }
   }
 
   onStoreChanged(): void {
@@ -400,6 +406,10 @@ export struct SessionDetailPage {
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
+    if (this.isSubAgentSession()) {
+      const above = this.store.sessionAboveSubagent(this.sessionId);
+      if (above.length > 0) this.store.ensureParentModelMenus(above);
+    }
     if (this.store.hasSwarmFor(this.sessionId)) {
       void this.store.ensureSwarmSnapshot(this.sessionId);
       this.store.refreshSwarmMemberAsks(this.sessionId);
@@ -1219,6 +1229,19 @@ export struct SessionDetailPage {
 
   private isSubAgentSession(): boolean {
     return (this.store.activeThread.origin ?? this.store.activeSummary?.origin) === 'subagent';
+  }
+
+  private activeSwarmMember(): SwarmSidebarMember | undefined {
+    if (!this.isSubAgentSession() || this.store.swarmRevision < 0) return undefined;
+    const parentId = this.parentSessionSummary()?.id ?? '';
+    if (parentId.length === 0) return undefined;
+    const members = this.store.swarmSidebarMembersFor(parentId);
+    for (let i = 0; i < members.length; i++) {
+      if (members[i].sessionId === this.sessionId || members[i].summary?.id === this.sessionId) {
+        return members[i];
+      }
+    }
+    return undefined;
   }
 
   private isBotWorkDirectRestricted(): boolean {
@@ -2043,14 +2066,17 @@ export struct SessionDetailPage {
         }
         if (!this.hideComposer && this.isSubAgentSession()) {
           SubagentBar({
+            store: this.store,
+            sessionId: this.sessionId,
             session: this.store.activeSummary,
-            parentTitle: this.parentSessionSummary()?.title ?? '',
             thread: this.store.activeThread,
             online: this.store.isLive(this.sessionId),
             clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            swarmMember: this.activeSwarmMember(),
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onOpenInfo: (): void => this.openSheet('info'),
           });
@@ -2563,7 +2589,8 @@ export struct SessionDetailPage {
     .width('100%')
     .height('100%')
     .bindSheet($$this.sheetOpen, this.ActiveSheet, {
-      height: this.activeSheetKind === 'threadRef' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
+      height: (this.activeSheetKind === 'threadRef' || (this.activeSheetKind === 'info' && this.isSubAgentSession()))
+        ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
       dragBar: true,
       showClose: false,
       backgroundColor: this.palette.card,
@@ -2576,7 +2603,19 @@ export struct SessionDetailPage {
 
   @Builder
   private ActiveSheet() {
-    if (this.activeSheetKind === 'info') {
+    if (this.activeSheetKind === 'info' && this.isSubAgentSession()) {
+      SubagentInfoSheet({
+        store: this.store,
+        sessionId: this.sessionId,
+        session: this.store.activeSummary,
+        thread: this.store.activeThread,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        swarmMember: this.activeSwarmMember(),
+        onClose: (): void => { this.sheetOpen = false; },
+      });
+    } else if (this.activeSheetKind === 'info') {
       ContextSheet({
         store: this.store,
         sessionId: this.sessionId,

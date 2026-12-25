@@ -63,6 +63,7 @@ export interface DemoLaunchConfig {
   onboarding?: string;
   route?: string;
   themeId?: string;
+  textSize?: number;
 }
 
 export type FoldPostureName = 'unknown' | 'expanded' | 'folded' | 'half_folded';
@@ -401,6 +402,9 @@ export default class EntryAbility extends UIAbility {
       return;
     }
     this.demoSeq += 1;
+    const rawTextSize = params['kettu_demo_text_size'];
+    const parsedTextSize = typeof rawTextSize === 'number' ? rawTextSize :
+      (typeof rawTextSize === 'string' && rawTextSize.length > 0 ? Number(rawTextSize) : Number.NaN);
     const cfg: DemoLaunchConfig = {
       seq: this.demoSeq,
       enabled: true,
@@ -409,6 +413,7 @@ export default class EntryAbility extends UIAbility {
       onboarding: typeof params['kettu_demo_onboarding'] === 'string' ? (params['kettu_demo_onboarding'] as string) : undefined,
       route: typeof params['kettu_demo_route'] === 'string' ? (params['kettu_demo_route'] as string) : undefined,
       themeId: typeof params['kettu_demo_theme_id'] === 'string' ? (params['kettu_demo_theme_id'] as string) : undefined,
+      textSize: Number.isFinite(parsedTextSize) ? Math.round(parsedTextSize) : undefined,
     };
     AppStorage.setOrCreate<string>(DEMO_LAUNCH_KEY, JSON.stringify(cfg));
   }

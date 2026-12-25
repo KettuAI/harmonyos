@@ -399,9 +399,16 @@ function bareModelId(id: string): string {
 function offeredModelWords(id: string, menu: RanModelMenu): ModelWords | null {
   const bare = bareModelId(id);
   const own = menu.choices.filter((choice: ConfigChoice): boolean => !isDefaultChoice(choice));
-  const choice = own.find((one: ConfigChoice): boolean => one.value === id || one.modelId === id) ??
+  let choice = own.find((one: ConfigChoice): boolean => one.value === id || one.modelId === id) ??
     own.find((one: ConfigChoice): boolean => one.modelId !== undefined && bareModelId(one.modelId) === bare) ??
     own.find((one: ConfigChoice): boolean => bareModelId(one.value) === bare);
+  if (choice === undefined) {
+    const def = menu.choices.find((one: ConfigChoice): boolean =>
+      isDefaultChoice(one) && one.modelId !== undefined && bareModelId(one.modelId) === bare);
+    if (def !== undefined && def.shownAs !== undefined && def.shownAs.length > 0) {
+      choice = menu.choices.find((one: ConfigChoice): boolean => one.value === def.shownAs && one.name.length > 0);
+    }
+  }
   const chosen = decodeProviderModelChoice(choice?.value ?? id);
   const provider = menu.providers.find((one: HostModelProvider): boolean =>
     one.id === (chosen?.providerId ?? menu.providerId));

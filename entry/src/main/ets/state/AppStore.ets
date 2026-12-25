@@ -616,7 +616,8 @@ import type { DeviceCache } from './DeviceCache';
 import {
   APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
-  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
+  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, APPEARANCE_KEY_STAR_RECORD,
+  APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
   loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
@@ -635,8 +636,11 @@ import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } fr
 import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import {
   decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords, ranModel,
+  shownEffortName, subagentRanModel,
 } from '@kettu/kit';
-import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice, RanModel } from '@kettu/kit';
+import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice, RanModel, SubagentRawModel } from '@kettu/kit';
+import { SubagentReadsStore } from './SubagentReads';
+import type { ParentModelMenus, SubSessionDetail } from './SubagentReads';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -845,6 +849,11 @@ export interface OverviewResolvedRecord {
   note?: string;
 }
 
+interface SnapshotRequestParams {
+  sessionId: string;
+  from?: number;
+}
+
 /** How an answer went: nothing is set when the computer took it. */
 interface AnswerOutcome {
   /** The request was answered on another device or withdrawn before the answer came. */
@@ -986,6 +995,10 @@ export class AppStore {
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
   swarmRevision: number = 0;
+  subagentDetailsRevision: number = 0;
+  showFinishedSubagents: boolean = false;
+  subagentListSessionId: string = '';
+  private subagentReads: SubagentReadsStore | null = null;
   /** The coordinator each open swarm panel follows, by the panel's token; empty until it is known. */
   private swarmFollowers: Map<string, string> = new Map();
   pendingSwarmApprovalOpen: SwarmApprovalOpenTarget | null = null;
@@ -1468,6 +1481,7 @@ export class AppStore {
     this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     this.localBotPinnedKeys = loadStoredStringListPref('botsTabPinnedKeys');
+    this.showFinishedSubagents = loadStoredBooleanPref(APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, false);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
     }
@@ -3859,15 +3873,19 @@ export class AppStore {
     this.textSizeIndex = Math.max(0, Math.min(steps - 1, Math.round(stepIndex)));
     this.textSizeFollowsSystem = false;
     setTextSizePinned(true);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_INDEX, this.textSizeIndex);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, false);
+    if (!this.demoOnly) {
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_INDEX, this.textSizeIndex);
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, false);
+    }
   }
 
   followSystemTextSize(): void {
     this.textSizeFollowsSystem = true;
     this.textSizeIndex = 2;
     setTextSizePinned(false);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, true);
+    if (!this.demoOnly) {
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, true);
+    }
   }
 
   setReduceMotion(on: boolean): void {
@@ -4364,6 +4382,195 @@ export class AppStore {
 
   subSessionStats(fullParentId: string): ParentSubSessionStats | undefined {
     return this.subSessionIndex().stats(fullParentId);
+  }
+
+  /** All unarchived sub-agents under `fullParentId` at any depth (nested sub-agents included). */
+  allSubagentsOf(fullParentId: string): SessionSummary[] {
+    return this.subSessionIndex().allSubagents(fullParentId);
+  }
+
+  /**
+   * How many sub-agents under `fullParentId` run now (running, starting, or awaiting approval),
+   * nested sub-agents included, non-subagent sub-sessions and archived ones excluded.
+   */
+  runningSubagentCount(fullParentId: string): number {
+    return this.subSessionIndex().runningSubagentCount(fullParentId, this.findSession(fullParentId));
+  }
+
+  setShowFinishedSubagents(show: boolean): void {
+    if (this.showFinishedSubagents === show) return;
+    this.showFinishedSubagents = show;
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, show);
+  }
+
+  openSubagentList(fullSessionId: string): void {
+    this.subagentListSessionId = fullSessionId;
+  }
+
+  closeSubagentList(): void {
+    this.subagentListSessionId = '';
+  }
+
+  /** Account dot hex color for an agent when the host assigned one (multiple accounts of one agent). */
+  agentDotColor(hostId: string, agentId: string): string {
+    if (hostId.length === 0 || agentId.length === 0) return '';
+    const rich = (this.hostRichAgentsByHost[hostId] ?? []).find((a: RichAgentStatus): boolean => a.id === agentId);
+    if (rich?.color !== undefined && rich.color.length > 0) return rich.color;
+    const live = (this.hostAgentsByHost[hostId] ?? []).find((a: LiveAgent): boolean => a.id === agentId);
+    return live?.color ?? '';
+  }
+
+  /** Walks up `parentId` past intermediate sub-agents to the non-subagent session they work for. */
+  sessionAboveSubagent(fullSessionId: string): string {
+    const seen: Set<string> = new Set<string>();
+    let current = this.findSession(fullSessionId);
+    let currentId = fullSessionId;
+    let steps = 0;
+    while (steps < 8 && !seen.has(currentId)) {
+      seen.add(currentId);
+      steps += 1;
+      const origin = current?.origin ?? this.threads[currentId]?.origin;
+      if (origin !== 'subagent') return currentId;
+      const parentRaw = current?.parentId ?? this.threads[currentId]?.parentId;
+      if (parentRaw === undefined || parentRaw.length === 0) return '';
+      const hostId = current?.hostId ?? currentId.slice(0, Math.max(0, currentId.indexOf('/')));
+      const parentFull = hostId.length > 0 && !parentRaw.startsWith(hostId + '/') ? `${hostId}/${parentRaw}` : parentRaw;
+      const parentSummary = this.findSession(parentFull);
+      if (parentSummary === undefined) return parentFull;
+      current = parentSummary;
+      currentId = parentSummary.id;
+    }
+    return currentId;
+  }
+
+  private ensureSubagentReads(): SubagentReadsStore {
+    if (this.subagentReads === null) {
+      this.subagentReads = new SubagentReadsStore({
+        isHostOnline: (hostId: string): boolean => this.hostOnline(hostId),
+        requestSnapshot: (hostId: string, rawSessionId: string, from?: number): Promise<Object | null> => {
+          const params: SnapshotRequestParams = from !== undefined
+            ? { sessionId: rawSessionId, from }
+            : { sessionId: rawSessionId };
+          return this.requestHost(hostId, 'sessions.snapshot', params);
+        },
+        parentAbove: (fullSessionId: string): string => this.sessionAboveSubagent(fullSessionId),
+        loadedParentMenus: (parentFullId: string): ParentModelMenus | null => {
+          const thread = this.threads[parentFullId];
+          if (thread !== undefined && thread.config !== undefined && thread.config.length > 0) {
+            return {
+              config: thread.config,
+              provider: this.effectiveSessionProvider(parentFullId),
+              loaded: true,
+            };
+          }
+          return null;
+        },
+        onPhoneClock: (hostId: string, hostMs: number): number => this.onPhoneClock(hostId, hostMs),
+        onChanged: (): void => {
+          this.subagentDetailsRevision += 1;
+        },
+      });
+    }
+    return this.subagentReads;
+  }
+
+  subagentDetailOf(fullSessionId: string): SubSessionDetail | undefined {
+    const _rev = this.subagentDetailsRevision;
+    void _rev;
+    return this.subagentReads?.getDetail(fullSessionId);
+  }
+
+  followSubagentDetail(summary: SessionSummary): void {
+    this.ensureSubagentReads().follow(summary);
+  }
+
+  cancelPendingSubagentRead(fullSessionId: string): void {
+    this.subagentReads?.cancelPending(fullSessionId);
+  }
+
+  markSubagentAskAnswered(fullSessionId: string): void {
+    this.subagentReads?.markAnswered(fullSessionId);
+  }
+
+  parentModelMenusOf(parentFullId: string): ParentModelMenus | null {
+    const _rev = this.subagentDetailsRevision;
+    void _rev;
+    if (parentFullId.length === 0) return null;
+    const thread = this.threads[parentFullId];
+    if (thread !== undefined && thread.config !== undefined && thread.config.length > 0) {
+      return {
+        config: thread.config,
+        provider: this.effectiveSessionProvider(parentFullId),
+        loaded: true,
+      };
+    }
+    return this.subagentReads?.getMenus(parentFullId) ?? null;
+  }
+
+  ensureParentModelMenus(parentFullId: string): void {
+    if (parentFullId.length === 0) return;
+    void this.ensureSubagentReads().ensureParentMenus(parentFullId);
+  }
+
+  /**
+   * Names a sub-agent's own reported model & effort using its parent session's options AND provider.
+   * Returns `null` while the parent's menus have not been read yet (avoiding a raw model ID flash)
+   * or when the sub-agent reported no model.
+   */
+  subagentRanModelOf(subagentFullId: string, raw: SubagentRawModel | undefined): RanModel | null {
+    const _rev = this.subagentDetailsRevision;
+    const _provRev = this.providersRevision;
+    void _rev;
+    void _provRev;
+    if (raw === undefined) return null;
+    const aboveId = this.sessionAboveSubagent(subagentFullId);
+    const menus = aboveId.length > 0 ? this.parentModelMenusOf(aboveId) : null;
+    if (aboveId.length > 0 && menus === null) {
+      this.ensureParentModelMenus(aboveId);
+      return null;
+    }
+    const slash = subagentFullId.indexOf('/');
+    const hostId = slash > 0 ? subagentFullId.substring(0, slash) : '';
+    const parentSummary = aboveId.length > 0 ? this.findSession(aboveId) : undefined;
+    const subSummary = this.findSession(subagentFullId);
+    const agentId = parentSummary?.agentId ?? subSummary?.agentId ?? '';
+    const config = menus?.config ?? [];
+    const choicesOf = (category: string): ConfigChoice[] | undefined =>
+      config.find((c: SessionConfig): boolean => c.category === category && !isBooleanOption(c))?.choices;
+    const providerId = menus?.provider?.providerId ?? (aboveId.length > 0 ? (this.effectiveSessionProvider(aboveId)?.providerId ?? '') : '');
+    const modelChoices = choicesOf('model');
+    return subagentRanModel(raw, {
+      choices: modelChoices !== undefined && modelChoices.length > 0 ? modelChoices : this.startModelChoices(hostId, agentId),
+      efforts: choicesOf('thought_level') ?? [],
+      providerId,
+      providers: this.menuProviders(hostId, agentId, providerId),
+      account: this.agentAccount(hostId, agentId),
+    });
+  }
+
+  /** Names either a sub-agent's or a user child sub-session's model and effort. */
+  subSessionModelOf(summary: SessionSummary, detail: SubSessionDetail | undefined): RanModel | null {
+    const _rev = this.subagentDetailsRevision;
+    const _provRev = this.providersRevision;
+    void _rev;
+    void _provRev;
+    if (summary.origin === 'subagent') {
+      const loaded = this.threads[summary.id];
+      const raw: SubagentRawModel | undefined = detail?.rawModel ??
+        ((loaded?.subagentModel !== undefined || loaded?.subagentEffort !== undefined || loaded?.subagentSwarmModel !== undefined)
+          ? { model: loaded.subagentModel, effort: loaded.subagentEffort, swarmMemberModel: loaded.subagentSwarmModel }
+          : undefined);
+      return this.subagentRanModelOf(summary.id, raw);
+    }
+    const loaded = this.threads[summary.id];
+    const config = (loaded?.config !== undefined && loaded.config.length > 0) ? loaded.config : (detail?.ownConfig ?? []);
+    if (config.length === 0) return null;
+    const provider = loaded?.provider !== undefined ? loaded.provider : (detail?.ownProvider ?? summary.provider ?? null);
+    const words = this.chosenModelWords(summary.hostId, summary.agentId, provider, config);
+    if (words === null) return null;
+    const effortOpt = config.find((c: SessionConfig): boolean => c.category === 'thought_level' && !isBooleanOption(c));
+    const effort = effortOpt !== undefined ? (shownEffortName(effortOpt) ?? '') : '';
+    return { words, effort };
   }
 
   get needsYouTotal(): number {
@@ -7461,10 +7668,11 @@ export class AppStore {
   ranModelOf(sessionId: string, id: string): RanModel {
     const hostId = sessionId.slice(0, Math.max(0, sessionId.indexOf('/')));
     const agentId = this.findSession(sessionId)?.agentId ?? '';
-    const config = this.getThread(sessionId).config ?? [];
+    const menus = this.parentModelMenusOf(sessionId);
+    const config = menus?.config ?? this.getThread(sessionId).config ?? [];
     const choicesOf = (category: string): ConfigChoice[] | undefined =>
       config.find((c: SessionConfig): boolean => c.category === category && !isBooleanOption(c))?.choices;
-    const providerId = this.effectiveSessionProvider(sessionId)?.providerId ?? '';
+    const providerId = menus?.provider?.providerId ?? this.effectiveSessionProvider(sessionId)?.providerId ?? '';
     return ranModel(id, {
       choices: choicesOf('model') ?? this.startModelChoices(hostId, agentId),
       efforts: choicesOf('thought_level') ?? [],
@@ -7758,6 +7966,8 @@ export class AppStore {
     this.notifSyncTimer = -1;
     this.closeUsage();
     this.closePairingSheet();
+    this.closeSubagentList();
+    this.subagentReads?.clearAll();
     this.clearAllPairingRequests();
     this.closeSession();
     this.deviceCache?.flush();
@@ -9937,6 +10147,7 @@ export class AppStore {
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
     this.clockAsked.delete(host.id);
+    this.subagentReads?.clearHost(host.id);
     this.measureHostClock(host.id);
     this.requestRounds.nextHost(host.id);
     this.refreshPendingAsks();
@@ -10297,6 +10508,7 @@ export class AppStore {
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);
     this.clockAsked.delete(hostId);
+    this.subagentReads?.clearHost(hostId);
     this.clockOffsetByHost = recordDropKey(this.clockOffsetByHost, hostId);
     if (!this.demoOnly && !this.demoHosts.has(hostId)) {
       relayRegions.setHostRoutePreference(hostId, 'auto');
