@@ -41,6 +41,7 @@ import type {
   SwarmPendingApproval,
   ThemeMode,
   OverviewReviewFilter,
+  QuestionAnswer,
 } from '@kettu/kit';
 import { ACCOUNT_STATE_KEY } from '../state/AccountState';
 import {
@@ -79,7 +80,7 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { noticedRequest } from '../state/NotificationAnswers';
+import { noticedChoice, noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { systemColorMode } from '../state/SystemColorMode';
 import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
@@ -1897,6 +1898,16 @@ struct Index {
     if (press.action === 'reply' && press.replyText.length > 0 && entry?.question !== undefined &&
       await this.store.submitTypedReply(sessionId, entry.question.requestId, press.replyText)) {
       return;
+    }
+    if (press.action === 'reply' && press.optionIndex !== undefined) {
+      const choice = noticedChoice(entry?.question, press);
+      if (choice !== undefined && entry?.question !== undefined) {
+        const answers: QuestionAnswer[] = [{ question: 0, choices: [choice] }];
+        if (await this.store.submitNoticeAnswer(sessionId, entry.question.requestId, answers)) return;
+      } else if (target?.hostOnline === true) {
+        // One that is gone has been told above.
+        this.store.showToast(systemTabletStrings(this.strings().language).notifChoiceChanged, '', undefined, 'alert');
+      }
     }
     this.openSessionWithExternalPlan(sessionId, press.entryId);
     if (press.replyText.length > 0) {

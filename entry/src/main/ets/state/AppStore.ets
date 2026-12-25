@@ -6517,7 +6517,11 @@ export class AppStore {
    * request, which the computer takes once. False when it was not taken, or nobody knows.
    */
   async submitTypedReply(sessionId: string, requestId: string, text: string): Promise<boolean> {
-    const answers: QuestionAnswer[] = [{ question: 0, choices: [], text }];
+    return this.submitNoticeAnswer(sessionId, requestId, [{ question: 0, choices: [], text }]);
+  }
+
+  /** The same for a choice on the notification. */
+  async submitNoticeAnswer(sessionId: string, requestId: string, answers: QuestionAnswer[]): Promise<boolean> {
     const refusals: Error[] = [];
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
