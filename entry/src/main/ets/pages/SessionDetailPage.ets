@@ -12,6 +12,7 @@ import type {
   HostSummary,
   MediaItem,
   OpenRequest,
+  BotRequest,
   OutlineEntry,
   PinScope,
   QuestionAnswer,
@@ -95,6 +96,7 @@ import type { ComposerCardKind, ComposerGeometry } from '../components/NewSessio
 import { PlanStrip, planStripVisible } from '../components/PlanStrip';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { RequestDock } from '../components/RequestDock';
+import { BotLiveWorkStrip } from '../components/BotApprovalViews';
 import { RunStatusLine } from '../components/RunStatusLine';
 import { SessionBarMenuLayer } from '../components/SessionBarMenus';
 import type { SessionBarMenuKind, SessionPanelKind, SessionSheetPanelKind } from '../components/SessionBarMenus';
@@ -124,7 +126,7 @@ import {
 import { WorkLine } from '../components/WorkLine';
 import { AudioClipView, LocalFilePreviewSheet, MediaViewerSheet } from '../components/MediaViewerSheet';
 import { ArtifactViewerPage } from './ArtifactViewerPage';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 
 const THREAD_HORIZONTAL_INSET_VP: number = 16;
 
@@ -158,9 +160,14 @@ export struct SessionDetailPage {
   @Prop showPanelButton: boolean = true;
   @Prop hideHeader: boolean = false;
   @Prop @Watch('syncDockPlace') hideComposer: boolean = false;
+  /** A task the Bot of this chat has running, shown on a strip above the bar. */
+  @Prop botWork: BotRequest | undefined = undefined;
+  @Prop botWorkCount: number = 0;
+  onOpenBotWork: () => void = () => {};
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(KEYBOARD_UP_KEY) keyboardUp: boolean = false;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
@@ -2010,6 +2017,23 @@ export struct SessionDetailPage {
             .fontColor(this.store.sessionIssue === 'unsure' ? this.palette.warning : this.palette.danger).fontSize(scaledFont(13, this.store.textSizeIndex))
             .padding({ left: 16, right: 16, top: 6, bottom: 2 }).width('100%');
         }
+        // In the column, so it stands above whatever the bar is: the composer or a question card of any height.
+        // Not while typing: the keyboard leaves little room, and a note in a question card has to stay in sight.
+        if (this.botWork !== undefined && !this.keyboardUp) {
+          Column() {
+            BotLiveWorkStrip({
+              request: this.botWork!,
+              palette: this.palette,
+              lang: this.strings.language,
+              textSizeIndex: this.store.textSizeIndex,
+              reduceMotion: this.store.reduceMotion,
+              activeCount: this.botWorkCount,
+              onTap: (): void => this.onOpenBotWork(),
+            });
+          }
+          .width('100%')
+          .padding({ left: 12, right: 12, top: 4, bottom: 6 });
+        }
         if (!this.hideComposer && this.isSubAgentSession()) {
           SubagentBar({
             session: this.store.activeSummary,
@@ -2305,6 +2329,9 @@ export struct SessionDetailPage {
               this.geometry = geometry;
             },
           });
+        } else if (this.botWork !== undefined) {
+          // No bar, as when the app starts with the computer away: the strip keeps clear of the screen's edge.
+          Column().width('100%').height(this.bottomInset);
         }
       }.width('100%').height('100%').backgroundColor(this.palette.app)
         .onTouch((event: TouchEvent): void => {
