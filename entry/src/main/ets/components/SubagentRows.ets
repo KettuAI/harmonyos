@@ -542,8 +542,10 @@ export struct SubagentRowView {
   @Prop swarmMember: SwarmSidebarMember | undefined = undefined;
   @State private nowMs: number = Date.now();
   private tickTimer: number = -1;
+  private watchedId: string = '';
 
   aboutToAppear(): void {
+    this.watchedId = this.summary.id;
     this.store.followSubagentDetail(this.summary);
     this.syncTimer();
   }
@@ -551,11 +553,22 @@ export struct SubagentRowView {
   aboutToDisappear(): void {
     clearInterval(this.tickTimer);
     this.tickTimer = -1;
-    this.store.cancelPendingSubagentRead(this.summary.id);
+    if (this.watchedId.length > 0) {
+      this.store.cancelPendingSubagentRead(this.watchedId);
+      this.watchedId = '';
+    }
   }
 
   onSummaryChanged(): void {
-    this.store.followSubagentDetail(this.summary);
+    if (this.watchedId !== this.summary.id) {
+      if (this.watchedId.length > 0) {
+        this.store.cancelPendingSubagentRead(this.watchedId);
+      }
+      this.watchedId = this.summary.id;
+      this.store.followSubagentDetail(this.summary);
+    } else {
+      this.store.refreshSubagentDetail(this.summary);
+    }
     this.syncTimer();
   }
 
@@ -947,9 +960,11 @@ export struct SubagentsListOverlay {
               .fontSize(scaledFont(15, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
               .layoutWeight(1)
-              .maxLines(2);
+              .maxLines(2)
+              .accessibilityLevel('no');
             Toggle({ type: ToggleType.Switch, isOn: this.store.showFinishedSubagents })
               .selectedColor(this.palette.switchOn)
+              .accessibilityText(sessionStrings(this.strings.language).showFinishedSubagents)
               .onChange((isOn: boolean): void => {
                 if (isOn !== this.store.showFinishedSubagents) {
                   this.store.setShowFinishedSubagents(isOn);

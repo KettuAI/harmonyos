@@ -59,10 +59,12 @@ export interface SubagentReadsHost {
   loadedParentMenus: (parentFullId: string) => ParentModelMenus | null;
   onPhoneClock: (hostId: string, hostMs: number) => number;
   onChanged: () => void;
+  now?: () => number;
 }
 
 interface QueuedRead {
   id: string;
+  token: number;
   resolve: (proceed: boolean) => void;
 }
 
@@ -71,6 +73,7 @@ const KEPT: number = 150;
 const REREAD_AFTER_MS: number = 3000;
 const SETTLE_AFTER_MS: number = 2500;
 const SETTLE_WINDOW_MS: number = 30000;
+const PARENT_MENU_RETRY_MS: number = 30000;
 
 function asObj(v: unknown): WireObject | undefined {
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as WireObject) : undefined;
@@ -164,7 +167,7 @@ function parseSnapshotDetail(
     if (kind === 'tool') {
       if (tools !== undefined) tools += 1;
       const perm = asObj(entry.permission);
-      if (perm !== undefined && (asStr(entry.status) === 'pending' || asStr(perm.status) === '' || asStr(perm.status) === 'pending')) {
+      if (perm !== undefined && pendingAsk === undefined) {
         const toolTitle = asStr(entry.title).trim();
         const toolKind = asStr(entry.toolKind);
         const questions = Array.isArray(perm.questions) ? perm.questions : null;
@@ -252,16 +255,24 @@ export class SubagentReadsStore {
   private readonly details: Map<string, SubSessionDetail> = new Map<string, SubSessionDetail>();
   private readonly stateStamps: Map<string, string> = new Map<string, string>();
   private readonly lastReadAt: Map<string, number> = new Map<string, number>();
-  private readonly inFlight: Map<string, Promise<void>> = new Map<string, Promise<void>>();
+  private readonly inFlight: Map<string, number> = new Map<string, number>();
+  private readonly watchers: Map<string, number> = new Map<string, number>();
   private readonly delayedTimers: Map<string, number> = new Map<string, number>();
   private readonly settleTimers: Map<string, number> = new Map<string, number>();
   private readonly menus: Map<string, ParentModelMenus> = new Map<string, ParentModelMenus>();
+  private readonly parentMenuFailedAt: Map<string, number> = new Map<string, number>();
   private readonly menusInFlight: Map<string, Promise<ParentModelMenus | null>> = new Map<string, Promise<ParentModelMenus | null>>();
   private activeCount: number = 0;
+  private nextToken: number = 1;
+  private menuEpoch: number = 0;
   private queue: QueuedRead[] = [];
 
   constructor(host: SubagentReadsHost) {
     this.host = host;
+  }
+
+  private nowMs(): number {
+    return this.host.now !== undefined ? this.host.now() : Date.now();
   }
 
   getDetail(fullSessionId: string): SubSessionDetail | undefined {
@@ -289,6 +300,7 @@ export class SubagentReadsStore {
       }
     };
     dropKeys(this.menus);
+    dropKeys(this.parentMenuFailedAt);
     this.delayedTimers.forEach((timer: number, key: string): void => {
       if (key.startsWith(prefix)) {
         clearTimeout(timer);
@@ -304,10 +316,15 @@ export class SubagentReadsStore {
   }
 
   clearAll(): void {
+    this.menuEpoch += 1;
     this.details.clear();
     this.stateStamps.clear();
     this.lastReadAt.clear();
+    this.inFlight.clear();
+    this.watchers.clear();
     this.menus.clear();
+    this.parentMenuFailedAt.clear();
+    this.menusInFlight.clear();
     this.delayedTimers.forEach((timer: number): void => clearTimeout(timer));
     this.delayedTimers.clear();
     this.settleTimers.forEach((timer: number): void => clearTimeout(timer));
@@ -318,8 +335,15 @@ export class SubagentReadsStore {
     }
   }
 
-  /** Drops any queued-not-yet-started read for a row that scrolled off screen. */
+  /** Decrements active watchers for a row that scrolled off screen; cancels queued reads only at 0. */
   cancelPending(fullSessionId: string): void {
+    const count = this.watchers.get(fullSessionId) ?? 0;
+    if (count > 1) {
+      this.watchers.set(fullSessionId, count - 1);
+      return;
+    }
+    this.watchers.delete(fullSessionId);
+
     const delayed = this.delayedTimers.get(fullSessionId);
     if (delayed !== undefined) {
       clearTimeout(delayed);
@@ -329,6 +353,9 @@ export class SubagentReadsStore {
     for (let i = 0; i < this.queue.length; i++) {
       const item = this.queue[i];
       if (item.id === fullSessionId) {
+        if (this.inFlight.get(fullSessionId) === item.token) {
+          this.inFlight.delete(fullSessionId);
+        }
         item.resolve(false);
       } else {
         next.push(item);
@@ -343,43 +370,67 @@ export class SubagentReadsStore {
     const loaded = this.host.loadedParentMenus(parentFullId);
     if (loaded !== null) {
       this.menus.set(parentFullId, loaded);
+      this.parentMenuFailedAt.delete(parentFullId);
       return loaded;
     }
     const cached = this.menus.get(parentFullId);
     if (cached !== undefined && cached.loaded) return cached;
+    const failedAt = this.parentMenuFailedAt.get(parentFullId);
+    if (failedAt !== undefined && this.nowMs() - failedAt < PARENT_MENU_RETRY_MS) return null;
+
     const [hostId, rawId] = splitFullId(parentFullId);
     if (hostId.length === 0 || rawId.length === 0 || !this.host.isHostOnline(hostId)) return null;
     const existing = this.menusInFlight.get(parentFullId);
     if (existing !== undefined) return existing;
 
+    const epoch = this.menuEpoch;
     const promise = (async (): Promise<ParentModelMenus | null> => {
       try {
         const raw = await this.host.requestSnapshot(hostId, rawId, Number.MAX_SAFE_INTEGER);
+        if (this.menuEpoch !== epoch) return null;
         const root = asObj(raw);
         const session = asObj(root?.session);
+        if (session === undefined) {
+          this.parentMenuFailedAt.set(parentFullId, this.nowMs());
+          return null;
+        }
         const menus: ParentModelMenus = {
-          config: session !== undefined ? configOptions(session.config) : [],
-          provider: session !== undefined && session.provider !== null
+          config: configOptions(session.config),
+          provider: session.provider !== null
             ? (parseSessionProviderView(session.provider) ?? null)
             : null,
           loaded: true,
         };
+        this.parentMenuFailedAt.delete(parentFullId);
         this.menus.set(parentFullId, menus);
         this.host.onChanged();
         return menus;
       } catch {
+        if (this.menuEpoch === epoch) {
+          this.parentMenuFailedAt.set(parentFullId, this.nowMs());
+        }
         return null;
       } finally {
-        this.menusInFlight.delete(parentFullId);
+        if (this.menuEpoch === epoch) {
+          this.menusInFlight.delete(parentFullId);
+        }
       }
     })();
     this.menusInFlight.set(parentFullId, promise);
     return promise;
   }
 
+  /** Updates an already-watched row when its summary changes without incrementing watcher count. */
+  refresh(summary: SessionSummary): void {
+    this.follow(summary, false);
+  }
+
   /** Brings the cached detail of `summary` up to date if its stamp changed; cheap and throttled. */
-  follow(summary: SessionSummary): void {
+  follow(summary: SessionSummary, addWatcher: boolean = true): void {
     const id = summary.id;
+    if (addWatcher) {
+      this.watchers.set(id, (this.watchers.get(id) ?? 0) + 1);
+    }
     const [hostId] = splitFullId(id);
     if (hostId.length === 0 || !this.host.isHostOnline(hostId)) return;
 
@@ -402,7 +453,7 @@ export class SubagentReadsStore {
     const lastAt = this.lastReadAt.get(id) ?? 0;
     const prevState = this.stateStamps.get(id);
     if (existing !== undefined && prevState === stateStamp && isSubagentRunningNow(summary)) {
-      const waitMs = lastAt + REREAD_AFTER_MS - Date.now();
+      const waitMs = lastAt + REREAD_AFTER_MS - this.nowMs();
       if (waitMs > 50) {
         if (!this.delayedTimers.has(id)) {
           const timer = setTimeout((): void => {
@@ -423,13 +474,13 @@ export class SubagentReadsStore {
     this.startFetch(summary, stamp, stateStamp);
   }
 
-  private acquireTurn(id: string): Promise<boolean> {
+  private acquireTurn(id: string, token: number): Promise<boolean> {
     if (this.activeCount < AT_ONCE) {
       this.activeCount += 1;
       return Promise.resolve(true);
     }
     return new Promise<boolean>((resolve: (proceed: boolean) => void): void => {
-      this.queue.push({ id, resolve });
+      this.queue.push({ id, token, resolve });
     });
   }
 
@@ -448,13 +499,22 @@ export class SubagentReadsStore {
     if (hostId.length === 0 || rawId.length === 0 || !this.host.isHostOnline(hostId)) return;
     if (this.inFlight.has(id)) return;
 
-    const task = (async (): Promise<void> => {
-      const proceed = await this.acquireTurn(id);
-      if (!proceed) return;
+    const token = this.nextToken++;
+    this.inFlight.set(id, token);
+
+    void (async (): Promise<void> => {
+      const proceed = await this.acquireTurn(id, token);
+      if (!proceed) {
+        if (this.inFlight.get(id) === token) {
+          this.inFlight.delete(id);
+        }
+        return;
+      }
       try {
-        if (!this.host.isHostOnline(hostId)) return;
+        if (this.inFlight.get(id) !== token || !this.host.isHostOnline(hostId)) return;
         const isSub = summary.origin === 'subagent';
         const raw = await this.host.requestSnapshot(hostId, rawId);
+        if (this.inFlight.get(id) !== token) return;
         const parsed = parseSnapshotDetail(raw, stamp, isSub);
         if (parsed === null) return;
         if (isSub) {
@@ -463,6 +523,7 @@ export class SubagentReadsStore {
             await this.ensureParentMenus(above);
           }
         }
+        if (this.inFlight.get(id) !== token) return;
         // Keep previously known model if a transient snapshot dropped it.
         const prev = this.details.get(id);
         if (parsed.isSubagent && parsed.rawModel === undefined && prev?.rawModel !== undefined) {
@@ -471,7 +532,7 @@ export class SubagentReadsStore {
         this.details.delete(id);
         this.details.set(id, parsed);
         this.stateStamps.set(id, stateStamp);
-        this.lastReadAt.set(id, Date.now());
+        this.lastReadAt.set(id, this.nowMs());
         this.evictIfNeeded();
         this.host.onChanged();
 
@@ -480,7 +541,7 @@ export class SubagentReadsStore {
           const parsedModel = parseSubagentModel(parsed.rawModel);
           if (parsedModel.model !== null && parsedModel.effort === null) {
             const updatedLocal = this.host.onPhoneClock(hostId, summary.updatedAt);
-            if (Date.now() - updatedLocal < SETTLE_WINDOW_MS && !this.settleTimers.has(id)) {
+            if (this.nowMs() - updatedLocal < SETTLE_WINDOW_MS && !this.settleTimers.has(id)) {
               const timer = setTimeout((): void => {
                 this.settleTimers.delete(id);
                 this.startFetch(summary, stamp, stateStamp, true);
@@ -492,11 +553,12 @@ export class SubagentReadsStore {
       } catch {
         // Ignore transient offline / cancelled reads; next summary change or reopen retries.
       } finally {
-        this.inFlight.delete(id);
+        if (this.inFlight.get(id) === token) {
+          this.inFlight.delete(id);
+        }
         this.releaseTurn();
       }
     })();
-    this.inFlight.set(id, task);
   }
 
   private evictIfNeeded(): void {

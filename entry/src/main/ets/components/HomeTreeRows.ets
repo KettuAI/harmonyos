@@ -902,9 +902,7 @@ export struct HomeSessionNodeCard {
                 bubbleColor: this.palette.subtle,
                 ink: this.palette.ink,
                 bubbleSize: PARENT_BUBBLE_SIZE,
-                accountColor: (this.node.needsYou && !this.isOpen()) ||
-                  this.session().phase === 'running' ||
-                  this.store.runningSubagentCount(this.session().id) > 0
+                accountColor: (this.node.needsYou && !this.isOpen()) || this.node.running
                   ? ''
                   : this.store.agentDotColor(this.session().hostId, this.session().agentId),
                 dotRingColor: this.palette.app,
@@ -918,7 +916,7 @@ export struct HomeSessionNodeCard {
                 .backgroundColor(this.palette.attDot)
                 .border({ width: 2, color: this.palette.app })
                 .offset({ x: 2, y: 2 });
-            } else if (this.session().phase === 'running' || this.store.runningSubagentCount(this.session().id) > 0) {
+            } else if (this.node.running) {
               Row() {
                 TurnDots({
                   phase: 'chase',

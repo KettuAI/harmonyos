@@ -22,6 +22,7 @@ import {
   isSubSessionFailed,
   isSubSessionRunning,
   isSubSessionWaiting,
+  modelLine,
   modelNameOnly,
   pullRequestIcon,
   pullRequestStateLabel,
@@ -64,7 +65,10 @@ import {
   SubagentLineView,
   SubagentRowView,
   SubagentStateMark,
+  formatSubagentTook,
+  formatSubagentTools,
   isLargeTextScale,
+  subagentStateWord,
 } from './SubagentRows';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { UsageFormat } from './UsageFormat';
@@ -263,7 +267,7 @@ export struct SessionPanelSheet {
     } else {
       const m = (task.summary ?? '').match(/\(exit code (-?\d+)\)/);
       if (m !== null) {
-        note = copy.boardExitCode.replace('{code}', m[1]);
+        note = copy.boardExitCode.replace('{code}', (): string => m[1]);
       } else if (task.status === 'failed') {
         note = task.summary || copy.failed;
       }
@@ -1049,7 +1053,7 @@ export struct SessionPanelSheet {
                       .maxLines(1)
                       .textOverflow({ overflow: TextOverflow.Ellipsis });
                     Text(this.taskTook(task).length > 0
-                      ? sessionStrings(this.strings.language).boardRunningPrefix.replace('{time}', this.taskTook(task))
+                      ? sessionStrings(this.strings.language).boardRunningPrefix.replace('{time}', (): string => this.taskTook(task))
                       : sessionStrings(this.strings.language).subagentRunning)
                       .fontSize(scaledFont(13, this.store.textSizeIndex))
                       .fontColor(this.palette.ink3)
@@ -1415,17 +1419,30 @@ struct BoardWaitingSubagentRow {
   @Prop isDark: boolean = false;
   @Prop swarmMember: SwarmSidebarMember | undefined = undefined;
   onOpen: () => void = () => {};
+  private watchedId: string = '';
 
   aboutToAppear(): void {
+    this.watchedId = this.summary.id;
     this.store.followSubagentDetail(this.summary);
   }
 
   aboutToDisappear(): void {
-    this.store.cancelPendingSubagentRead(this.summary.id);
+    if (this.watchedId.length > 0) {
+      this.store.cancelPendingSubagentRead(this.watchedId);
+      this.watchedId = '';
+    }
   }
 
   onSummaryChanged(): void {
-    this.store.followSubagentDetail(this.summary);
+    if (this.watchedId !== this.summary.id) {
+      if (this.watchedId.length > 0) {
+        this.store.cancelPendingSubagentRead(this.watchedId);
+      }
+      this.watchedId = this.summary.id;
+      this.store.followSubagentDetail(this.summary);
+    } else {
+      this.store.refreshSubagentDetail(this.summary);
+    }
   }
 
   private ran(): RanModel | null {
@@ -1443,9 +1460,31 @@ struct BoardWaitingSubagentRow {
     const ask = this.store.subagentDetailOf(this.summary.id)?.pendingAsk;
     if (ask === undefined) return copy.boardWaitingForYou;
     if (ask.kind === 'execute' && ask.preview.length > 0) {
-      return copy.boardWantsToRun.replace('{cmd}', ask.preview);
+      return copy.boardWantsToRun.replace('{cmd}', (): string => ask.preview);
     }
     return ask.preview.length > 0 ? ask.preview : (ask.title.length > 0 ? ask.title : copy.boardWaitingForYou);
+  }
+
+  private spokenInfo(): string {
+    const lang = this.strings.language;
+    const sep = lang === 'zh-CN' ? '，' : ', ';
+    const detail = this.store.subagentDetailOf(this.summary.id);
+    const ran = this.ran();
+    const modelSpoken = ran !== null
+      ? [modelLine(ran.words), ran.effort].filter((p: string): boolean => p.length > 0).join(' ')
+      : '';
+    const agentName = this.store.agentNameForHost(this.summary.hostId, this.summary.agentId) || this.summary.agentName;
+    const took = formatSubagentTook(this.store, this.summary, detail, 'waiting', Date.now(), lang);
+    const parts: string[] = [
+      this.title(),
+      agentName,
+      modelSpoken,
+      subagentStateWord('waiting', lang),
+      this.wantsText(),
+      formatSubagentTools(detail?.tools, lang),
+      took,
+    ].filter((p: string): boolean => p.length > 0);
+    return parts.join(sep);
   }
 
   private isLarge(): boolean {
@@ -1493,7 +1532,9 @@ struct BoardWaitingSubagentRow {
           .layoutWeight(1);
         }
         .width('100%')
-        .alignItems(VerticalAlign.Top);
+        .alignItems(VerticalAlign.Top)
+        .accessibilityGroup(true)
+        .accessibilityText(this.spokenInfo());
 
         Button(sessionStrings(this.strings.language).boardReview, { type: ButtonType.Normal })
           .height(32)
@@ -1512,45 +1553,51 @@ struct BoardWaitingSubagentRow {
       .onClick((): void => this.onOpen());
     } else {
       Row({ space: 11 }) {
-        SubagentLeadingMark({
-          agentId: this.summary.agentId,
-          agentName: this.summary.agentName,
-          accountColor: this.store.agentDotColor(this.summary.hostId, this.summary.agentId),
-          isDark: this.isDark,
-          ink: this.palette.ink,
-          markSize: 23,
-          markWidth: 28,
-          inBubble: false,
-          dotRingColor: this.palette.attTint,
-          swarmMember: this.swarmMember,
-        });
+        Row({ space: 11 }) {
+          SubagentLeadingMark({
+            agentId: this.summary.agentId,
+            agentName: this.summary.agentName,
+            accountColor: this.store.agentDotColor(this.summary.hostId, this.summary.agentId),
+            isDark: this.isDark,
+            ink: this.palette.ink,
+            markSize: 23,
+            markWidth: 28,
+            inBubble: false,
+            dotRingColor: this.palette.attTint,
+            swarmMember: this.swarmMember,
+          });
 
-        Column({ space: 2 }) {
-          Text(this.title())
-            .fontSize(scaledFont(15.5, this.store.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.ink)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          if (this.ran() !== null) {
-            SubagentLineView({
-              modelWords: this.ran()!.words,
-              effort: this.ran()!.effort,
-              textSize: scaledFont(13, this.store.textSizeIndex),
-              inkColor: this.palette.ink2,
-              quietColor: this.palette.ink3,
-              wraps: false,
-              reserveHeight: false,
-            });
+          Column({ space: 2 }) {
+            Text(this.title())
+              .fontSize(scaledFont(15.5, this.store.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.ink)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
+            if (this.ran() !== null) {
+              SubagentLineView({
+                modelWords: this.ran()!.words,
+                effort: this.ran()!.effort,
+                textSize: scaledFont(13, this.store.textSizeIndex),
+                inkColor: this.palette.ink2,
+                quietColor: this.palette.ink3,
+                wraps: false,
+                reserveHeight: false,
+              });
+            }
+            Text(this.wantsText())
+              .fontSize(scaledFont(13, this.store.textSizeIndex))
+              .fontColor(this.palette.att)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
-          Text(this.wantsText())
-            .fontSize(scaledFont(13, this.store.textSizeIndex))
-            .fontColor(this.palette.att)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
+          .alignItems(HorizontalAlign.Start)
+          .layoutWeight(1);
         }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
+        .layoutWeight(1)
+        .alignItems(VerticalAlign.Center)
+        .accessibilityGroup(true)
+        .accessibilityText(this.spokenInfo());
 
         Button(sessionStrings(this.strings.language).boardReview, { type: ButtonType.Normal })
           .height(32)

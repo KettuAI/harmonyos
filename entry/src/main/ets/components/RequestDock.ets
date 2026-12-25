@@ -162,6 +162,8 @@ export struct RequestDock {
   private secondTap: SecondTap = new SecondTap();
   @Prop hideReplyInstead: boolean = false;
   @Prop inSheet: boolean = false;
+  /** When true, omits the outer card chrome so RequestDock sits cleanly inside a parent card. */
+  @Prop flat: boolean = false;
   onReplyInstead: () => void = () => {};
   /** Shows a request where it can be answered: its card in the thread, or its session from a panel. */
   onOpenRequest: (entryId: string) => void = () => {};
@@ -1841,7 +1843,12 @@ export struct RequestDock {
 
   build() {
     if (this.current() !== undefined) {
-      if (this.inSheet) {
+      if (this.flat) {
+        Column() {
+          this.DockBody();
+        }
+        .width('100%');
+      } else if (this.inSheet) {
         Column() {
           this.DockBody();
         }

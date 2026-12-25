@@ -4484,6 +4484,10 @@ export class AppStore {
     this.ensureSubagentReads().follow(summary);
   }
 
+  refreshSubagentDetail(summary: SessionSummary): void {
+    this.ensureSubagentReads().refresh(summary);
+  }
+
   cancelPendingSubagentRead(fullSessionId: string): void {
     this.subagentReads?.cancelPending(fullSessionId);
   }
@@ -10065,6 +10069,7 @@ export class AppStore {
         this.hostDeviceIds.delete(id);
         this.botScreensByHost.get(id)?.disconnected();
         this.deviceListWatchersByHost.get(id)?.disconnected();
+        this.subagentReads?.clearHost(id);
         this.clearHostPairingRequests(id);
         this.markHostUpdateDisconnected(id);
         this.stopHostLoadTimerOnly(id);
@@ -10076,6 +10081,7 @@ export class AppStore {
         if (this.connections.get(id) !== link || signal === 'connected') return;
         this.botScreensByHost.get(id)?.disconnected();
         this.deviceListWatchersByHost.get(id)?.disconnected();
+        this.subagentReads?.clearHost(id);
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -10196,6 +10202,7 @@ export class AppStore {
       if (resumed) deviceListWatcher.resumed();
       else deviceListWatcher.reconnected();
     }
+    this.subagentReads?.clearHost(host.id);
     new Set(this.swarmFollowers.values()).forEach((coordinator: string): void => {
       if (coordinator.startsWith(host.id + '/')) void this.watchSwarm(coordinator);
     });

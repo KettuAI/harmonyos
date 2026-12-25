@@ -56,7 +56,7 @@ export struct SubagentInfoSheet {
   @ObjectLink store: AppStore;
   @Prop sessionId: string = '';
   @Prop session: SessionSummary | undefined = undefined;
-  @Prop thread: SessionThread = { sessionId: '', entries: [], queuedMessages: [] };
+  @Prop @Watch('onThreadChanged') thread: SessionThread = { sessionId: '', entries: [], queuedMessages: [] };
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop isDark: boolean = false;
@@ -83,6 +83,12 @@ export struct SubagentInfoSheet {
     this.alive = false;
     clearTimeout(this.cacheTimer);
     this.cacheTimer = -1;
+  }
+
+  onThreadChanged(): void {
+    if (!this.alive) return;
+    this.nowMs = Date.now();
+    this.scheduleCacheTick();
   }
 
   private t(en: string, zh: string): string {

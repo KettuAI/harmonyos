@@ -129,7 +129,7 @@ function subSessionKindFacts(
       ? (store.agentNameForHost(starter.hostId, starter.agentId) || starter.agentName)
       : '';
     if (agentName.length > 0) {
-      out.push(copy.startedByAgent.replace('{agent}', agentName));
+      out.push(copy.startedByAgent.replace('{agent}', (): string => agentName));
     }
     if (detail?.ownMode !== undefined && detail.ownMode.length > 0) {
       out.push(detail.ownMode);
@@ -793,10 +793,11 @@ struct SubSessionNeedCard {
   onSelectSession: (fullSessionId: string) => void = () => {};
 
   @State private nowMs: number = Date.now();
-  @State private statusRowWidth: number = 0;
   private tickTimer: number = -1;
+  private watchedId: string = '';
 
   aboutToAppear(): void {
+    this.watchedId = this.summary.id;
     this.store.followSubagentDetail(this.summary);
     this.store.refreshPendingAsks();
     this.tickTimer = setInterval((): void => {
@@ -807,11 +808,22 @@ struct SubSessionNeedCard {
   aboutToDisappear(): void {
     clearInterval(this.tickTimer);
     this.tickTimer = -1;
-    this.store.cancelPendingSubagentRead(this.summary.id);
+    if (this.watchedId.length > 0) {
+      this.store.cancelPendingSubagentRead(this.watchedId);
+      this.watchedId = '';
+    }
   }
 
   onSummaryChanged(): void {
-    this.store.followSubagentDetail(this.summary);
+    if (this.watchedId !== this.summary.id) {
+      if (this.watchedId.length > 0) {
+        this.store.cancelPendingSubagentRead(this.watchedId);
+      }
+      this.watchedId = this.summary.id;
+      this.store.followSubagentDetail(this.summary);
+    } else {
+      this.store.refreshSubagentDetail(this.summary);
+    }
     this.store.refreshPendingAsks();
   }
 
@@ -855,6 +867,33 @@ struct SubSessionNeedCard {
     return undefined;
   }
 
+  private title(): string {
+    if (this.swarmMember() !== undefined && this.swarmMember()!.name.length > 0) {
+      return this.swarmMember()!.name;
+    }
+    const copy = sessionStrings(this.strings.language);
+    return subagentDisplayTitle(this.summary, copy.subagent, copy.newSessionFallback);
+  }
+
+  private spokenHeader(): string {
+    const lang = this.strings.language;
+    const sep = lang === 'zh-CN' ? '，' : ', ';
+    const ran = this.ran();
+    const modelSpoken = ran !== null
+      ? [modelLine(ran.words), ran.effort].filter((p: string): boolean => p.length > 0).join(' ')
+      : '';
+    const agentName = this.store.agentNameForHost(this.summary.hostId, this.summary.agentId) || this.summary.agentName;
+    const parts: string[] = [
+      this.title(),
+      agentName,
+      modelSpoken,
+      subagentStateWord('waiting', lang),
+      formatSubagentTools(this.detail()?.tools, lang),
+      this.elapsedText(),
+    ].filter((p: string): boolean => p.length > 0);
+    return parts.join(sep);
+  }
+
   build() {
     Column({ space: 0 }) {
       // Header (tapping opens the session)
@@ -875,11 +914,7 @@ struct SubSessionNeedCard {
 
         Column({ space: 2 }) {
           if (isLargeTextScale(this.store.textSizeIndex, this.systemFontScale)) {
-            Text(subagentDisplayTitle(
-              this.summary,
-              sessionStrings(this.strings.language).subagent,
-              sessionStrings(this.strings.language).newSessionFallback,
-            ))
+            Text(this.title())
               .fontSize(scaledFont(15.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.ink)
@@ -892,11 +927,7 @@ struct SubSessionNeedCard {
             }
           } else {
             Row({ space: 8 }) {
-              Text(subagentDisplayTitle(
-                this.summary,
-                sessionStrings(this.strings.language).subagent,
-                sessionStrings(this.strings.language).newSessionFallback,
-              ))
+              Text(this.title())
                 .fontSize(scaledFont(15.5, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor(this.palette.ink)
@@ -932,6 +963,8 @@ struct SubSessionNeedCard {
       .width('100%')
       .padding({ left: 12, right: 14, top: 12, bottom: 10 })
       .alignItems(VerticalAlign.Top)
+      .accessibilityGroup(true)
+      .accessibilityText(this.spokenHeader())
       .onClick((): void => this.onSelectSession(this.summary.id));
 
       // Pending ask preview + in-place actions via shared RequestDock
@@ -952,6 +985,7 @@ struct SubSessionNeedCard {
             isDark: this.isDark,
             hideReplyInstead: true,
             inSheet: true,
+            flat: true,
             onOpenRequest: (): void => this.onSelectSession(this.summary.id),
             onAnswered: (): void => {
               this.store.markSubagentAskAnswered(this.summary.id);
@@ -1001,10 +1035,11 @@ struct SubSessionItemRow {
   onSelectSession: (fullSessionId: string) => void = () => {};
 
   @State private nowMs: number = Date.now();
-  @State private statusRowWidth: number = 0;
   private tickTimer: number = -1;
+  private watchedId: string = '';
 
   aboutToAppear(): void {
+    this.watchedId = this.summary.id;
     this.store.followSubagentDetail(this.summary);
     this.syncTimer();
   }
@@ -1012,11 +1047,22 @@ struct SubSessionItemRow {
   aboutToDisappear(): void {
     clearInterval(this.tickTimer);
     this.tickTimer = -1;
-    this.store.cancelPendingSubagentRead(this.summary.id);
+    if (this.watchedId.length > 0) {
+      this.store.cancelPendingSubagentRead(this.watchedId);
+      this.watchedId = '';
+    }
   }
 
   onSummaryChanged(): void {
-    this.store.followSubagentDetail(this.summary);
+    if (this.watchedId !== this.summary.id) {
+      if (this.watchedId.length > 0) {
+        this.store.cancelPendingSubagentRead(this.watchedId);
+      }
+      this.watchedId = this.summary.id;
+      this.store.followSubagentDetail(this.summary);
+    } else {
+      this.store.refreshSubagentDetail(this.summary);
+    }
     this.syncTimer();
   }
 
@@ -1069,6 +1115,28 @@ struct SubSessionItemRow {
     }
     const copy = sessionStrings(this.strings.language);
     return subagentDisplayTitle(this.summary, copy.subagent, copy.newSessionFallback);
+  }
+
+  private spokenLabel(): string {
+    const lang = this.strings.language;
+    const sep = lang === 'zh-CN' ? '，' : ', ';
+    const state = this.state();
+    const d = this.detail();
+    const ran = this.ran();
+    const modelSpoken = ran !== null
+      ? [modelLine(ran.words), ran.effort].filter((p: string): boolean => p.length > 0).join(' ')
+      : '';
+    const agentName = this.store.agentNameForHost(this.summary.hostId, this.summary.agentId) || this.summary.agentName;
+    const tools = formatSubagentTools(d?.tools, lang);
+    const parts: string[] = [
+      this.title(),
+      agentName,
+      modelSpoken,
+      subagentStateWord(state, lang),
+      tools,
+      this.tookText(),
+    ].filter((p: string): boolean => p.length > 0);
+    return parts.join(sep);
   }
 
   build() {
@@ -1161,6 +1229,8 @@ struct SubSessionItemRow {
     .padding({ left: 16, right: 16, top: 11, bottom: 11 })
     .alignItems(VerticalAlign.Top)
     .opacity(this.store.isHostConnected(this.summary.hostId) ? 1 : 0.45)
+    .accessibilityGroup(true)
+    .accessibilityText(this.spokenLabel())
     .stateStyles({
       pressed: {
         .backgroundColor(this.palette.hover)
@@ -1247,33 +1317,36 @@ export struct SubSessionsList {
         Column({ space: 0 }) {
           if (this.waitingChildren().length > 0) {
             this.GroupTitle(this.strings.sectionNeedsYou, this.waitingChildren().length);
-            Column({ space: 0 }) {
-              ForEach(this.waitingChildren(), (item: SessionSummary, index: number) => {
-                if (index > 0) {
-                  Row()
-                    .width('100%')
-                    .height(0.5)
-                    .backgroundColor(this.palette.line)
-                    .margin({ left: 54 });
-                }
-                SubSessionNeedCard({
-                  store: this.store,
-                  summary: item,
-                  parentSessionId: this.sessionId,
-                  palette: this.palette,
-                  strings: this.strings,
-                  isDark: this.isDark,
-                  onSelectSession: (fid: string): void => this.onSelectSession(fid),
-                });
-              }, (item: SessionSummary): string => `${item.id}:${item.updatedAt}:${item.phase}:${item.pendingRequestCount}`);
+            Column() {
+              Column({ space: 0 }) {
+                ForEach(this.waitingChildren(), (item: SessionSummary, index: number) => {
+                  if (index > 0) {
+                    Row()
+                      .width('100%')
+                      .height(0.5)
+                      .backgroundColor(this.palette.line)
+                      .margin({ left: 54 });
+                  }
+                  SubSessionNeedCard({
+                    store: this.store,
+                    summary: item,
+                    parentSessionId: this.sessionId,
+                    palette: this.palette,
+                    strings: this.strings,
+                    isDark: this.isDark,
+                    onSelectSession: (fid: string): void => this.onSelectSession(fid),
+                  });
+                }, (item: SessionSummary): string => `${item.id}:${item.updatedAt}:${item.phase}:${item.pendingRequestCount}`);
+              }
+              .width('100%')
+              .backgroundColor(this.palette.card)
+              .borderRadius(22)
+              .border({ width: 0.5, color: this.palette.line })
+              .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#10000000', offsetY: 4 })
+              .clip(true);
             }
             .width('100%')
-            .backgroundColor(this.palette.card)
-            .borderRadius(22)
-            .border({ width: 0.5, color: this.palette.line })
-            .shadow({ radius: 12, color: this.isDark ? '#33000000' : '#10000000', offsetY: 4 })
-            .clip(true)
-            .margin({ left: 12, right: 12 });
+            .padding({ left: 12, right: 12 });
           }
 
           if (this.runningChildren().length > 0) {

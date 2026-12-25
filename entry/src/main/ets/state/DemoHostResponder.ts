@@ -1590,6 +1590,19 @@ export class DemoHostResponder {
         createdAt: now - 1200000,
         updatedAt: now - 9000,
       },
+      {
+        id: 'sess-user-sub-parent',
+        title: 'Polish onboarding copy',
+        agentId: 'claude-code',
+        model: 'claude-sonnet-5-6',
+        projectPath: DEMO_PROJECT_HARMONY,
+        branch: 'docs/onboarding-copy',
+        status: 'ready',
+        permissionCount: 0,
+        attention: 'none',
+        createdAt: now - 1500000,
+        updatedAt: now - 25000,
+      },
     ];
   }
 
@@ -1598,6 +1611,22 @@ export class DemoHostResponder {
     const readmePending = this.readmeApprovalState === 'pending';
     const readmeApproved = this.readmeApprovalState === 'approved';
     const list: JsonObj[] = [
+      {
+        id: 'sub-user-only-run',
+        origin: 'user',
+        parentId: 'sess-user-sub-parent',
+        parentSessionId: 'sess-user-sub-parent',
+        title: 'Check error wording',
+        agentId: 'codex',
+        agentName: 'Codex',
+        model: 'gpt-5.5',
+        projectPath: DEMO_PROJECT_HARMONY,
+        status: 'running',
+        permissionCount: 0,
+        turnStartedAt: now - 62000,
+        createdAt: now - 90000,
+        updatedAt: now - 4000,
+      },
       {
         id: 'sub-plan-search',
         origin: 'subagent',
