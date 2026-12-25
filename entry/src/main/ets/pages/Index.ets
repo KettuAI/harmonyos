@@ -15,6 +15,7 @@ import {
   isQuietTurnNotice,
   permissionNotice,
   planExternalSession,
+  rejectOnceFirst,
   resolveAdaptiveLayout,
   resolvedColorModeIsDark,
   resolveThemeColorModePolicy,
@@ -165,7 +166,6 @@ import { HostHarnessesPage } from './HostHarnessesPage';
 import { HostLoadPage } from './HostLoadPage';
 import { HostMemoryPage } from './HostMemoryPage';
 import { HostNotificationsSettingsPage } from './HostNotificationsSettingsPage';
-import { HostOwnRelayPage } from './HostOwnRelayPage';
 import { HostPluginsSettingsPage } from './HostPluginsSettingsPage';
 import { HostRemoteActivityPage } from './HostRemoteActivityPage';
 import { HostReportPage } from './HostReportPage';
@@ -244,7 +244,6 @@ type NavRouteKind =
   | 'host_harnesses'
   | 'host_general'
   | 'host_sharing'
-  | 'host_own_relay'
   | 'host_plugins'
   | 'host_remote_activity'
   | 'host_notifications'
@@ -385,6 +384,8 @@ struct Index {
   @State settingsTrail: YouSubPage[] = [];
   @State settingsNotifHostId: string = '';
   private readonly settingsScroll: SettingsScroll<YouSubPage> = new SettingsScroll<YouSubPage>();
+  /** Where each opened computer's page was left, by its route. */
+  private readonly hostViewScroll: SettingsScroll<number> = new SettingsScroll<number>();
   @State hostsRemoteAccessHostId: string = '';
   // Folds to one glass circle while scrolling down; unfolds at the top or when tapped.
   @State dockExpanded: boolean = true;
@@ -666,6 +667,7 @@ struct Index {
 
   private clearRoutes(): void {
     this.navStack = [];
+    this.hostViewScroll.clear();
     this.store.closeSession();
     this.activeBotHostId = '';
     this.activeBotId = '';
@@ -980,7 +982,6 @@ struct Index {
     else if (dest === 'agents') kind = 'host_agents';
     else if (dest === 'harnesses') kind = 'host_harnesses';
     else if (dest === 'sharing') kind = 'host_sharing';
-    else if (dest === 'ownRelay') kind = 'host_own_relay';
     else if (dest === 'plugins') kind = 'host_plugins';
     else if (dest === 'remote') kind = 'host_remote_activity';
     else if (dest === 'notifications') kind = 'host_notifications';
@@ -1852,8 +1853,9 @@ struct Index {
     options: PermissionOption[],
     allow: boolean,
   ): PermissionOption | undefined {
-    for (let i = 0; i < options.length; i++) {
-      const opt = options[i];
+    const ordered = rejectOnceFirst(options);
+    for (let i = 0; i < ordered.length; i++) {
+      const opt = ordered[i];
       const kind = (opt.kind ?? '').toLowerCase();
       if (allow && (kind === 'allow_once' || kind === 'allow' || opt.tone === 'primary')) {
         return opt;
@@ -2253,6 +2255,8 @@ struct Index {
       HostViewPage({
         store: this.store,
         hostId: route.hostId ?? '',
+        routeId: route.id,
+        scroll: this.hostViewScroll,
         palette: this.palette(),
         isDark: this.isDark(),
         strings: this.strings(),
@@ -2370,15 +2374,6 @@ struct Index {
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
       });
-    } else if (route.kind === 'host_own_relay') {
-      HostOwnRelayPage({
-        store: this.store,
-        hostId: route.hostId ?? '',
-        palette: this.palette(),
-        isDark: this.isDark(),
-        strings: this.strings(),
-        onBack: (): void => { this.popRoute(); },
-      });
     } else if (route.kind === 'host_plugins') {
       HostPluginsSettingsPage({
         store: this.store,
@@ -2397,7 +2392,6 @@ struct Index {
         isDark: this.isDark(),
         strings: this.strings(),
         onBack: (): void => { this.popRoute(); },
-        onOpenOwnRelay: (): void => this.openHostManage(route.hostId ?? '', 'ownRelay'),
       });
     } else if (route.kind === 'host_notifications') {
       HostNotificationsSettingsPage({

@@ -186,8 +186,8 @@ test('HostFolderPath handles macOS /Volumes, Windows drives sentinel & UNC, Linu
 test('HostAdminModels validates diagnostics, own relay, cloudflare, plugins, compact, and notifications', () => {
   assert.equal(formatRecordingElapsed(1000, 66000), '01:05');
   assert.equal(formatRecordingElapsed(0, 3665000), '1:01:05');
-  assert.equal(isHostVerboseActive({ verboseUntil: 10000 }, 5000), true);
-  assert.equal(hostVerboseHoursLeft({ verboseUntil: 7200001 }, 1), 2);
+  assert.equal(isHostVerboseActive(10000, 5000), true);
+  assert.equal(hostVerboseHoursLeft(7200001, 1), 2);
   assert.deepEqual(hostDebugSummaryPorts({ cdpPort: 9222, inspectors: [9229, 9222] }), [9222, 9229]);
 
   assert.equal(ownRelayUrlProblem('https://relay.example.com'), undefined);
