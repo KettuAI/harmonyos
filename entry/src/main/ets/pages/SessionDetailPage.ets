@@ -2329,6 +2329,9 @@ export struct SessionDetailPage {
               this.geometry = geometry;
             },
           });
+        } else if (this.botWork !== undefined) {
+          // No bar, as when the app starts with the computer away: the strip keeps clear of the screen's edge.
+          Column().width('100%').height(this.bottomInset);
         }
       }.width('100%').height('100%').backgroundColor(this.palette.app)
         .onTouch((event: TouchEvent): void => {

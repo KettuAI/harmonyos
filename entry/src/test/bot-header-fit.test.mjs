@@ -51,3 +51,10 @@ test('the strip for running tasks makes room for the keyboard', () => {
   const page = readFileSync(at('pages/SessionDetailPage.ets'), 'utf8');
   assert.ok(page.includes('if (this.botWork !== undefined && !this.keyboardUp) {'));
 });
+
+test('without any bar the strip keeps clear of the edge of the screen', () => {
+  const page = readFileSync(at('pages/SessionDetailPage.ets'), 'utf8');
+  const last = page.lastIndexOf('} else if (this.botWork !== undefined) {');
+  assert.ok(last > page.indexOf('BotLiveWorkStrip({'));
+  assert.ok(page.slice(last, last + 260).includes('.height(this.bottomInset)'));
+});
