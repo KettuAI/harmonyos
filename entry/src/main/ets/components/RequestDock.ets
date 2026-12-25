@@ -79,7 +79,7 @@ import type {
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import type { AppStore } from '../state/AppStore';
-import { KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
+import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -147,6 +147,7 @@ export struct RequestDock {
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
   @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   /** How these requests came to stand here; read once, when the dock comes up. */
   arrival: DockEntry = 'asked';
   private lastRequestId: string = '';
@@ -154,7 +155,7 @@ export struct RequestDock {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const req = this.current();
-    if (waits && req !== undefined) {
+    if (waits && !this.pause.isOpening && req !== undefined) {
       showSwitchedTitle(this.getUIContext(), this.headlineFor(req), this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -173,8 +174,11 @@ export struct RequestDock {
   aboutToAppear(): void {
     this.lastSessionId = this.sessionId;
     this.syncActiveRequestState();
-    this.pause.comeUp(this.arrival, this.keyboardUp);
-    this.pauseIfMoved();
+    this.pause.setActive(this.hostForeground);
+    if (!this.inSheet) {
+      this.pause.comeUp(this.arrival, this.keyboardUp);
+      this.pauseIfMoved();
+    }
   }
 
   aboutToDisappear(): void {
@@ -185,9 +189,20 @@ export struct RequestDock {
     if (!this.keyboardUp) this.pause.keyboardGone();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
+  private waitsAfterOwnAnswer(req: OpenRequest): boolean {
+    return req.kind === 'decision' || req.kind === 'bot_work_request' || req.kind === 'bot_delivery' ||
+      req.kind === 'bot_change' || req.kind === 'bot_target_access' || req.kind === 'bot_ssh_access' ||
+      req.kind === 'bot_channel_reply';
+  }
+
   private pauseIfMoved(): void {
+    if (this.inSheet) return;
     const req = this.current();
-    this.pause.show(req === undefined ? undefined : askedRequestOf(this.sessionId, req));
+    this.pause.show(req === undefined ? undefined : askedRequestOf(this.sessionId, req, this.waitsAfterOwnAnswer(req)));
   }
 
   onRequestsChanged(): void {
@@ -199,7 +214,7 @@ export struct RequestDock {
     }
     if (this.sessionId !== this.lastSessionId) {
       this.lastSessionId = this.sessionId;
-      this.pause.choose();
+      if (!this.inSheet) this.pause.leave();
     }
     this.activeIndex = pagerIndex(
       this.requests.map((r: OpenRequest): string => r.id), this.lastRequestId, this.activeIndex);
@@ -248,7 +263,9 @@ export struct RequestDock {
   }
 
   private setTargetOpen(open: boolean): void {
+    const wasOpen = this.targetOpen();
     this.openedKey = open ? this.targetKey() : '';
+    if (open && !wasOpen) this.pause.reveal();
   }
 
   /** What an answer that allows does now. A panel has no card beside it that could be in sight. */

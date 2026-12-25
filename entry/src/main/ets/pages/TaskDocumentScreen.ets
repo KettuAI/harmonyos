@@ -4,6 +4,7 @@
 // Ported 1:1 from Kettu for iOS TaskDocumentScreen.swift.
 
 import {
+  AnswerPause,
   diffPlanLines,
   parseMarkdown,
   planDiffStats,
@@ -15,12 +16,15 @@ import type {
   PlanDiffStats,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
+import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
   formatRelativeTimestamp,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { ANSWER_WAIT_OPACITY } from '../components/AnswerSwitch';
 import { KettuIcon } from '../components/KettuIcon';
 import { MarkdownText } from '../components/MarkdownText';
 import { TurnDots } from '../components/TurnDots';
@@ -34,7 +38,7 @@ export struct TaskDocumentScreen {
   @Prop artifactId: string = '';
   @Prop version: number = 1;
   @Prop docTitle: string = '';
-  @Prop reviewRoundId: string = '';
+  @Prop @Watch('onReviewRoundChanged') reviewRoundId: string = '';
   @Prop topInset: number = 0;
   @Prop bottomInset: number = 0;
   @Prop textSizeIndex: number = 2;
@@ -53,9 +57,33 @@ export struct TaskDocumentScreen {
   @State reviewNote: string = '';
   @State submitting: boolean = false;
   @State errorText: string = '';
+  /** Newly opened review bar waits a moment before taking taps; see `AnswerPause`. */
+  @State answersWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+  });
 
   aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
+    this.onReviewRoundChanged();
     void this.loadAll();
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
+  onReviewRoundChanged(): void {
+    if (this.reviewRoundId.length > 0 && this.taskId.length > 0) {
+      this.pause.show({ key: `${this.hostId}/${this.taskId}/${this.reviewRoundId}`, answers: [] });
+    } else {
+      this.pause.show(undefined);
+    }
   }
 
   private async loadAll(): Promise<void> {
@@ -93,7 +121,7 @@ export struct TaskDocumentScreen {
   }
 
   private async submitReview(approve: boolean): Promise<void> {
-    if (this.submitting || this.reviewRoundId.length === 0 || this.taskId.length === 0) return;
+    if (this.submitting || this.answersWait || this.reviewRoundId.length === 0 || this.taskId.length === 0) return;
     this.submitting = true;
     this.errorText = '';
     try {
@@ -427,7 +455,7 @@ export struct TaskDocumentScreen {
           .layoutWeight(1)
           .borderRadius(11)
           .backgroundColor(this.palette.subtle)
-          .enabled(!this.submitting)
+          .enabled(!this.submitting && !this.answersWait)
           .onClick((): void => { void this.submitReview(false); });
 
           Button({ type: ButtonType.Normal }) {
@@ -445,10 +473,11 @@ export struct TaskDocumentScreen {
           .layoutWeight(1.3)
           .borderRadius(11)
           .backgroundColor(this.palette.control)
-          .enabled(!this.submitting)
+          .enabled(!this.submitting && !this.answersWait)
           .onClick((): void => { void this.submitReview(true); });
         }
-        .width('100%');
+        .width('100%')
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1);
       }
       .width('100%')
       .padding(12)

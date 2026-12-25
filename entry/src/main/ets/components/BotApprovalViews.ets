@@ -12,7 +12,7 @@ import {
 } from '@kettu/kit';
 import type { AllowStep, AskedRequest, BotRequest, DockEntry, PermissionRequest } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
+import { HOST_FOREGROUND_KEY, KEYBOARD_UP_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { PendingBotAsk, WaitingBotWorkItem } from '../state/BotHelpers';
 import type { ThemePalette } from '../theme/Palette';
@@ -49,10 +49,11 @@ export struct BotNeedsApprovalCard {
   /** The request shown took the place of one handled elsewhere a moment ago; see `AnswerPause`. */
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   private shownId: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
-    if (waits) {
+    if (waits && !this.pause.isOpening) {
       showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -61,11 +62,16 @@ export struct BotNeedsApprovalCard {
   onOpenSession: (fullSessionId: string) => void = () => {};
 
   aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
     this.onItemsChanged();
   }
 
   aboutToDisappear(): void {
     this.pause.dispose();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
   }
 
   /** Stays on the item shown while the list around it changes. */
@@ -106,7 +112,9 @@ export struct BotNeedsApprovalCard {
 
   private setOpen(open: boolean): void {
     const permission = this.currentAsk()?.permission;
+    const wasOpen = permission !== undefined && this.isOpen(permission);
     this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+    if (open && !wasOpen) this.pause.reveal();
   }
 
   /** Until the whole request can be read here, the button opens the session instead. */
@@ -360,13 +368,14 @@ export struct BotWorkApprovalDock {
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
   @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   /** How these requests came to stand here; read once, when the dock comes up. */
   arrival: DockEntry = 'asked';
   private shownId: string = '';
   private shownBot: string = '';
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
-    if (waits) {
+    if (waits && !this.pause.isOpening) {
       showSwitchedTitle(this.getUIContext(), this.currentAsk()?.headline ?? '', this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -376,6 +385,7 @@ export struct BotWorkApprovalDock {
   onReplyInstead: () => void = () => {};
 
   aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
     this.pause.comeUp(this.arrival, this.keyboardUp);
     this.onItemsChanged();
   }
@@ -388,12 +398,16 @@ export struct BotWorkApprovalDock {
     if (!this.keyboardUp) this.pause.keyboardGone();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   /** Stays on the item shown while the list around it changes. */
   onItemsChanged(): void {
     const first = this.items[0];
     const bot = first === undefined ? '' : `${first.homeHostId}/${first.botId}`;
     // The chat of another Bot was opened in place of this one.
-    if (this.shownBot.length > 0 && bot.length > 0 && bot !== this.shownBot) this.pause.choose();
+    if (this.shownBot.length > 0 && bot.length > 0 && bot !== this.shownBot) this.pause.leave();
     this.shownBot = bot;
     this.selectedIndex = pagerIndex(
       this.items.map((it: WaitingBotWorkItem): string => it.id), this.shownId, this.selectedIndex);
@@ -435,7 +449,9 @@ export struct BotWorkApprovalDock {
 
   private setOpen(open: boolean): void {
     const permission = this.currentAsk()?.permission;
+    const wasOpen = permission !== undefined && this.isOpen(permission);
     this.openedKey = open && permission !== undefined ? permissionOpenKey(permission) : '';
+    if (open && !wasOpen) this.pause.reveal();
   }
 
   private allowStep(ask: PendingBotAsk): AllowStep {

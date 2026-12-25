@@ -37,6 +37,7 @@ import {
   resolveHomeMessagePrimary,
   resolveHomeMessageSentFeedback,
   sendAnswer,
+  taskNeedKey,
 } from '@kettu/kit';
 import type {
   AgentInboxAnswer,
@@ -63,6 +64,7 @@ import type {
   ReviewView,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem } from '../state/RequestStore';
 import { discardQuestion } from '../state/WorktreeQuestions';
@@ -171,10 +173,11 @@ export struct OverviewDetailPage {
   /** What the page shows began to ask something else by itself a moment ago; see `AnswerPause`. */
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.view.item;
-    if (waits && item !== undefined) {
+    if (waits && !this.pause.isOpening && item !== undefined) {
       showSwitchedTitle(this.getUIContext(), reviewItemTitle(item, this.lang), this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -183,6 +186,7 @@ export struct OverviewDetailPage {
   aboutToAppear(): void {
     this.desk.open(this.rowId, this.queueItems());
     this.view = this.desk.view;
+    this.pause.setActive(this.hostForeground);
     this.pause.show(this.askedNow());
     this.syncDraftForActiveItem();
   }
@@ -192,11 +196,22 @@ export struct OverviewDetailPage {
     this.pause.dispose();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   private askedNow(): AskedRequest | undefined {
     const item = this.view.item;
     if (item === undefined) return undefined;
     const need = item.needItem;
     if (need?.request !== undefined) return askedRequestOf(need.sessionId ?? need.id, need.request);
+    if (need?.task !== undefined) {
+      const view = this.store.taskViewFor(need.hostId, need.task.id);
+      const stepNeed = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+      if (stepNeed !== undefined) {
+        return { key: `${need.id}\n${taskNeedKey(stepNeed)}`, answers: [], loading: false };
+      }
+    }
     const id = reviewItemAnswerId(item);
     const name = item.botRequest?.id ?? item.inboxItem?.id ?? '';
     return { key: id.length > 0 ? id : item.key, answers: [name], loading: id.length === 0 };
@@ -205,7 +220,11 @@ export struct OverviewDetailPage {
   onTargetChanged(): void {
     if (this.rowId === this.desk.key) return;
     this.desk.open(this.rowId, this.queueItems());
-    this.showDesk(true);
+    this.pause.leave();
+    this.showDesk(false);
+    this.contextSheetOpen = false;
+    this.compareDecision = null;
+    this.syncDraftForActiveItem();
   }
 
   /** Several changes made at once are read once. */
@@ -394,6 +413,12 @@ export struct OverviewDetailPage {
     return this.openedKey === permissionOpenKey(perm);
   }
 
+  private setTargetOpen(perm: PermissionRequest, open: boolean): void {
+    const wasOpen = this.targetOpen(perm);
+    this.openedKey = open ? permissionOpenKey(perm) : '';
+    if (open && !wasOpen) this.pause.reveal();
+  }
+
   private allowStep(perm: PermissionRequest): AllowStep {
     return boxAllowStep(perm, this.targetOpen(perm), false);
   }
@@ -425,7 +450,7 @@ export struct OverviewDetailPage {
     const isDeny = option.tone === 'danger' || option.kind === 'reject_once' || option.kind === 'reject_always';
     if (option.optionId !== batchDenyOption(perm)?.optionId && this.allowStep(perm) !== 'now') {
       this.submitting = false;
-      this.openedKey = permissionOpenKey(perm);
+      this.setTargetOpen(perm, true);
       return;
     }
     try {
@@ -1329,7 +1354,7 @@ export struct OverviewDetailPage {
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.textStep(),
-          onOpenChange: (open: boolean): void => { this.openedKey = open ? permissionOpenKey(perm) : ''; },
+          onOpenChange: (open: boolean): void => this.setTargetOpen(perm, open),
         });
         if (need.folder.length > 0) {
           this.FactRow(overviewStrings(this.lang).detailFactDirectory, need.folder, true);
@@ -1822,7 +1847,7 @@ export struct OverviewDetailPage {
       return;
     }
     if (id === 'open') {
-      if (this.allowStep(perm) !== 'elsewhere') this.openedKey = permissionOpenKey(perm);
+      if (this.allowStep(perm) !== 'elsewhere') this.setTargetOpen(perm, true);
       else if (need.sessionId !== undefined) this.onOpenSession(need.sessionId);
       return;
     }
