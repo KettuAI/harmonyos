@@ -420,6 +420,11 @@ export interface HostSettingsDiagnosticsPatch {
   verboseUntil?: number | null;
 }
 
+export interface HostSettingsAgentPatch {
+  uninstalled?: boolean;
+  enabled?: boolean;
+}
+
 export interface HostSettingsPatch {
   general?: HostSettingsGeneralPatch;
   proxy?: HostSettingsProxyPatch;
@@ -427,6 +432,7 @@ export interface HostSettingsPatch {
   terminal?: HostSettingsTerminalPatch;
   updates?: HostSettingsUpdatesPatch;
   remote?: HostSettingsRemotePatch;
+  agents?: Record<string, HostSettingsAgentPatch>;
   /** Replaces the whole list. */
   disabledAgents?: string[];
   /** By agent; null goes back to the agent's own. */
@@ -1368,6 +1374,8 @@ export interface ProviderModel {
   name?: string;
   enabled: boolean;
   contextWindow?: number;
+  /** Codex runs the model with a context length of its own instead. */
+  codexKeepsWindow?: boolean;
   maxOutput?: number;
   pricing?: ProviderPricing;
   capabilities?: ProviderCapabilities;

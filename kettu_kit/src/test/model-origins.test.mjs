@@ -116,6 +116,9 @@ test('names a model of a provider kept by its value', () => {
     'Magpie · p1.example.com · workbuddy · MiniMax-M4');
   assert.equal(line('p9', 'glm-5', [magpie]), 'p9 · glm-5');
   assert.equal(readProviderModels(magpie, magpie.models, [])[0].size, '1M');
+  const kept = provider('p4', 'Relay', [{ id: 'gpt-6.3-astra', contextWindow: 1050000, codexKeepsWindow: true }]);
+  const size = (agentId) => readProviderModels(kept, kept.models, [], agentId)[0].size;
+  assert.deepEqual([size('codex~work'), size('claude-code')], ['', '1.1M']);
   const own = [{ value: 'claude-opus-5-6', name: 'Claude Opus 5.6' }];
   assert.equal(modelWords(encodeProviderModelChoice('p3', 'claude-opus-5-6'), own,
     [provider('p3', 'Proxy', [{ id: 'claude-opus-5-6' }])]).name, 'Claude Opus 5.6');

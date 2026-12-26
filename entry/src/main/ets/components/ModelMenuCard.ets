@@ -296,7 +296,8 @@ export struct ModelMenuCard {
     protocol: ProviderProtocol | undefined,
     models: ProviderModel[],
   ): ModelDraft[] {
-    return readProviderModels(provider, models, this.modelOption()?.choices ?? []).map((model: ReadModel): ModelDraft => {
+    const own = this.modelOption()?.choices ?? [];
+    return readProviderModels(provider, models, own, this.agentId).map((model: ReadModel): ModelDraft => {
       const view: SessionProviderView = protocol !== undefined
         ? { providerId: provider.id, model: model.modelId, protocol }
         : { providerId: provider.id, model: model.modelId };
