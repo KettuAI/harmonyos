@@ -23,6 +23,7 @@ import {
 } from './MediaReferences';
 import type { MarkdownAlertKind, MathFenceMarker, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
+import { ReplyCard } from './ReplyCard';
 import type { ThreadRefPart } from './ThreadRefs';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -46,7 +47,7 @@ export interface MarkdownSpan {
 }
 
 export interface MarkdownBlock {
-  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule';
+  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule' | 'card_note' | 'card_on_computer';
   spans: MarkdownSpan[];
   marker?: string;
   level?: number;
@@ -69,12 +70,13 @@ export interface MarkdownBlock {
 export interface ParseMarkdownOptions {
   streaming?: boolean;
   formulasBefore?: number;
+  allowReplyCards?: boolean;
 }
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*(.*)$/;
 const HEADING_RE = /^\s{0,3}(#{1,6})(?:\s+(.*)|\s*)$/;
 const RULE_RE = /^\s{0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
-const TABLE_RULE_RE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+const TABLE_RULE_RE = /^\s*(?:\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?|\|\s*:?-{3,}:?\s*\|?|:?-{3,}:?\s*\|)\s*$/;
 const LIST_RE = /^(\s*)([-+*]|\d{1,9}[.)])(?:\s+(?:\[([ xX])\]\s+)?(.*)|\s*)$/;
 const ORDERED_ITEM_RE = /^\d{1,9}[.)](?:[ \t]|$)/;
 const LINK_DEF_RE = /^ {0,3}\[([^\]\n]+)\]:[ \t]*(\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/;
@@ -1045,6 +1047,7 @@ interface ActiveListContext {
 
 export function parseMarkdown(value: string, options?: ParseMarkdownOptions): MarkdownBlock[] {
   const streaming = options?.streaming === true;
+  const allowReplyCards = options?.allowReplyCards !== false;
   const withSvg = prepareInlineSvgMarkup(value.replace(/\r\n?/g, '\n'), streaming);
   const withMath = prepareMathMarkup(withSvg, streaming);
   const normalized = prepareSpacedMarkdownLinks(withMath);
@@ -1126,6 +1129,47 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
           break;
         }
         body.push(fenceIndent > 0 ? stripLeadingIndent(nextLine, fenceIndent) : nextLine);
+      }
+      if (allowReplyCards && fenceInfo.card !== undefined) {
+        const done = fenceClosed || !streaming;
+        const card = ReplyCard.parse(fenceInfo.card, body.join('\n'), done);
+        const cardMd = card.markdown(false);
+        const cardListDepth = fenceInList && activeList !== undefined ? activeList.level + 1 : undefined;
+        if (cardMd.length > 0) {
+          const inner = parseMarkdown(cardMd, {
+            streaming: !done,
+            formulasBefore: formulaCounter,
+            allowReplyCards: false,
+          });
+          for (let i = 0; i < inner.length; i++) {
+            const innerBlock = inner[i];
+            if (innerBlock.equationNumber !== undefined) {
+              formulaCounter = Math.max(formulaCounter, innerBlock.equationNumber);
+            }
+            if (cardListDepth !== undefined) {
+              if (innerBlock.kind === 'list') {
+                innerBlock.level = Math.min(5, (innerBlock.level ?? 0) + cardListDepth);
+              } else {
+                innerBlock.listDepth = cardListDepth;
+              }
+            }
+            blocks.push(innerBlock);
+          }
+        }
+        if (card.type === 'app') {
+          const appBlock: MarkdownBlock = { kind: 'card_on_computer', spans: [] };
+          if (cardListDepth !== undefined) appBlock.listDepth = cardListDepth;
+          blocks.push(appBlock);
+        }
+        if (card.note !== null) {
+          const noteBlock: MarkdownBlock = {
+            kind: 'card_note',
+            spans: [{ text: card.note, style: 'plain' }],
+          };
+          if (cardListDepth !== undefined) noteBlock.listDepth = cardListDepth;
+          blocks.push(noteBlock);
+        }
+        continue;
       }
       const langLower = (fenceInfo.language ?? '').toLowerCase();
       const codeBlock: MarkdownBlock = {
