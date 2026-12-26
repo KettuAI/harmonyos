@@ -314,6 +314,7 @@ interface SessionStrings {
   exportSaveAction: string;
   exportCopiedToast: string;
   exportSavedToast: string;
+  cardOpenOnComputer: string;
   delegateAction: string;
   delegateTitle: string;
   delegateComputerLabel: string;
@@ -611,6 +612,7 @@ const EN: SessionStrings = {
   exportSaveAction: 'Save file',
   exportCopiedToast: 'Conversation copied',
   exportSavedToast: 'Saved to {path}',
+  cardOpenOnComputer: 'Open on your computer to use this.',
   delegateAction: 'Continue on another computer…',
   delegateTitle: 'Continue on another computer',
   delegateComputerLabel: 'Computer',
@@ -901,6 +903,7 @@ const ZH: SessionStrings = {
   exportSaveAction: '保存文件',
   exportCopiedToast: '已复制会话内容',
   exportSavedToast: '已保存到 {path}',
+  cardOpenOnComputer: '在电脑上打开才能操作。',
   delegateAction: '在另一台电脑继续…',
   delegateTitle: '在另一台电脑继续',
   delegateComputerLabel: '电脑',

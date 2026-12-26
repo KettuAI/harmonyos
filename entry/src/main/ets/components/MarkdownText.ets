@@ -708,6 +708,7 @@ export struct MarkdownText {
     if (this.user) {
       return block.kind === 'heading' ? 10 : 6;
     }
+    if (block.kind === 'card_on_computer' || block.kind === 'card_note') return 8;
     const em = scaledFont(16, this.textSizeIndex);
     if (block.kind === 'heading') return Math.round(em * 1.1);
     if (prev.kind === 'heading') return Math.round(em * 0.4);
@@ -745,7 +746,7 @@ export struct MarkdownText {
       const widthBucket = mathWidthBucket(containerW);
       return `|D:${streamTag}:${copiedTag}:${widthBucket}:${key}:${part}`;
     }
-    if (block.kind === 'code' || block.kind === 'rule') return '';
+    if (block.kind === 'code' || block.kind === 'rule' || block.kind === 'card_note' || block.kind === 'card_on_computer') return '';
     if (block.kind === 'table' && block.rows !== undefined) {
       let token = '';
       for (let r = 0; r < block.rows.length; r++) {
@@ -796,7 +797,8 @@ export struct MarkdownText {
     const prevKind = index > 0 ? this.blocks[index - 1].kind : 'none';
     const base = block.renderKey ?? `${index}:${block.kind}`;
     const mathTok = this.blockMathStatusToken(block) + this.blockRefToken(block);
-    return `${prevKind}|${this.user ? 'u' : this.readingFont}|${base}${mathTok}`;
+    const langTag = block.kind === 'card_on_computer' ? `|${this.language}` : '';
+    return `${prevKind}|${this.user ? 'u' : this.readingFont}|${base}${mathTok}${langTag}`;
   }
 
   private spanRenderKey(
@@ -1317,6 +1319,24 @@ export struct MarkdownText {
       .alignItems(HorizontalAlign.Start)
       .padding({ left: 12 })
       .border({ width: { left: 2 }, color: this.palette.lineStrong });
+    } else if (block.kind === 'card_on_computer') {
+      Text(sessionStrings(this.language).cardOpenOnComputer)
+        .fontFamily(this.proseFontFamily())
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .lineHeight(scaledFont(18, this.textSizeIndex))
+        .fontColor(this.palette.threadMuted)
+        .copyOption(CopyOptions.LocalDevice)
+        .width('100%')
+        .padding({ left: this.listBlockIndent(block) });
+    } else if (block.kind === 'card_note') {
+      Text(block.spans.length > 0 ? block.spans[0].text : '')
+        .fontFamily(this.proseFontFamily())
+        .fontSize(scaledFont(13, this.textSizeIndex))
+        .lineHeight(scaledFont(18, this.textSizeIndex))
+        .fontColor(this.palette.threadMuted)
+        .copyOption(CopyOptions.LocalDevice)
+        .width('100%')
+        .padding({ left: this.listBlockIndent(block) });
     } else if (block.kind === 'rule') {
       Divider().color(this.palette.line).width('100%');
     } else {

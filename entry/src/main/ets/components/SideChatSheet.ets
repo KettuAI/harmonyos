@@ -3,7 +3,7 @@
 
 import { pasteboard } from '@kit.BasicServicesKit';
 import type { SideChatAgent, SideChatEntry, SideChatView } from '@kettu/kit';
-import { parseMarkdown } from '@kettu/kit';
+import { ReplyCard, parseMarkdown } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import {
   formatAppActionFailure,
@@ -169,7 +169,7 @@ export struct SideChatSheet {
 
   private copyAnswer(entry: SideChatEntry): void {
     try {
-      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, entry.answer);
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, ReplyCard.plain(entry.answer));
       void pasteboard.getSystemPasteboard().setData(data);
       this.copiedId = entry.id;
       clearTimeout(this.copyTimer);
@@ -454,10 +454,12 @@ export struct SideChatSheet {
       // Answer body
       if (entry.answer.length > 0) {
         MarkdownText({
-          blocks: parseMarkdown(entry.answer),
+          blocks: parseMarkdown(entry.answer, { streaming: entry.status === 'answering' }),
           palette: this.palette,
           language: this.strings.language,
           textSizeIndex: this.store.textSizeIndex,
+          isDark: this.isDark,
+          streaming: entry.status === 'answering',
         });
       }
 
