@@ -187,6 +187,7 @@ export function parseProviderModel(raw: unknown): ProviderModel | undefined {
     name: optStr(o.name) ?? optStr(o.label),
     enabled: bool(o.enabled, true),
     contextWindow: optNum(o.contextWindow) ?? optNum(o.contextLength) ?? optNum(o.context),
+    codexKeepsWindow: optBool(o.codexKeepsWindow),
     maxOutput: optNum(o.maxOutput) ?? optNum(o.maxOutputTokens),
     pricing: parsePricing(o.price ?? o.pricing),
     capabilities,

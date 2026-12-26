@@ -2,7 +2,7 @@
 // account or provider it comes in through), its upstream (who serves it behind a gateway: the
 // prefix of the model ID as it is) and its name.
 
-import { decodeProviderModelChoice, providerModelDisplayName } from './AgentProviderModels';
+import { decodeProviderModelChoice, harnessIdOf, providerModelDisplayName } from './AgentProviderModels';
 import type { ConfigChoice } from './DomainModels';
 import type { HostModelProvider, ProviderModel } from './HostAdminModels';
 import { formatProviderContextTokens } from './HostAdminModels';
@@ -278,12 +278,17 @@ export function offeredProviderModels(provider: HostModelProvider): ProviderMode
   return enabled.length > 0 ? enabled : available;
 }
 
-/** `choices` are the agent's own models, whose name an unnamed model of a provider takes. */
+/**
+ * `choices` are the agent's own models, whose name an unnamed model of a provider takes. The size is
+ * the one the agent `agentId` goes by, and empty when that is not known.
+ */
 export function readProviderModels(
   provider: HostModelProvider,
   models: ProviderModel[],
   choices: ConfigChoice[],
+  agentId: string = '',
 ): ReadModel[] {
+  const codex = harnessIdOf(agentId) === 'codex';
   return models.map((model: ProviderModel): ReadModel => {
     const name = providerModelName(model, choices);
     const read: ReadModel = {
@@ -294,7 +299,7 @@ export function readProviderModels(
       sourceName: provider.name,
       sourceHint: providerAddress(provider),
       title: name,
-      size: formatProviderContextTokens(model.contextWindow),
+      size: codex && model.codexKeepsWindow === true ? '' : formatProviderContextTokens(model.contextWindow),
       about: '',
       isDefault: false,
     };

@@ -246,6 +246,20 @@ export struct HostAgentDetailPage {
     }
   }
 
+  private async confirmUninstallHarness(): Promise<void> {
+    const programErrors: string[] = [];
+    const done = await this.change(async (): Promise<void> => {
+      const err = await this.store.uninstallHostAgent(this.hostId, this.agentId);
+      if (err !== undefined && err.length > 0) programErrors.push(err);
+    });
+    this.confirmRemove = false;
+    if (!done) return;
+    if (programErrors.length > 0) {
+      showAppToast(programErrors[0], '', undefined, 'alert');
+    }
+    this.onBack();
+  }
+
   private harnessName(): string {
     return this.agent()?.harnessName ?? this.agent()?.name ?? '';
   }
@@ -807,8 +821,7 @@ export struct HostAgentDetailPage {
                           void this.change((): Promise<void> => this.store.removeHostCustomAgent(this.hostId, this.agentId))
                             .then((removed: boolean): void => { if (removed) this.onBack(); });
                         } else {
-                          void this.store.uninstallHostAgent(this.hostId, this.agentId);
-                          this.confirmRemove = false;
+                          void this.confirmUninstallHarness();
                         }
                       });
                   }.width('100%');

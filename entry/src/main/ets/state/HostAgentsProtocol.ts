@@ -186,6 +186,9 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
   const available = typeof o.available === 'boolean'
     ? o.available
     : (!missing && o.registered !== false && (pkg?.installed !== false || cli?.found === true));
+  const uninstalled = o.uninstalled === true;
+  const binaryOverride = optStr(o.binaryOverride);
+  const installedOnDisk = isHarnessInstalledFromWire(o, stateStr, missing, uninstalled, binaryOverride, pkgObj, pkg, cli);
 
   // The user's own program comes first: updating it brings the package along.
   const cliUpdate = optStr(obj(cliObj?.update)?.version);
@@ -226,7 +229,9 @@ export function parseRichAgentStatus(raw: unknown): RichAgentStatus | undefined 
     updateOnOwnPage: updateAvailable || (offered && checksOff),
     updateRoute: cliUpdate !== undefined ? 'cli' : (offered ? 'package' : undefined),
     latestVersion,
-    supportsUninstall: bool(o.supportsUninstall, pkg?.installed === true || o.custom === true),
+    supportsUninstall: typeof o.supportsUninstall === 'boolean'
+      ? o.supportsUninstall
+      : (!uninstalled && (o.custom === true || installedOnDisk)),
     supportsApiKey: bool(o.supportsApiKey, obj(o.apiKey) !== undefined),
     supportsLogout: o.canLogout === true,
     error: optStr(o.error) ?? task?.message,
@@ -241,6 +246,86 @@ export function parseRichAgentList(raw: unknown): RichAgentStatus[] {
     if (parsed !== undefined) out.push(parsed);
   }
   return out;
+}
+
+/** Matches desktop's `isHarnessInstalled` / `programHere` predicate on raw `agents.list` entries. */
+function isHarnessInstalledFromWire(
+  o: WireObject,
+  stateStr: string,
+  missing: boolean,
+  uninstalled: boolean,
+  binaryOverride: string | undefined,
+  pkgObj: WireObject | undefined,
+  pkg: AgentPackageInfo | undefined,
+  cli: AgentCliInfo | undefined,
+): boolean {
+  if (uninstalled) return false;
+  if (binaryOverride !== undefined && binaryOverride.trim().length > 0) return true;
+  const awaitsPkg = pkgObj !== undefined && pkg?.installed !== true && stateStr === 'available' &&
+    !(pkgObj.isSdk === true && cli?.found === true);
+  if (awaitsPkg) return false;
+  if (cli?.found === true) return true;
+
+  const reasonObj = obj(o.reason);
+  let reasonKind = optStr(reasonObj?.kind);
+  if (reasonKind === undefined && missing) {
+    reasonKind = stateStr === 'not-installed' ? 'not-installed' : 'needs-node';
+  }
+  const hasRelease = obj(o.release) !== undefined;
+
+  if (pkgObj !== undefined) {
+    if (pkg?.installed !== true) {
+      return hasRelease && reasonKind !== 'not-installed' && reasonKind !== 'no-version';
+    }
+    if (!missing) return true;
+    return reasonKind !== undefined && reasonKind !== 'not-installed' && reasonKind !== 'no-version';
+  }
+
+  if (!missing) {
+    if (optStr(o.binaryCommand) !== undefined && o.binaryPath === null && !hasRelease) return false;
+    return true;
+  }
+  return hasRelease && reasonKind !== undefined && reasonKind !== 'not-installed' && reasonKind !== 'no-version';
+}
+
+export interface HostUninstallAgentEntry {
+  id: string;
+  harnessId?: string;
+  registered?: boolean;
+}
+
+export interface HostHarnessUninstallOps {
+  uninstall: (harnessId: string, removeProgram: boolean) => Promise<string | undefined>;
+  removeAgent: (agentId: string) => Promise<void>;
+  markUninstalled: (harnessId: string) => Promise<void>;
+}
+
+/**
+ * Uninstalls a harness on the host in the same 3-step sequence as desktop and iOS:
+ * 1. `agents.uninstall` to remove Kettu-managed files (and optionally run the CLI uninstaller).
+ * 2. `settings.removeAgent(..., trash: false)` for every registered agent on this harness.
+ * 3. `settings.update` with `agents.<harnessId> = { uninstalled: true, enabled: false }`.
+ */
+export async function runHostHarnessUninstall(
+  harnessId: string,
+  allAgents: ReadonlyArray<HostUninstallAgentEntry>,
+  ops: HostHarnessUninstallOps,
+  removeProgram: boolean = false,
+): Promise<string | undefined> {
+  const uninstallError = await ops.uninstall(harnessId, removeProgram);
+  const registeredIds: string[] = [];
+  for (let i = 0; i < allAgents.length; i++) {
+    const candidate = allAgents[i];
+    const candidateHarness = candidate.harnessId ?? candidate.id.split('~')[0];
+    if (candidateHarness === harnessId && candidate.registered !== false && !registeredIds.includes(candidate.id)) {
+      registeredIds.push(candidate.id);
+    }
+  }
+  for (let i = 0; i < registeredIds.length; i++) {
+    await ops.removeAgent(registeredIds[i]);
+  }
+  await ops.markUninstalled(harnessId);
+  return uninstallError;
 }
 
 export function parseHostEnvironment(raw: unknown): HostEnvironmentInfo {
