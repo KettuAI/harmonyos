@@ -1101,10 +1101,11 @@ class RelayRegionStore {
   }
 
   /** The regions `relay.prefer` reports: best active regional nodes by effectiveRtt + penaltyMs,
-   * excluding regions in 15m repeated-failure cooldown unless all are cooling down. */
+   * excluding regions in 15m repeated-failure cooldown unless all are cooling down. Returns empty
+   * while the local signed list lags behind the newest seen serial so stale lists are not sent. */
   preferredRegions(): string[] {
     const list = this.list;
-    if (list === null) {
+    if (list === null || list.serial < this.serial) {
       return [];
     }
     const regionalList: RegionList = {
@@ -1476,7 +1477,8 @@ class RelayRegionStore {
       // Hold a scoped relay token while foregrounded so regional/pinned nodes and relay.prefer work immediately.
       await this.ensureRelayToken();
       const now = this.now();
-      const due = (this.lastListSuccess === null || now - this.lastListSuccess >= REGION_TIMING.check) &&
+      const staleLocal = this.list !== null && this.list.serial < this.serial;
+      const due = (this.lastListSuccess === null || staleLocal || now - this.lastListSuccess >= REGION_TIMING.check) &&
         (this.lastListAttempt === null || now - this.lastListAttempt >= REGION_TIMING.retryGap);
       if (due) {
         await this.refreshList();

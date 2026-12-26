@@ -348,6 +348,20 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
     if (patch.remote.inboxRequireConfirm !== undefined) r.inbox = { requireConfirm: patch.remote.inboxRequireConfirm };
     out.remote = r;
   }
+  if (patch.agents !== undefined) {
+    const agents: WireObject = {};
+    const ids = Object.keys(patch.agents);
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const entry = patch.agents[id];
+      if (entry === undefined) continue;
+      const encoded: WireObject = {};
+      if (entry.uninstalled !== undefined) encoded.uninstalled = entry.uninstalled;
+      if (entry.enabled !== undefined) encoded.enabled = entry.enabled;
+      agents[id] = encoded;
+    }
+    out.agents = agents;
+  }
   if (patch.disabledAgents !== undefined) out.disabledAgents = patch.disabledAgents;
   if (patch.startModes !== undefined) out.startModes = patch.startModes;
   if (patch.idleSessions !== undefined) {

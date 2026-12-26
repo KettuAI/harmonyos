@@ -173,6 +173,7 @@ import {
   HostNotificationsState,
   HostRelayCapabilities,
   HostSettings,
+  HostSettingsAgentPatch,
   HostSettingsPatch,
   HostSummary,
   HostRelay,
@@ -385,6 +386,7 @@ import {
   parseVersionFilesResult,
 } from '@kettu/kit';
 import { accountSession, accountTransport } from './AccountState';
+import { HostHarnessUninstallOps, runHostHarnessUninstall } from './HostAgentsProtocol';
 import {
   listAllAgentProviders,
   listModelProviders,
@@ -11933,10 +11935,33 @@ export class AppStore {
     await this.refreshHostAgents(hostId).catch((): void => {});
   }
 
-  async uninstallHostAgent(hostId: string, agentId: string): Promise<void> {
+  async uninstallHostAgent(
+    hostId: string,
+    agentId: string,
+    removeProgram: boolean = false,
+  ): Promise<string | undefined> {
     const client = this.requireHostClient(hostId);
-    await client.call(client.wire.uninstallAgent(agentId));
+    const allAgents = this.allAgentsByHost[hostId] ?? [];
+    const rich = this.hostRichAgents(hostId).find((a: RichAgentStatus): boolean => a.id === agentId);
+    const harnessId = rich?.harnessId ?? agentId.split('~')[0];
+    const ops: HostHarnessUninstallOps = {
+      uninstall: async (id: string, removeCli: boolean): Promise<string | undefined> => {
+        const res = await client.call(client.wire.uninstallAgent(id, removeCli));
+        return res.agentUninstallError;
+      },
+      removeAgent: async (id: string): Promise<void> => {
+        await client.call(client.wire.removeCustomAgent(id));
+      },
+      markUninstalled: async (id: string): Promise<void> => {
+        const entry: HostSettingsAgentPatch = { uninstalled: true, enabled: false };
+        const agents: Record<string, HostSettingsAgentPatch> = {};
+        agents[id] = entry;
+        await this.updateHostSettingsPatch(hostId, { agents });
+      },
+    };
+    const uninstallError = await runHostHarnessUninstall(harnessId, allAgents, ops, removeProgram);
     await this.refreshHostAgents(hostId).catch((): void => {});
+    return uninstallError;
   }
 
   async updateHostAgent(hostId: string, agentId: string): Promise<void> {

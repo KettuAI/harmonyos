@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
-import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus, takesStartMode } from '../main/ets/state/HostAgentsProtocol.ts';
+import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus, runHostHarnessUninstall, takesStartMode } from '../main/ets/state/HostAgentsProtocol.ts';
 import { encodeHostSettingsPatch, parseHostSettings, parseIdleReleaseState, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
 import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
@@ -618,4 +618,99 @@ test('detailed records are turned on and off in the settings of the computer', (
   const section = read('components/HostDiagnosticsSection.ets');
   assert.match(section, /hostSettingsByHost\[this\.hostId\]\?\.diagnostics\?\.verboseUntil/);
   assert.match(section, /canClearVerbose === true && !isHostVerboseActive/);
+});
+
+test('harness uninstall encodes agents patch, respects install state, and writes uninstalled setting', async () => {
+  assert.deepEqual(
+    encodeHostSettingsPatch({ agents: { antigravity: { uninstalled: true, enabled: false } } }),
+    { agents: { antigravity: { uninstalled: true, enabled: false } } },
+  );
+
+  // Not-installed and already-uninstalled default harnesses must not advertise supportsUninstall.
+  const notInstalled = parseRichAgentStatus({
+    id: 'antigravity',
+    name: 'Google Antigravity',
+    harnessId: 'antigravity',
+    isDefault: true,
+    registered: true,
+    uninstalled: false,
+    state: 'not-installed',
+    cli: { command: 'agy', installed: null },
+    package: null,
+    release: null,
+    binaryOverride: null,
+  });
+  assert.equal(notInstalled.supportsUninstall, false);
+
+  const alreadyUninstalled = parseRichAgentStatus({
+    id: 'codex',
+    name: 'Codex',
+    harnessId: 'codex',
+    isDefault: true,
+    registered: false,
+    uninstalled: true,
+    state: 'ready',
+    cli: { command: 'codex', installed: { path: '/usr/local/bin/codex', version: '1.0.0' } },
+  });
+  assert.equal(alreadyUninstalled.supportsUninstall, false);
+
+  const installedCli = parseRichAgentStatus({
+    id: 'codex',
+    name: 'Codex',
+    harnessId: 'codex',
+    isDefault: true,
+    registered: true,
+    uninstalled: false,
+    state: 'ready',
+    cli: { command: 'codex', installed: { path: '/usr/local/bin/codex', version: '1.0.0' } },
+  });
+  assert.equal(installedCli.supportsUninstall, true);
+
+  // LiveSessions.uninstallAgent sends removeProgram and parses program-uninstall errors.
+  const wire = new LiveSessions();
+  const req = wire.uninstallAgent('antigravity');
+  assert.deepEqual([req.method, req.params], ['agents.uninstall', { agentId: 'antigravity', removeProgram: false }]);
+  const resp = wire.receive({ type: 'response', id: req.id, result: { command: 'brew uninstall agy', error: 'cli busy' } });
+  assert.equal(resp.agentUninstallError, 'cli busy');
+
+  // Uninstall sequence calls agents.uninstall -> settings.removeAgent for registered agents -> settings.update uninstalled.
+  const steps = [];
+  const allAgents = [
+    { id: 'codex', harnessId: 'codex', registered: true },
+    { id: 'codex~work', harnessId: 'codex', registered: true },
+    { id: 'codex~off', harnessId: 'codex', registered: false },
+    { id: 'claude-code', harnessId: 'claude-code', registered: true },
+  ];
+  const err = await runHostHarnessUninstall('codex', allAgents, {
+    uninstall: async (id, removeProgram) => { steps.push(['uninstall', id, removeProgram]); return 'cli failed'; },
+    removeAgent: async (id) => { steps.push(['removeAgent', id]); },
+    markUninstalled: async (id) => { steps.push(['markUninstalled', id]); },
+  }, false);
+  assert.equal(err, 'cli failed');
+  assert.deepEqual(steps, [
+    ['uninstall', 'codex', false],
+    ['removeAgent', 'codex'],
+    ['removeAgent', 'codex~work'],
+    ['markUninstalled', 'codex'],
+  ]);
+
+  // Failing settings.update surfaces the error instead of succeeding silently.
+  await assert.rejects(
+    () => runHostHarnessUninstall('codex', allAgents, {
+      uninstall: async () => undefined,
+      removeAgent: async () => {},
+      markUninstalled: async () => { throw new Error('settings refused'); },
+    }, false),
+    /settings refused/,
+  );
+
+  // Verify AppStore.uninstallHostAgent and HostAgentDetailPage wire the flow and surface failures.
+  const read = path => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
+  const store = read('state/AppStore.ets');
+  const fnStart = store.indexOf('async uninstallHostAgent(');
+  const fnBody = store.slice(fnStart, store.indexOf('\n  }', fnStart));
+  assert.match(fnBody, /runHostHarnessUninstall/);
+  assert.match(fnBody, /uninstalled:\s*true/);
+  const page = read('pages/HostAgentDetailPage.ets');
+  assert.match(page, /this\.change\([\s\S]*?uninstallHostAgent/);
 });
