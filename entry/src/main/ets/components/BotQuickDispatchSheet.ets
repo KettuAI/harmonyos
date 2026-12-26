@@ -25,6 +25,8 @@ import type {
   NamedModelChoice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { LiveAgent } from '../state/LiveSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -41,7 +43,10 @@ import { BotEditorSheet } from './BotEditorSheet';
 import { BotProjectsSheet } from './BotProjectsSheet';
 import { ModelMenuItem, ModelNameLine } from './ComposerParts';
 import { KettuButton } from './KettuControls';
+import { ChoiceMenu } from './ChoiceMenu';
+import type { ChoiceMenuItem } from './ChoiceMenu';
 import { KettuIcon } from './KettuIcon';
+import { ToastOverlay } from './ToastOverlay';
 
 @Component
 export struct BotQuickDispatchSheet {
@@ -265,7 +270,9 @@ export struct BotQuickDispatchSheet {
       this.queuedOfflineRequest = undefined;
       this.failedRequest = request;
       const reason = (request.error ?? '').trim();
-      this.errorMessage = reason.length > 0 ? reason : botStrings(this.lang).dispatchFailedFallback;
+      this.errorMessage = reason.length > 0
+        ? friendlyErrorWords(reason, this.lang, botStrings(this.lang).dispatchFailedFallback)
+        : botStrings(this.lang).dispatchFailedFallback;
     } else {
       this.onDispatched(request);
       this.onClose();
@@ -300,7 +307,7 @@ export struct BotQuickDispatchSheet {
       const req = await this.store.dispatchBot(this.hostId, params);
       this.handleDispatchResult(req);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.submitting = false;
     }
@@ -313,20 +320,25 @@ export struct BotQuickDispatchSheet {
       const updated = await this.store.retryBotRequest(this.hostId, request.id);
       this.handleDispatchResult(updated);
     } catch (error) {
-      this.errorMessage = (error as Error).message;
+      this.errorMessage = friendlyErrorWords(error, this.lang);
     } finally {
       this.retrying = false;
     }
   }
 
+  private projectPickerMenuItems(): ChoiceMenuItem[] {
+    const activePath = this.selectedProject()?.path;
+    return this.availableProjects().map((p: BotHostProject): ChoiceMenuItem => ({
+      key: `proj-${p.path}`,
+      label: p.name,
+      selected: p.path === activePath,
+      action: (): void => { this.selectedProjectPath = p.path; },
+    }));
+  }
+
   @Builder
   private ProjectPickerMenu() {
-    Menu() {
-      ForEach(this.availableProjects(), (p: BotHostProject) => {
-        MenuItem({ content: (p.path === this.selectedProject()?.path ? '✓ ' : '') + p.name })
-          .onClick((): void => { this.selectedProjectPath = p.path; });
-      }, (p: BotHostProject): string => p.path);
-    }
+    ChoiceMenu({ items: this.projectPickerMenuItems(), lang: this.lang });
   }
 
   @Builder
@@ -387,8 +399,9 @@ export struct BotQuickDispatchSheet {
   }
 
   build() {
-    Column({ space: 0 }) {
-      // Header
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 0 }) {
+        // Header
       Row({ space: 11 }) {
         BotAvatarView({
           avatar: this.liveBot().avatar,
@@ -463,9 +476,13 @@ export struct BotQuickDispatchSheet {
                   .padding({ left: 10, right: 10, top: 6, bottom: 6 })
                   .backgroundColor(this.palette.primaryBg)
                   .borderRadius(9)
+                  .enabled(this.store.isHostConnected(this.hostId) &&
+                    !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.liveBot().id)))
+                  .opacity(this.store.isHostConnected(this.hostId) &&
+                    !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.liveBot().id)) ? 1 : 0.45)
                   .onClick((): void => {
                     if (this.store.isHostConnected(this.hostId)) {
-                      void this.store.setBotPaused(this.hostId, this.liveBot().id, false).catch(() => {});
+                      void this.store.toggleBotPausedAction(this.hostId, this.liveBot().id, false, this.lang);
                     }
                   });
               }
@@ -885,6 +902,7 @@ export struct BotQuickDispatchSheet {
             .alignItems(HorizontalAlign.Start)
             .padding({ left: 14, right: 14, top: 10, bottom: 10 });
           }
+          .width('calc(100% - 32vp)')
           .backgroundColor(this.palette.card)
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.line })
@@ -899,29 +917,26 @@ export struct BotQuickDispatchSheet {
             .width('100%');
 
           Column({ space: 0 }) {
-            Flex({ alignItems: ItemAlign.Center, justifyContent: FlexAlign.SpaceBetween, space: { main: LengthMetrics.vp(12) } }) {
+            Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(8) } }) {
               Text(botStrings(this.lang).agentAndModel)
                 .fontSize(scaledFont(14.5, this.store.textSizeIndex))
                 .fontColor(this.palette.ink)
+                .flexGrow(1)
                 .flexShrink(0);
-              Flex({ alignItems: ItemAlign.Center, space: { main: LengthMetrics.vp(4) } }) {
-                ModelNameLine({
-                  agentName: this.customModel.length > 0 ? this.pickedAgentName() : '',
-                  words: this.selectionWords(),
-                  note: this.customAgentId.length > 0 ? '' : (this.lang === 'zh-CN' ? 'Bot 默认' : 'Bot default'),
-                  textSize: scaledFont(13.5, this.store.textSizeIndex),
-                  nameColor: this.palette.ink2,
-                  originColor: this.palette.ink3,
-                }).flexShrink(1);
-                KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
-              }
-              .width('auto')
-              .flexShrink(1)
-              .bindMenu(this.AgentPickerMenu);
+              ModelNameLine({
+                agentName: this.customModel.length > 0 ? this.pickedAgentName() : '',
+                words: this.selectionWords(),
+                note: this.customAgentId.length > 0 ? '' : (this.lang === 'zh-CN' ? 'Bot 默认' : 'Bot default'),
+                textSize: scaledFont(13.5, this.store.textSizeIndex),
+                nameColor: this.palette.ink2,
+                originColor: this.palette.ink3,
+              }).flexShrink(1);
+              KettuIcon({ icon: 'chevron-right', iconSize: 12, tint: this.palette.faint }).flexShrink(0);
             }
             .width('100%')
             .constraintSize({ minHeight: 48 })
-            .padding({ left: 14, right: 14, top: 11, bottom: 11 });
+            .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+            .bindMenu(this.AgentPickerMenu);
 
             Divider().color(this.palette.lineSubtle).strokeWidth(0.5).margin({ left: 14 });
 
@@ -944,6 +959,7 @@ export struct BotQuickDispatchSheet {
             .width('100%')
             .padding({ left: 14, right: 14, top: 11, bottom: 11 });
           }
+          .width('calc(100% - 32vp)')
           .backgroundColor(this.palette.card)
           .borderRadius(18)
           .border({ width: 0.5, color: this.palette.line })
@@ -1023,5 +1039,15 @@ export struct BotQuickDispatchSheet {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+
+      ToastOverlay({
+        palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: 84,
+        language: this.lang,
+      });
+    }
+    .width('100%')
+    .height('100%');
   }
 }

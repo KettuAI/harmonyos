@@ -17,14 +17,15 @@ import {
   TERMINAL_FG,
   terminalDisplayName,
   TerminalLockMachine,
+  terminalNeedsCloseConfirm,
   TerminalOutput,
   Vt100Emulator,
 } from '@kettu/kit';
 import type { TerminalInfoFull, TerminalOutputStep } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { parseTerminalWireEvent } from '../state/TerminalProtocol';
 import type { HostWireEvent } from '../state/LiveSessions';
-import { resolveProtectedPalette } from '../theme/Palette';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { terminalDevicesCopy } from '../theme/TerminalDevicesStrings';
@@ -34,6 +35,7 @@ import {
   formatLiveCopy,
   SurfaceOperatorCard,
   SurfaceTapGuardBubble,
+  TerminalKillConfirmSheet,
 } from '../components/LiveSurfaceParts';
 import { TerminalKeyBar } from '../components/TerminalKeyBar';
 import { TurnDots } from '../components/TurnDots';
@@ -84,6 +86,7 @@ export struct TerminalPage {
   private unackedChars: number = 0;
   private sentCols: number = 0;
   private sentRows: number = 0;
+  private panStartScrollOffset: number = 0;
   private inputChain: Promise<void> = Promise.resolve();
   private unsub: HostEventUnsubscribe | null = null;
   onClose: () => void = () => {};
@@ -99,6 +102,10 @@ export struct TerminalPage {
   }
 
   onTerminalChanged(): void {
+    clearTimeout(this.resizeTimer);
+    this.resizeTimer = -1;
+    this.sentCols = 0;
+    this.sentRows = 0;
     this.info = this.initialInfo;
     this.tapGuardOpen = false;
     this.scrollOffset = 0;
@@ -244,7 +251,7 @@ export struct TerminalPage {
       const step = this.output.failed(mark);
       if (step === null) return;
       this.take(step);
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     }
     this.loading = false;
   }
@@ -296,6 +303,9 @@ export struct TerminalPage {
     const cols = Math.max(20, Math.min(200, Math.floor((this.canvasWidthVp - 16) / CELL_W_VP)));
     const rows = Math.max(8, Math.min(120, Math.floor((this.canvasHeightVp - 12) / CELL_H_VP)));
     this.emulator.resize(cols, rows);
+    if (this.scrollOffset > this.emulator.scrollbackLength) {
+      this.scrollOffset = this.emulator.scrollbackLength;
+    }
     this.redraw();
     if (cols === this.sentCols && rows === this.sentRows) return;
     clearTimeout(this.resizeTimer);
@@ -428,16 +438,12 @@ export struct TerminalPage {
 
   @Builder
   private KillConfirmBuilder() {
-    Column({ space: 14 }) {
-      Text(this.copy().killConfirmTitle).fontSize(17).fontWeight(600).fontColor(resolveProtectedPalette(this.isDark).ink).width('100%');
-      Text(this.copy().killConfirmHint).fontSize(13.5).fontColor(resolveProtectedPalette(this.isDark).ink2).width('100%');
-      Row({ space: 10 }) {
-        Button(this.copy().cancel).height(40).layoutWeight(1).fontColor(resolveProtectedPalette(this.isDark).ink)
-          .backgroundColor(resolveProtectedPalette(this.isDark).subtle).borderRadius(12).onClick((): void => { this.killConfirmOpen = false; });
-        Button(this.copy().killTerminal).height(40).layoutWeight(1).fontWeight(600).fontColor('#FFFFFF')
-          .backgroundColor(resolveProtectedPalette(this.isDark).dangerStrong).borderRadius(12).onClick((): void => { void this.handleKill(); });
-      }.width('100%');
-    }.padding(20).width('100%').backgroundColor(resolveProtectedPalette(this.isDark).card);
+    TerminalKillConfirmSheet({
+      language: this.language,
+      isDark: this.isDark,
+      onCancel: (): void => { this.killConfirmOpen = false; },
+      onConfirm: (): void => { void this.handleKill(); },
+    });
   }
 
   build() {
@@ -457,9 +463,9 @@ export struct TerminalPage {
               .fontSize(11).fontFamily(themeCodeFontFamily()).fontColor(this.palette.ink3);
           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
-          Row() { Text('•••').fontSize(14).fontWeight(600).fontColor(this.palette.ink); }
+          Row() { KettuIcon({ icon: 'more', iconSize: 16, tint: this.palette.ink }); }
             .width(34).height(34).borderRadius(17).backgroundColor(this.palette.subtle)
-            .justifyContent(FlexAlign.Center)
+            .justifyContent(FlexAlign.Center).alignItems(VerticalAlign.Center)
             .bindMenu([
               {
                 value: this.copy().rename,
@@ -472,7 +478,7 @@ export struct TerminalPage {
               {
                 value: this.copy().killTerminal,
                 action: (): void => {
-                  if (this.info?.busy === true && !this.isEnded()) this.killConfirmOpen = true;
+                  if (terminalNeedsCloseConfirm(this.info)) this.killConfirmOpen = true;
                   else void this.handleKill();
                 },
               },
@@ -562,14 +568,18 @@ export struct TerminalPage {
             }
           })
           .gesture(
-            PanGesture({ direction: PanDirection.Vertical }).onActionUpdate((ev: GestureEvent): void => {
-              const deltaLines = Math.round(ev.offsetY / CELL_H_VP);
-              const next = Math.max(0, Math.min(this.emulator.scrollbackLength, this.scrollOffset + deltaLines));
-              if (next !== this.scrollOffset) {
-                this.scrollOffset = next;
-                this.redraw();
-              }
-            }),
+            PanGesture({ direction: PanDirection.Vertical })
+              .onActionStart((): void => {
+                this.panStartScrollOffset = this.scrollOffset;
+              })
+              .onActionUpdate((ev: GestureEvent): void => {
+                const deltaLines = Math.round(ev.offsetY / CELL_H_VP);
+                const next = Math.max(0, Math.min(this.emulator.scrollbackLength, this.panStartScrollOffset + deltaLines));
+                if (next !== this.scrollOffset) {
+                  this.scrollOffset = next;
+                  this.redraw();
+                }
+              }),
           );
 
         if (this.loading) {

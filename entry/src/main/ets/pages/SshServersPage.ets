@@ -28,6 +28,8 @@ import {
   sshVaultServerName,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords, friendlyServiceErrorWords } from '../state/ErrorWords';
+import { formatCount } from '../state/CountWords';
 import {
   deleteSshCredential,
   deleteSshServers,
@@ -260,7 +262,7 @@ export struct SshServersPage {
       this.forwards = fwds;
       this.loaded = true;
     } catch (err) {
-      this.loadError = (err as Error).message;
+      this.loadError = friendlyErrorWords(err, this.lang);
     } finally {
       this.loading = false;
     }
@@ -614,7 +616,7 @@ export struct SshServersPage {
               }
 
               if (pr.error !== undefined) {
-                Text(pr.error)
+                Text(friendlyServiceErrorWords(pr.error, this.lang, 'ssh'))
                   .fontSize(scaledFont(12.5, this.textScaleIndex))
                   .fontColor(this.palette.danger)
                   .width('100%')
@@ -628,7 +630,9 @@ export struct SshServersPage {
         }
         .width('100%')
       }
-      .constraintSize({ maxHeight: 320 })
+      .layoutWeight(1)
+      .width('100%')
+      .align(Alignment.TopStart)
 
       Row({ space: 10 }) {
         Button(providersThemesStrings(this.lang).close)
@@ -659,6 +663,7 @@ export struct SshServersPage {
       .width('100%')
     }
     .width('100%')
+    .height('100%')
     .padding({ left: 20, right: 20, top: 20, bottom: Math.max(24, this.bottomInset + 16) })
     .backgroundColor(this.palette.card)
   }
@@ -880,8 +885,11 @@ export struct SshServersPage {
                   .fontSize(scaledFont(14, this.textScaleIndex))
                   .fontWeight(600)
                   .fontColor(this.palette.danger)
-                Text(providersThemesStrings(this.lang).sshMismatchBannerBody
-                  .replace('{n}', `${this.vault.mismatchServerIds.length}`))
+                Text(formatCount(
+                  this.vault.mismatchServerIds.length,
+                  providersThemesStrings(this.lang).sshMismatchBannerBodyOne,
+                  providersThemesStrings(this.lang).sshMismatchBannerBody,
+                ))
                   .fontSize(scaledFont(12.5, this.textScaleIndex))
                   .fontColor(this.palette.ink2)
               }
@@ -1511,28 +1519,31 @@ export struct SshServersPage {
   private AuditBody() {
     Column({ space: 10 }) {
       // Search + action filters
-      Row({ space: 8 }) {
-        KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 })
-        TextInput({
-          text: this.auditSearch,
-          placeholder: providersThemesStrings(this.lang).sshAuditSearchPlaceholder,
-        })
-          .layoutWeight(1)
-          .backgroundColor(Color.Transparent)
-          .fontSize(scaledFont(14, this.textScaleIndex))
-          .fontColor(this.palette.ink)
-          .placeholderColor(this.palette.faint)
-          .padding(0)
-          .onChange((v: string) => { this.auditSearch = v; })
-          .onSubmit(() => { void this.loadAudit(); })
+      Column() {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 })
+          TextInput({
+            text: this.auditSearch,
+            placeholder: providersThemesStrings(this.lang).sshAuditSearchPlaceholder,
+          })
+            .layoutWeight(1)
+            .backgroundColor(Color.Transparent)
+            .fontSize(scaledFont(14, this.textScaleIndex))
+            .fontColor(this.palette.ink)
+            .placeholderColor(this.palette.faint)
+            .padding(0)
+            .onChange((v: string) => { this.auditSearch = v; })
+            .onSubmit(() => { void this.loadAudit(); })
+        }
+        .width('100%')
+        .height(40)
+        .padding({ left: 12, right: 12 })
+        .borderRadius(12)
+        .backgroundColor(this.palette.card)
+        .border({ width: 0.5, color: this.palette.line })
       }
       .width('100%')
-      .height(40)
-      .padding({ left: 12, right: 12 })
-      .borderRadius(12)
-      .backgroundColor(this.palette.card)
-      .border({ width: 0.5, color: this.palette.line })
-      .margin({ left: 16, right: 16 })
+      .padding({ left: 16, right: 16 })
 
       Scroll() {
         Row({ space: 6 }) {

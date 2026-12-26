@@ -71,7 +71,12 @@ import type {
 } from '@kettu/kit';
 import { accountSession } from '../state/AccountState';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { ActionResult } from '../state/ActionFeedback';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
 import { pinStrings } from '../theme/PinStrings';
 import { needsYouWords, projectStrings } from '../theme/ProjectStrings';
@@ -107,6 +112,7 @@ import {
 import type { PinTarget } from '../components/PinPlaceSheet';
 import { AskDot, ProjectTile, RunningCornerBadge } from '../components/ProjectIconMark';
 import { rowDustCoordinator } from '../components/RowDustOverlay';
+import { SubagentCountBadge } from '../components/SubagentRows';
 import { SwarmSidebarMemberRows } from '../components/SwarmMarks';
 import { TaskMark } from '../components/TaskRing';
 import { TurnDots } from '../components/TurnDots';
@@ -175,10 +181,6 @@ interface ArchiveProjectTarget {
   hostId: string;
   projectPath: string;
   projectName: string;
-}
-
-interface ProjectPinnedOrderWireParams {
-  order: string[];
 }
 
 interface ProjectArchiveWireParams {
@@ -576,7 +578,13 @@ export struct HomeSessionsTab {
     const sessions = this.store.sessions.concat(this.store.subSessions)
       .filter((s: SessionSummary): boolean => !dustSessions.has(s.id));
     const tasks = this.store.tasks.filter((t): boolean => !dustTasks.has(`${t.hostId}/task/${t.id}`));
-    const groups = buildHomeGroups(sessions, tasks, this.store.taskSessions, this.store.selectedHostId);
+    const groups = buildHomeGroups(
+      sessions,
+      tasks,
+      this.store.taskSessions,
+      this.store.selectedHostId,
+      this.store.hostProjectsByHost,
+    );
     return groups.needsYou.concat(groups.running).concat(groups.recent);
   }
 
@@ -725,7 +733,7 @@ export struct HomeSessionsTab {
       }
     }
     const parts: string[] = [];
-    if (needsCount > 0) parts.push(ps.needsYouCount.replace('{n}', String(needsCount)));
+    if (needsCount > 0) parts.push(formatCount(needsCount, ps.needsYouCount, ps.needYouCount));
     if (runningCount > 0) parts.push(ps.runningCount.replace('{n}', String(runningCount)));
     if (readyCount > 0) parts.push(ps.readyCount.replace('{n}', String(readyCount)));
     if (parts.length > 0) return parts.join(' · ');
@@ -755,16 +763,35 @@ export struct HomeSessionsTab {
     );
     if (action.kind === 'noop') return;
     if (action.kind === 'pinned_order') {
-      if (!this.store.isHostConnected(action.hostId)) return;
-      const params: ProjectPinnedOrderWireParams = { order: action.order };
-      void this.store.requestHost(action.hostId, 'projects.setPinnedOrder', params)
-        .then((): Promise<void> => this.store.refreshHostProjects(action.hostId))
-        .catch((): void => {});
+      void this.store.setPinnedProjectOrderResult(action.hostId, action.order)
+        .then((res: ActionResult): void => {
+          if (!res.ok) {
+            this.tick++;
+            this.store.showToast(
+              formatAppActionFailure('project_reorder', res.error, this.lang()),
+              '',
+              undefined,
+              'alert',
+              4.5,
+            );
+          }
+        });
       return;
     }
     if (action.kind === 'host_move') {
-      if (!this.store.isHostConnected(action.hostId)) return;
-      void this.store.moveProject(action.hostId, action.projectPath, action.beforePath);
+      void this.store.moveProjectResult(action.hostId, action.projectPath, action.beforePath)
+        .then((res: ActionResult): void => {
+          if (!res.ok) {
+            this.tick++;
+            this.store.showToast(
+              formatAppActionFailure('project_reorder', res.error, this.lang()),
+              '',
+              undefined,
+              'alert',
+              4.5,
+            );
+          }
+        });
       return;
     }
     // flat_move: keep phone-local custom order synced via store.moveFlatProjects
@@ -941,10 +968,18 @@ export struct HomeSessionsTab {
     const params: ProjectArchiveWireParams = { path: target.projectPath };
     try {
       await this.store.requestHost(target.hostId, 'projects.archive', params);
-      await this.store.refreshHostProjects(target.hostId);
+      await this.store.refreshHostProjects(target.hostId).catch((): void => {});
+      this.archiveProjectTarget = null;
+    } catch (error) {
+      this.store.showToast(
+        formatAppActionFailure('project_archive', error as BotActionError, this.lang()),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.archivingProject = false;
-      this.archiveProjectTarget = null;
     }
   }
 
@@ -1147,18 +1182,21 @@ export struct HomeSessionsTab {
 
   private pinnedBotKey(entry: HomePinnedBotItem, showHostSecondLine: boolean): string {
     const b = entry.bot;
-    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
+    const sub = botContactSubtitle(b, this.store.requestsForBot(b.hostId, b.id), this.lang());
+    return `pbot:${b.hostId}/${b.id}:${botFaceKey(b)}:${b.name}:${b.status}:${b.paused ? 1 : 0}:${b.activeCount}:${this.pinnedBotWaitingCount(b)}:${b.unread ? 1 : 0}:${b.updatedAt}:${sub.prefix ?? ''}:${sub.attention ? 1 : 0}:${sub.text}:${entry.scope}:${entry.pinnedAt}:${entry.localOnly ? 1 : 0}:${this.store.hostSupportsSidebarPins(b.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(b.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.tick}`;
   }
 
   private pinnedNodeKey(node: HomeNode, scope: string, showHostSecondLine: boolean): string {
     const muted = node.session !== undefined && this.store.isSessionMuted(node.session.id) ? 1 : 0;
     const wt = node.session?.worktree !== undefined ? 1 : 0;
+    const subRun = node.session !== undefined ? this.store.runningSubagentCount(node.session.id) : 0;
+    const subAll = node.session !== undefined ? this.store.allSubagentsOf(node.session.id).length : 0;
     const swarmMembers = node.session !== undefined ? this.store.swarmSidebarMembersFor(node.session.id) : [];
     const swarmSig = swarmMembers.length > 0
       ? `${this.store.swarmRevision}:${swarmMembers.map((m: SwarmSidebarMember): string =>
         `${m.name}/${m.working ? 1 : 0}/${m.needsYou ? 1 : 0}`).join(',')}`
       : '0';
-    return `pnode:${homeNodeKey(node)}:${homeNodeTitle(node)}:${scope}:${muted}:${wt}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(node.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
+    return `pnode:${homeNodeKey(node)}:${homeNodeTitle(node)}:${scope}:${muted}:${wt}:${subRun}/${subAll}/${this.store.showFinishedSubagents ? 1 : 0}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${this.store.isHostConnected(node.hostId) ? 1 : 0}:${this.isTreeMode() ? 1 : 0}:${showHostSecondLine ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
   }
 
   private projectRowKey(
@@ -1174,12 +1212,14 @@ export struct HomeSessionsTab {
   private treeSessionRowKey(node: HomeNode, hostOnline: boolean): string {
     const muted = node.session !== undefined && this.store.isSessionMuted(node.session.id) ? 1 : 0;
     const wt = node.session?.worktree !== undefined ? 1 : 0;
+    const subRun = node.session !== undefined ? this.store.runningSubagentCount(node.session.id) : 0;
+    const subAll = node.session !== undefined ? this.store.allSubagentsOf(node.session.id).length : 0;
     const swarmMembers = node.session !== undefined ? this.store.swarmSidebarMembersFor(node.session.id) : [];
     const swarmSig = swarmMembers.length > 0
       ? `${this.store.swarmRevision}:${swarmMembers.map((m: SwarmSidebarMember): string =>
         `${m.name}/${m.working ? 1 : 0}/${m.needsYou ? 1 : 0}`).join(',')}`
       : '0';
-    return `tsr:${homeNodeKey(node)}:${homeNodeTitle(node)}:${muted}:${wt}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${hostOnline ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
+    return `tsr:${homeNodeKey(node)}:${homeNodeTitle(node)}:${muted}:${wt}:${subRun}/${subAll}/${this.store.showFinishedSubagents ? 1 : 0}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}:${hostOnline ? 1 : 0}:${this.store.activeSessionId === node.session?.id ? 1 : 0}:${swarmSig}:${this.tick}`;
   }
 
   private treeProjectBlockKey(
@@ -1441,9 +1481,9 @@ export struct HomeSessionsTab {
             .onClick((): void => this.handleBotMenuPin(bot, fromPinned));
         }
         MenuItem({ content: bot.paused ? projectStrings(this.lang()).resume : projectStrings(this.lang()).pause })
-          .enabled(this.store.isHostConnected(bot.hostId))
+          .enabled(this.store.isHostConnected(bot.hostId) && !this.store.isBotActionBusy(botPauseActionKey(bot.hostId, bot.id)))
           .onClick((): void => {
-            void this.store.setBotPaused(bot.hostId, bot.id, !bot.paused);
+            void this.store.toggleBotPausedAction(bot.hostId, bot.id, !bot.paused, this.lang());
           });
         MenuItem({ content: projectStrings(this.lang()).botSettings })
           .onClick((): void => this.onOpenBotAction(bot.hostId, bot.id, 'settings'));
@@ -1491,7 +1531,7 @@ export struct HomeSessionsTab {
             })
               .onClick((): void => {
                 const muted = this.store.isSessionMuted(node.session!.id);
-                void this.store.setSessionMuted(node.session!.id, !muted);
+                void this.store.toggleSessionMutedAction(node.session!.id, !muted, this.lang());
               });
           }
         }
@@ -1619,7 +1659,7 @@ export struct HomeSessionsTab {
 
       if (!this.isHostGroupOpen(group.host.id)) {
         if (group.waitingCount > 0) {
-          Text(projectStrings(this.lang()).needsYouCount.replace('{n}', String(group.waitingCount)))
+          Text(formatCount(group.waitingCount, projectStrings(this.lang()).needsYouCount, projectStrings(this.lang()).needYouCount))
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.att);
@@ -1677,9 +1717,10 @@ export struct HomeSessionsTab {
 
       if (this.pinnedCollapsed) {
         if (this.currentSnapshot().pinned.waitingCount > 0) {
-          Text(projectStrings(this.lang()).needsYouCount.replace(
-            '{n}',
-            String(this.currentSnapshot().pinned.waitingCount),
+          Text(formatCount(
+            this.currentSnapshot().pinned.waitingCount,
+            projectStrings(this.lang()).needsYouCount,
+            projectStrings(this.lang()).needYouCount,
           ))
             .fontSize(scaledFont(11.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
@@ -1878,6 +1919,10 @@ export struct HomeSessionsTab {
                 bubbleColor: this.palette.subtle,
                 ink: this.palette.ink,
                 bubbleSize: this.isTreeMode() ? 26 : 36,
+                accountColor: node.needsYou || node.running
+                  ? ''
+                  : this.store.agentDotColor(node.session.hostId, node.session.agentId),
+                dotRingColor: this.isTreeMode() ? this.palette.app : this.palette.card,
               });
             }
             if (node.needsYou) {
@@ -1917,6 +1962,15 @@ export struct HomeSessionsTab {
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .layoutWeight(1);
 
+              if (node.session !== undefined) {
+                SubagentCountBadge({
+                  store: this.store,
+                  sessionId: node.session.id,
+                  palette: this.palette,
+                  strings: this.strings,
+                  compact: true,
+                });
+              }
               if (node.session !== undefined && node.session.worktree !== undefined) {
                 KettuIcon({ icon: 'git-fork', iconSize: 12, tint: this.palette.control });
               }
@@ -2260,6 +2314,10 @@ export struct HomeSessionsTab {
               bubbleColor: this.palette.subtle,
               ink: this.palette.ink,
               bubbleSize: 26,
+              accountColor: node.needsYou || node.running
+                ? ''
+                : this.store.agentDotColor(node.session.hostId, node.session.agentId),
+              dotRingColor: this.palette.app,
             });
           }
           if (node.needsYou) {
@@ -2299,6 +2357,15 @@ export struct HomeSessionsTab {
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .layoutWeight(1);
 
+            if (node.session !== undefined) {
+              SubagentCountBadge({
+                store: this.store,
+                sessionId: node.session.id,
+                palette: this.palette,
+                strings: this.strings,
+                compact: true,
+              });
+            }
             if (node.session !== undefined && node.session.worktree !== undefined) {
               KettuIcon({ icon: 'git-fork', iconSize: 12, tint: this.palette.control });
             }
@@ -2612,7 +2679,11 @@ export struct HomeSessionsTab {
         if (target.runningCount > 0) {
           Row({ space: 8 }) {
             KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
-            Text(projectStrings(this.lang()).removeProjectRunningStop.replace('{n}', String(target.runningCount)))
+            Text(formatCount(
+              target.runningCount,
+              projectStrings(this.lang()).removeProjectRunningStopOne,
+              projectStrings(this.lang()).removeProjectRunningStop,
+            ))
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.dangerStrong)
               .layoutWeight(1);

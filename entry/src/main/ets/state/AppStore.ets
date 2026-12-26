@@ -155,6 +155,7 @@ import {
   GenUiStateMap,
   GitHubStarState,
   GitPanelStatus,
+  HarmonyChannelCompression,
   HarmonyTransportDialer,
   healPairedHostRelay,
   HOST_LOAD_RENEW_MS,
@@ -441,6 +442,18 @@ import { common } from '@kit.AbilityKit';
 import { AttachmentDraft, restoredTile } from './AttachmentDraft';
 import type { DraftTile, UploadData } from './AttachmentDraft';
 import { svgToPngDataUrl } from './BotAvatarPixels';
+import {
+  ActionInFlightGate,
+  botActionFailedLead,
+  botPauseActionKey,
+  botRestoreChatActionKey,
+  botUnarchiveTasksActionKey,
+  formatBotActionFailure,
+  formatBotBatchFailure,
+} from './BotActionFeedback';
+import type { BotActionError, BotBatchOutcome } from './BotActionFeedback';
+import { formatAppActionFailure } from './ActionFeedback';
+import type { ActionResult } from './ActionFeedback';
 import { pickAttachments, prepareAttachment, attachmentName, releaseCameraCapture } from './AttachmentPicker';
 import type { AttachmentSource } from './AttachmentPicker';
 import type {
@@ -588,8 +601,10 @@ import {
   pendingAskReadKey,
 } from './RequestStore';
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
+import type { AnswerOutcome } from './RequestAnswerFeedback';
 import type { WaitingPlace } from './PublishedNotices';
 import { showAppToast } from '../components/ToastOverlay';
+import { friendlyErrorWords } from './ErrorWords';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
   allDiscoveredBotTargets,
@@ -616,7 +631,8 @@ import type { DeviceCache } from './DeviceCache';
 import {
   APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
-  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_STAR_RECORD, APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
+  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, APPEARANCE_KEY_STAR_RECORD,
+  APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
   loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
@@ -631,12 +647,17 @@ import {
 import type { DeviceNameStorage } from './DeviceNameModel';
 import { AnswerNotShown, clockOffsetOf, RequestRounds, sameOpenRequests, sendAnswer } from '@kettu/kit';
 import type { AnswerCheck } from '@kettu/kit';
-import { EmptyReplyRetries, hasOpenTurn, resolveRunningSendMode, turnNotice } from '@kettu/kit';
-import type { RunningSendMode, TurnNoticeKind } from '@kettu/kit';
+import {
+  EmptyReplyRetries, hasOpenTurn, hostSupportsAttentionEvents, isQuietTurnNotice, resolveRunningSendMode, turnNotice,
+} from '@kettu/kit';
+import type { HostAttentionNotice, NotificationSoundScenario, RunningSendMode, TurnNoticeKind } from '@kettu/kit';
 import {
   decodeProviderModelChoice, isBooleanOption, modelLine, modelWords, namedModelChoices, providerModelWords, ranModel,
+  shownEffortName, subagentRanModel,
 } from '@kettu/kit';
-import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice, RanModel } from '@kettu/kit';
+import type { ConfigChoice, ModelAccount, ModelWords, NamedModelChoice, RanModel, SubagentRawModel } from '@kettu/kit';
+import { SubagentReadsStore } from './SubagentReads';
+import type { ParentModelMenus, SubSessionDetail } from './SubagentReads';
 import { resolvePlanLimitDisplayMode } from './UsageLimitsModel';
 import type { PlanLimitDisplayMode } from './UsageLimitsModel';
 import { TEXT_SCALE_STEPS, setTextSizePinned } from '../theme/Typography';
@@ -676,6 +697,7 @@ import type {
 } from './SwarmProtocol';
 import { i18n } from '@kit.LocalizationKit';
 
+export type { AnswerOutcome } from './RequestAnswerFeedback';
 export type HostEventListener = (hostId: string, event: HostWireEvent) => void;
 export type HostEventUnsubscribe = () => void;
 
@@ -696,12 +718,17 @@ export interface AppTurnCompletedEvent {
   isBot?: boolean;
   sessionOrigin?: string;
   parentId?: string;
+  soundScenario?: NotificationSoundScenario;
   routineId?: string;
 }
 
 interface QueueTextPart {
   type: 'text';
   text: string;
+}
+
+interface PinnedProjectOrderPayload {
+  order: string[];
 }
 
 interface SessionQueueTextParams {
@@ -845,11 +872,9 @@ export interface OverviewResolvedRecord {
   note?: string;
 }
 
-/** How an answer went: nothing is set when the computer took it. */
-interface AnswerOutcome {
-  /** The request was answered on another device or withdrawn before the answer came. */
-  gone?: boolean;
-  failure?: string;
+interface SnapshotRequestParams {
+  sessionId: string;
+  from?: number;
 }
 
 /** The computer takes a day at most, so this leaves room for a phone whose clock runs ahead. */
@@ -966,6 +991,8 @@ export class AppStore {
   private sessionOutputsStamp: Map<string, number> = new Map();
   private sessionOutputsInFlight: Set<string> = new Set();
   private botAvatarReads: BotAvatarReads = new BotAvatarReads();
+  private botActionGate: ActionInFlightGate | null = null;
+  botActionBusyTick: number = 0;
   private botAskPending: Set<string> = new Set();
   private legacyBotAvatarHosts: Map<string, string> = new Map();
   private botScreensByHost: Map<string, BotScreens> = new Map();
@@ -983,9 +1010,15 @@ export class AppStore {
   publishedArtifacts: Map<string, PublishedArtifactMark[]> = new Map();
   sessionViewers: Record<string, SessionViewer[]> = {};
   mutedSessionsByHost: Record<string, string[]> = {};
+  /** Hosts that have already sent a live `attention` wire event on this connection. */
+  private attentionEventHosts: Set<string> = new Set();
   gitStatusByKey: Record<string, GitPanelStatus> = {};
   artifactsRevision: number = 0;
   swarmRevision: number = 0;
+  subagentDetailsRevision: number = 0;
+  showFinishedSubagents: boolean = false;
+  subagentListSessionId: string = '';
+  private subagentReads: SubagentReadsStore | null = null;
   /** The coordinator each open swarm panel follows, by the panel's token; empty until it is known. */
   private swarmFollowers: Map<string, string> = new Map();
   pendingSwarmApprovalOpen: SwarmApprovalOpenTarget | null = null;
@@ -1468,6 +1501,7 @@ export class AppStore {
     this.homeShowBots = loadStoredOptionalBooleanPref(HOME_DISPLAY_STORAGE_KEYS.showBots);
     this.homeFlatProjectOrder = loadStoredStringListPref(HOME_DISPLAY_STORAGE_KEYS.flatProjectOrder);
     this.localBotPinnedKeys = loadStoredStringListPref('botsTabPinnedKeys');
+    this.showFinishedSubagents = loadStoredBooleanPref(APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, false);
     if (this.hosts.length > 1) {
       this.hosts = this.applyHostOrder(this.hosts);
     }
@@ -1542,6 +1576,150 @@ export class AppStore {
   /** Shows a global dark-pill toast lifted above the bottom bar and floating RequestBar. */
   showToast(message: string, actionLabel: string = '', onAction?: () => void, icon: string = '', seconds: number = 4): void {
     showAppToast(message, actionLabel, onAction, icon, seconds);
+  }
+
+  private ensureBotActionGate(): ActionInFlightGate {
+    if (this.botActionGate === null) {
+      this.botActionGate = new ActionInFlightGate();
+    }
+    return this.botActionGate;
+  }
+
+  /** Whether a keyed Bot action is currently in flight (reads `botActionBusyTick` for ArkUI observation). */
+  isBotActionBusy(key: string): boolean {
+    return this.botActionBusyTick >= 0 && this.botActionGate !== null && this.botActionGate.isBusy(key);
+  }
+
+  /**
+   * Runs one user-triggered Bot action with in-flight deduplication and localized failure reporting.
+   * Returns `true` when the action succeeded, `false` when it failed or was skipped as a duplicate tap.
+   */
+  async runBotAction(
+    key: string,
+    failureLead: string,
+    language: string,
+    work: () => Promise<void>,
+    onSuccess?: () => void,
+  ): Promise<boolean> {
+    const result = await this.ensureBotActionGate().run(
+      key,
+      work,
+      (error: BotActionError): void => {
+        const message = formatBotActionFailure(failureLead, error, language);
+        this.showToast(message, '', undefined, 'alert', 4.5);
+      },
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (result.status === 'ok') {
+      onSuccess?.();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Serializes distinct Bot setting mutations sharing `queueKey` while still deduplicating
+   * repeated taps on the same `actionKey`. `work` runs only when its turn arrives, so callers
+   * read the latest `BotView` after earlier queued updates finish.
+   */
+  async runQueuedBotAction(
+    queueKey: string,
+    actionKey: string,
+    failureLead: string,
+    language: string,
+    work: () => Promise<void>,
+    onSuccess?: () => void,
+  ): Promise<boolean> {
+    const result = await this.ensureBotActionGate().runQueued(
+      queueKey,
+      actionKey,
+      work,
+      (error: BotActionError): void => {
+        const message = formatBotActionFailure(failureLead, error, language);
+        this.showToast(message, '', undefined, 'alert', 4.5);
+      },
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (result.status === 'ok') {
+      onSuccess?.();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Runs a batch of Bot actions under one deduplication key and reports a single counted toast
+   * if one or more items fail.
+   */
+  async runBotBatchAction<T>(
+    key: string,
+    items: T[],
+    oneFailureLead: string,
+    manyFailureLead: string,
+    language: string,
+    work: (item: T) => Promise<void>,
+    weightOf?: (item: T) => number,
+  ): Promise<BotBatchOutcome> {
+    const outcome = await this.ensureBotActionGate().runBatch(
+      key,
+      items,
+      work,
+      weightOf,
+      (): void => {
+        this.botActionBusyTick += 1;
+      },
+    );
+    if (!outcome.skipped && outcome.failed > 0) {
+      const message = formatBotBatchFailure(
+        outcome.failed,
+        oneFailureLead,
+        manyFailureLead,
+        outcome.firstError,
+        language,
+      );
+      this.showToast(message, '', undefined, 'alert', 4.5);
+    }
+    return outcome;
+  }
+
+  /** Pauses or resumes a Bot with deduplication and clear failure wording stating the real state. */
+  toggleBotPausedAction(hostId: string, botId: string, paused: boolean, language: string): Promise<boolean> {
+    return this.runBotAction(
+      botPauseActionKey(hostId, botId),
+      botActionFailedLead(paused ? 'bot_pause' : 'bot_resume', language),
+      language,
+      async (): Promise<void> => {
+        await this.setBotPaused(hostId, botId, paused);
+      },
+    );
+  }
+
+  /** Restores an archived Bot chat with deduplication and failure reporting (safe after the sheet/page closes). */
+  restoreBotChatAction(hostId: string, botId: string, chatId: string, language: string): Promise<boolean> {
+    return this.runBotAction(
+      botRestoreChatActionKey(hostId, botId, chatId),
+      botActionFailedLead('bot_restore_chat', language),
+      language,
+      async (): Promise<void> => {
+        await this.restoreBotChat(hostId, botId, chatId);
+      },
+    );
+  }
+
+  /** Unarchives dismissed Bot tasks with deduplication and failure reporting (safe after the sheet closes). */
+  unarchiveBotRequestsAction(hostId: string, requestIds: string[], language: string): Promise<boolean> {
+    return this.runBotAction(
+      botUnarchiveTasksActionKey(hostId, requestIds),
+      botActionFailedLead('bot_unarchive_tasks', language, '', requestIds.length),
+      language,
+      async (): Promise<void> => {
+        await this.unarchiveBotRequests(hostId, requestIds);
+      },
+    );
   }
 
   /** Prompts the user with the global external-link confirmation sheet before opening an http(s) URL. */
@@ -1678,7 +1856,7 @@ export class AppStore {
   /** Counts Ready to deliver items across all paired hosts (legacy helper; badge strictly uses blocking). */
   overviewReadyCount(): number {
     const combinedSessions = this.sessions.concat(this.subSessions);
-    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null);
+    const groups = buildHomeGroups(combinedSessions, this.tasks, this.taskSessions, null, this.hostProjectsByHost);
     const allNodes = groups.needsYou.concat(groups.running).concat(groups.recent);
     return countOverviewReady(allNodes);
   }
@@ -2281,12 +2459,16 @@ export class AppStore {
     const requests = answered !== undefined && answered.length > 0
       ? read.requests.filter((r: OpenRequest): boolean => !answered.includes(r.id))
       : read.requests;
+    const answeredReqs = answered !== undefined && answered.length > 0
+      ? read.requests.filter((r: OpenRequest): boolean => answered.includes(r.id))
+      : undefined;
     const answeredHere = read.requests.length > 0 && requests.length === 0;
     if (live !== undefined && !live.loading && live.failure === undefined && live.answeredHere === answeredHere &&
       live.askedAt === read.askedAt && sameOpenRequests(live.requests, requests) &&
       JSON.stringify(live.askedAtByEntry) === JSON.stringify(read.askedAtByEntry)) {
       live.readKey = readKey;
       live.answeredRequestIds = answered;
+      live.answeredRequests = answeredReqs !== undefined && answeredReqs.length > 0 ? answeredReqs : live.answeredRequests;
       return;
     }
     this.setPendingAskState(fullId, {
@@ -2295,6 +2477,7 @@ export class AppStore {
       askedAtByEntry: read.askedAtByEntry,
       answeredHere,
       answeredRequestIds: answered,
+      answeredRequests: answeredReqs !== undefined && answeredReqs.length > 0 ? answeredReqs : undefined,
       loading: false,
       readKey,
     });
@@ -2305,16 +2488,30 @@ export class AppStore {
     this.pendingAskAnswers.set(fullSessionId, (this.pendingAskAnswers.get(fullSessionId) ?? 0) + 1);
     const prev = this.pendingAsksBySession[fullSessionId];
     let nextReqs: OpenRequest[];
+    const newlyAnswered: OpenRequest[] = [];
     if (prev === undefined) {
       nextReqs = [];
     } else if (openRequestId !== undefined && openRequestId.length > 0) {
-      nextReqs = prev.requests.filter((r: OpenRequest): boolean => r.id !== openRequestId);
+      nextReqs = [];
+      for (let i = 0; i < prev.requests.length; i++) {
+        const req = prev.requests[i];
+        if (req.id === openRequestId) newlyAnswered.push(req);
+        else nextReqs.push(req);
+      }
     } else {
+      if (prev.requests.length > 0) newlyAnswered.push(prev.requests[0]);
       nextReqs = prev.requests.length > 1 ? prev.requests.slice(1) : [];
     }
     const nextAnsweredIds: string[] = prev?.answeredRequestIds !== undefined ? prev.answeredRequestIds.slice() : [];
     if (openRequestId !== undefined && openRequestId.length > 0 && !nextAnsweredIds.includes(openRequestId)) {
       nextAnsweredIds.push(openRequestId);
+    }
+    const nextAnsweredReqs: OpenRequest[] = prev?.answeredRequests !== undefined ? prev.answeredRequests.slice() : [];
+    for (let i = 0; i < newlyAnswered.length; i++) {
+      const req = newlyAnswered[i];
+      if (!nextAnsweredReqs.some((r: OpenRequest): boolean => r.id === req.id)) {
+        nextAnsweredReqs.push(req);
+      }
     }
     this.setPendingAskState(fullSessionId, {
       requests: nextReqs,
@@ -2322,6 +2519,7 @@ export class AppStore {
       askedAtByEntry: prev?.askedAtByEntry,
       answeredHere: nextReqs.length === 0,
       answeredRequestIds: nextAnsweredIds,
+      answeredRequests: nextAnsweredReqs.length > 0 ? nextAnsweredReqs : undefined,
       loading: false,
       readKey: prev?.readKey ?? '',
     });
@@ -2428,12 +2626,25 @@ export class AppStore {
     this.saveListsToCache(hostId);
   }
 
-  async moveProject(hostId: string, projectPath: string, beforePath: string | null): Promise<boolean> {
+  async setPinnedProjectOrderResult(hostId: string, order: string[]): Promise<ActionResult> {
+    const payload: PinnedProjectOrderPayload = { order };
+    try {
+      await this.requestHost(hostId, 'projects.setPinnedOrder', payload);
+      await this.refreshHostProjects(hostId).catch((): void => {});
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
+    }
+  }
+
+  async moveProjectResult(hostId: string, projectPath: string, beforePath: string | null): Promise<ActionResult> {
     const client = this.clients.get(hostId);
-    if (client === undefined || !this.hostOnline(hostId)) return false;
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return { ok: false, error: new Error('offline') };
+    }
     const prev = (this.hostProjectsByHost[hostId] ?? []).slice();
     const movingIdx = prev.findIndex((p: Project): boolean => p.path === projectPath);
-    if (movingIdx < 0) return false;
+    if (movingIdx < 0) return { ok: false, error: new Error('not_found') };
     const reordered = prev.slice();
     const moving = reordered.splice(movingIdx, 1)[0];
     if (beforePath === null) {
@@ -2450,10 +2661,10 @@ export class AppStore {
         this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, res.projects);
       }
       this.saveListsToCache(hostId);
-      return true;
-    } catch {
+      return { ok: true };
+    } catch (error) {
       this.hostProjectsByHost = recordSet(this.hostProjectsByHost, hostId, prev);
-      return false;
+      return { ok: false, error: error as BotActionError };
     }
   }
 
@@ -2471,14 +2682,16 @@ export class AppStore {
     }
   }
 
-  async setProjectSessionSort(
+  async setProjectSessionSortResult(
     hostId: string,
     sort: SessionSort,
     group: SessionSortGroup,
     order?: string[],
-  ): Promise<boolean> {
+  ): Promise<ActionResult> {
     const client = this.clients.get(hostId);
-    if (client === undefined || !this.hostOnline(hostId)) return false;
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return { ok: false, error: new Error('offline') };
+    }
     try {
       const res = await client.call(client.wire.setSessionSort(sort, group, order));
       if (res.projects !== undefined) {
@@ -2488,9 +2701,9 @@ export class AppStore {
         this.noProjectByHost = recordSet(this.noProjectByHost, hostId, res.noProject);
       }
       this.saveListsToCache(hostId);
-      return true;
-    } catch {
-      return false;
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
     }
   }
 
@@ -3859,15 +4072,19 @@ export class AppStore {
     this.textSizeIndex = Math.max(0, Math.min(steps - 1, Math.round(stepIndex)));
     this.textSizeFollowsSystem = false;
     setTextSizePinned(true);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_INDEX, this.textSizeIndex);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, false);
+    if (!this.demoOnly) {
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_INDEX, this.textSizeIndex);
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, false);
+    }
   }
 
   followSystemTextSize(): void {
     this.textSizeFollowsSystem = true;
     this.textSizeIndex = 2;
     setTextSizePinned(false);
-    writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, true);
+    if (!this.demoOnly) {
+      writeAppearancePref(APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM, true);
+    }
   }
 
   setReduceMotion(on: boolean): void {
@@ -4105,9 +4322,11 @@ export class AppStore {
     }
   }
 
-  async setHostPromptSuggestions(hostId: string, enabled: boolean): Promise<boolean> {
+  async setHostPromptSuggestionsResult(hostId: string, enabled: boolean): Promise<ActionResult> {
     const client = this.clients.get(hostId);
-    if (client === undefined || !this.hostOnline(hostId)) return false;
+    if (client === undefined || !this.hostOnline(hostId)) {
+      return { ok: false, error: new Error('offline') };
+    }
     const previous = this.hostPromptSuggestionsEnabled(hostId);
     this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, enabled);
     try {
@@ -4118,10 +4337,10 @@ export class AppStore {
       if (update.cloudEnabled !== undefined) {
         this.setHostCloudEnabled(hostId, update.cloudEnabled);
       }
-      return true;
-    } catch {
+      return { ok: true };
+    } catch (error) {
       this.promptSuggestionsByHost = recordSet(this.promptSuggestionsByHost, hostId, previous);
-      return false;
+      return { ok: false, error: error as BotActionError };
     }
   }
 
@@ -4366,8 +4585,201 @@ export class AppStore {
     return this.subSessionIndex().stats(fullParentId);
   }
 
+  /** All unarchived sub-agents under `fullParentId` at any depth (nested sub-agents included). */
+  allSubagentsOf(fullParentId: string): SessionSummary[] {
+    return this.subSessionIndex().allSubagents(fullParentId);
+  }
+
+  /**
+   * How many sub-agents under `fullParentId` run now (running, starting, or awaiting approval),
+   * nested sub-agents included, non-subagent sub-sessions and archived ones excluded.
+   */
+  runningSubagentCount(fullParentId: string): number {
+    return this.subSessionIndex().runningSubagentCount(fullParentId, this.findSession(fullParentId));
+  }
+
+  setShowFinishedSubagents(show: boolean): void {
+    if (this.showFinishedSubagents === show) return;
+    this.showFinishedSubagents = show;
+    if (!this.demoOnly) writeAppearancePref(APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, show);
+  }
+
+  openSubagentList(fullSessionId: string): void {
+    this.subagentListSessionId = fullSessionId;
+  }
+
+  closeSubagentList(): void {
+    this.subagentListSessionId = '';
+  }
+
+  /** Account dot hex color for an agent when the host assigned one (multiple accounts of one agent). */
+  agentDotColor(hostId: string, agentId: string): string {
+    if (hostId.length === 0 || agentId.length === 0) return '';
+    const rich = (this.hostRichAgentsByHost[hostId] ?? []).find((a: RichAgentStatus): boolean => a.id === agentId);
+    if (rich?.color !== undefined && rich.color.length > 0) return rich.color;
+    const live = (this.hostAgentsByHost[hostId] ?? []).find((a: LiveAgent): boolean => a.id === agentId);
+    return live?.color ?? '';
+  }
+
+  /** Walks up `parentId` past intermediate sub-agents to the non-subagent session they work for. */
+  sessionAboveSubagent(fullSessionId: string): string {
+    const seen: Set<string> = new Set<string>();
+    let current = this.findSession(fullSessionId);
+    let currentId = fullSessionId;
+    let steps = 0;
+    while (steps < 8 && !seen.has(currentId)) {
+      seen.add(currentId);
+      steps += 1;
+      const origin = current?.origin ?? this.threads[currentId]?.origin;
+      if (origin !== 'subagent') return currentId;
+      const parentRaw = current?.parentId ?? this.threads[currentId]?.parentId;
+      if (parentRaw === undefined || parentRaw.length === 0) return '';
+      const hostId = current?.hostId ?? currentId.slice(0, Math.max(0, currentId.indexOf('/')));
+      const parentFull = hostId.length > 0 && !parentRaw.startsWith(hostId + '/') ? `${hostId}/${parentRaw}` : parentRaw;
+      const parentSummary = this.findSession(parentFull);
+      if (parentSummary === undefined) return parentFull;
+      current = parentSummary;
+      currentId = parentSummary.id;
+    }
+    return currentId;
+  }
+
+  private ensureSubagentReads(): SubagentReadsStore {
+    if (this.subagentReads === null) {
+      this.subagentReads = new SubagentReadsStore({
+        isHostOnline: (hostId: string): boolean => this.hostOnline(hostId),
+        requestSnapshot: (hostId: string, rawSessionId: string, from?: number): Promise<Object | null> => {
+          const params: SnapshotRequestParams = from !== undefined
+            ? { sessionId: rawSessionId, from }
+            : { sessionId: rawSessionId };
+          return this.requestHost(hostId, 'sessions.snapshot', params);
+        },
+        parentAbove: (fullSessionId: string): string => this.sessionAboveSubagent(fullSessionId),
+        loadedParentMenus: (parentFullId: string): ParentModelMenus | null => {
+          const thread = this.threads[parentFullId];
+          if (thread !== undefined && thread.config !== undefined && thread.config.length > 0) {
+            return {
+              config: thread.config,
+              provider: this.effectiveSessionProvider(parentFullId),
+              loaded: true,
+            };
+          }
+          return null;
+        },
+        onPhoneClock: (hostId: string, hostMs: number): number => this.onPhoneClock(hostId, hostMs),
+        onChanged: (): void => {
+          this.subagentDetailsRevision += 1;
+        },
+      });
+    }
+    return this.subagentReads;
+  }
+
+  subagentDetailOf(fullSessionId: string): SubSessionDetail | undefined {
+    const _rev = this.subagentDetailsRevision;
+    void _rev;
+    return this.subagentReads?.getDetail(fullSessionId);
+  }
+
+  followSubagentDetail(summary: SessionSummary): void {
+    this.ensureSubagentReads().follow(summary);
+  }
+
+  refreshSubagentDetail(summary: SessionSummary): void {
+    this.ensureSubagentReads().refresh(summary);
+  }
+
+  cancelPendingSubagentRead(fullSessionId: string): void {
+    this.subagentReads?.cancelPending(fullSessionId);
+  }
+
+  markSubagentAskAnswered(fullSessionId: string): void {
+    this.subagentReads?.markAnswered(fullSessionId);
+  }
+
+  parentModelMenusOf(parentFullId: string): ParentModelMenus | null {
+    const _rev = this.subagentDetailsRevision;
+    void _rev;
+    if (parentFullId.length === 0) return null;
+    const thread = this.threads[parentFullId];
+    if (thread !== undefined && thread.config !== undefined && thread.config.length > 0) {
+      return {
+        config: thread.config,
+        provider: this.effectiveSessionProvider(parentFullId),
+        loaded: true,
+      };
+    }
+    return this.subagentReads?.getMenus(parentFullId) ?? null;
+  }
+
+  ensureParentModelMenus(parentFullId: string): void {
+    if (parentFullId.length === 0) return;
+    void this.ensureSubagentReads().ensureParentMenus(parentFullId);
+  }
+
+  /**
+   * Names a sub-agent's own reported model & effort using its parent session's options AND provider.
+   * Returns `null` while the parent's menus have not been read yet (avoiding a raw model ID flash)
+   * or when the sub-agent reported no model.
+   */
+  subagentRanModelOf(subagentFullId: string, raw: SubagentRawModel | undefined): RanModel | null {
+    const _rev = this.subagentDetailsRevision;
+    const _provRev = this.providersRevision;
+    void _rev;
+    void _provRev;
+    if (raw === undefined) return null;
+    const aboveId = this.sessionAboveSubagent(subagentFullId);
+    const menus = aboveId.length > 0 ? this.parentModelMenusOf(aboveId) : null;
+    if (aboveId.length > 0 && menus === null) {
+      this.ensureParentModelMenus(aboveId);
+      return null;
+    }
+    const slash = subagentFullId.indexOf('/');
+    const hostId = slash > 0 ? subagentFullId.substring(0, slash) : '';
+    const parentSummary = aboveId.length > 0 ? this.findSession(aboveId) : undefined;
+    const subSummary = this.findSession(subagentFullId);
+    const agentId = parentSummary?.agentId ?? subSummary?.agentId ?? '';
+    const config = menus?.config ?? [];
+    const choicesOf = (category: string): ConfigChoice[] | undefined =>
+      config.find((c: SessionConfig): boolean => c.category === category && !isBooleanOption(c))?.choices;
+    const providerId = menus?.provider?.providerId ?? (aboveId.length > 0 ? (this.effectiveSessionProvider(aboveId)?.providerId ?? '') : '');
+    const modelChoices = choicesOf('model');
+    return subagentRanModel(raw, {
+      choices: modelChoices !== undefined && modelChoices.length > 0 ? modelChoices : this.startModelChoices(hostId, agentId),
+      efforts: choicesOf('thought_level') ?? [],
+      providerId,
+      providers: this.menuProviders(hostId, agentId, providerId),
+      account: this.agentAccount(hostId, agentId),
+    });
+  }
+
+  /** Names either a sub-agent's or a user child sub-session's model and effort. */
+  subSessionModelOf(summary: SessionSummary, detail: SubSessionDetail | undefined): RanModel | null {
+    const _rev = this.subagentDetailsRevision;
+    const _provRev = this.providersRevision;
+    void _rev;
+    void _provRev;
+    if (summary.origin === 'subagent') {
+      const loaded = this.threads[summary.id];
+      const raw: SubagentRawModel | undefined = detail?.rawModel ??
+        ((loaded?.subagentModel !== undefined || loaded?.subagentEffort !== undefined || loaded?.subagentSwarmModel !== undefined)
+          ? { model: loaded.subagentModel, effort: loaded.subagentEffort, swarmMemberModel: loaded.subagentSwarmModel }
+          : undefined);
+      return this.subagentRanModelOf(summary.id, raw);
+    }
+    const loaded = this.threads[summary.id];
+    const config = (loaded?.config !== undefined && loaded.config.length > 0) ? loaded.config : (detail?.ownConfig ?? []);
+    if (config.length === 0) return null;
+    const provider = loaded?.provider !== undefined ? loaded.provider : (detail?.ownProvider ?? summary.provider ?? null);
+    const words = this.chosenModelWords(summary.hostId, summary.agentId, provider, config);
+    if (words === null) return null;
+    const effortOpt = config.find((c: SessionConfig): boolean => c.category === 'thought_level' && !isBooleanOption(c));
+    const effort = effortOpt !== undefined ? (shownEffortName(effortOpt) ?? '') : '';
+    return { words, effort };
+  }
+
   get needsYouTotal(): number {
-    return buildHomeGroups(this.sessions.concat(this.subSessions), this.tasks, this.taskSessions, null).totalNeedsYou;
+    return buildHomeGroups(this.sessions.concat(this.subSessions), this.tasks, this.taskSessions, null, this.hostProjectsByHost).totalNeedsYou;
   }
 
   get botNeedsYouTotal(): number {
@@ -5739,15 +6151,9 @@ export class AppStore {
     }
   }
 
-  async toggleBotRoutine(hostId: string, routineId: string, enabled: boolean): Promise<boolean> {
-    const client = this.clients.get(hostId);
-    if (!client || !this.hostOnline(hostId)) return false;
-    try {
-      await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
-      return true;
-    } catch {
-      return false;
-    }
+  async toggleBotRoutine(hostId: string, routineId: string, enabled: boolean): Promise<void> {
+    const client = this.requireBotClient(hostId);
+    await client.call(client.wire.updateRoutineEnabled(routineId, enabled));
   }
 
   refreshPendingBotAsks(items: WaitingBotWorkItem[]): void {
@@ -5810,7 +6216,20 @@ export class AppStore {
         const wHost = rawHost !== null && rawHost !== undefined && rawHost.length > 0 ? rawHost : ask.hostId;
         targetFullSessionId = `${wHost}/${wr.workSessionId}`;
       }
-      await this.resolvePermission(targetFullSessionId, ask.requestId, optionId);
+      const outcome = await this.callSessionApprovalWithBotWorkFallback(
+        targetFullSessionId,
+        'permission',
+        (wire: LiveSessions, rawSid: string): LiveSessionRequest => wire.respond(rawSid, ask.requestId, optionId),
+        ask.requestId,
+      );
+      if (outcome.gone === true) {
+        this.showToast(this.requestsGoneText());
+        this.clearPendingBotAsk(ask.fullSessionId);
+        return;
+      }
+      if (outcome.failure !== undefined) {
+        throw new Error(outcome.failure);
+      }
       this.clearPendingBotAsk(ask.fullSessionId);
     } else if (ask.kind === 'bot_change') {
       await this.answerBotChange(
@@ -5999,6 +6418,25 @@ export class AppStore {
     if (id === this.activeSessionId) this.sessionIssue = code;
   }
 
+  /** Clears the generic session action error when the active request surface already displays it. */
+  clearActionIssue(sessionId: string): void {
+    if (this.sessionIssues.get(sessionId) === 'action') {
+      this.clearIssue(sessionId);
+    }
+  }
+
+  private failureOutcomeFor(error: Object | null | undefined): AnswerOutcome {
+    const code = (error as HostCallError)?.code;
+    const msg = (error as Error)?.message;
+    const raw = (msg !== undefined && msg.length > 0)
+      ? msg
+      : (code !== undefined && code.length > 0 ? code : 'Request failed');
+    if (code !== undefined && code.length > 0) {
+      return { failure: raw, failureCode: code };
+    }
+    return { failure: raw };
+  }
+
   private async call(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest): Promise<boolean> {
     this.clearIssue(sessionId);
     try {
@@ -6032,22 +6470,28 @@ export class AppStore {
     }
   }
 
-  /** `answers` is false for a call that takes back what was allowed: that is no request that waits. */
-  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
-    answers: boolean = true): Promise<boolean> {
+  private async callSessionRequestOutcome(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
+    answers: boolean = true): Promise<AnswerOutcome> {
     this.clearIssue(sessionId);
     try {
       await target.client.call(request);
-      return true;
+      return {};
     } catch (error) {
       const code = (error as HostCallError)?.code;
       if (code === 'not_found') {
         if (answers) this.requestWasGone(sessionId);
-        return true;
+        return { gone: true };
       }
       this.issue(sessionId, 'action');
-      return false;
+      return this.failureOutcomeFor(error as Object);
     }
+  }
+
+  /** `answers` is false for a call that takes back what was allowed: that is no request that waits. */
+  private async callSessionRequest(sessionId: string, target: LiveSessionTarget, request: LiveSessionRequest,
+    answers: boolean = true): Promise<boolean> {
+    const outcome = await this.callSessionRequestOutcome(sessionId, target, request, answers);
+    return outcome.failure === undefined;
   }
 
   isBotWorkDirectRestricted(fullSessionId: string): boolean {
@@ -6129,7 +6573,7 @@ export class AppStore {
     const slash = primaryFullId.indexOf('/');
     const primaryHostId = slash > 0 ? primaryFullId.substring(0, slash) : '';
     if (primaryTarget === undefined || (primaryHostId.length > 0 && !this.hostOnline(primaryHostId))) {
-      return { failure: 'Computer is offline' };
+      return { failure: 'Computer is offline', failureCode: 'offline' };
     }
     this.clearIssue(sessionId);
     try {
@@ -6169,8 +6613,7 @@ export class AppStore {
               }
               refused?.(fallbackErr as Error);
               this.issue(sessionId, 'action');
-              const fbMsg = (fallbackErr as Error)?.message;
-              return { failure: fbMsg !== undefined && fbMsg.length > 0 ? fbMsg : 'Request failed' };
+              return this.failureOutcomeFor(fallbackErr as Object);
             }
           }
         }
@@ -6178,13 +6621,12 @@ export class AppStore {
       }
       refused?.(error as Error);
       this.issue(sessionId, 'action');
-      const msg = (error as Error)?.message;
-      return { failure: msg !== undefined && msg.length > 0 ? msg : 'Request failed' };
+      return this.failureOutcomeFor(error as Object);
     }
   }
 
   async resolvePermission(sessionId: string, requestId: string, optionId: string, note?: string,
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'permission',
@@ -6193,6 +6635,7 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
   /**
@@ -6505,7 +6948,7 @@ export class AppStore {
   }
 
   async submitQuestion(sessionId: string, requestId: string, answers: QuestionAnswer[],
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'questions',
@@ -6514,6 +6957,7 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
   /**
@@ -6541,7 +6985,7 @@ export class AppStore {
   }
 
   async submitElicitationForm(sessionId: string, requestId: string, values: Record<string, ElicitationFormValue>,
-    check?: AnswerCheck): Promise<void> {
+    check?: AnswerCheck): Promise<AnswerOutcome> {
     const outcome = await this.callSessionApprovalWithBotWorkFallback(
       sessionId,
       'mcp_ask',
@@ -6550,13 +6994,13 @@ export class AppStore {
       check,
     );
     if (outcome.gone === true) this.showToast(this.requestsGoneText());
+    return outcome;
   }
 
-  async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<void> {
+  async answerDeviceAccess(sessionId: string, entryId: string, decision: DeviceAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerDeviceAccess(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerDeviceAccess(target.id, entryId, decision));
   }
 
   async revokeDeviceAccess(sessionId: string, deviceId: string): Promise<void> {
@@ -6566,25 +7010,22 @@ export class AppStore {
     }
   }
 
-  async answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): Promise<void> {
+  async answerProjectMcp(sessionId: string, entryId: string, decision: ProjectMcpChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectMcp(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerProjectMcp(target.id, entryId, decision));
   }
 
-  async answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): Promise<void> {
+  async answerProjectHooks(sessionId: string, entryId: string, decision: ProjectHooksChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerProjectHooks(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerProjectHooks(target.id, entryId, decision));
   }
 
-  async answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): Promise<void> {
+  async answerMcpChange(sessionId: string, entryId: string, decision: McpChangeDecision): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerMcpChange(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerMcpChange(target.id, entryId, decision));
   }
 
   async undoMcpChange(sessionId: string, entryId: string): Promise<void> {
@@ -6594,11 +7035,10 @@ export class AppStore {
     }
   }
 
-  async answerMemory(sessionId: string, entryId: string, remember: boolean): Promise<void> {
+  async answerMemory(sessionId: string, entryId: string, remember: boolean): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerMemory(target.id, entryId, remember));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerMemory(target.id, entryId, remember));
   }
 
   async undoMemory(sessionId: string, entryId: string): Promise<void> {
@@ -6608,32 +7048,28 @@ export class AppStore {
     }
   }
 
-  async answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): Promise<void> {
+  async answerControlAsk(sessionId: string, entryId: string, outcome: ControlAskAnswer): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerControlAsk(target.id, entryId, outcome));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerControlAsk(target.id, entryId, outcome));
   }
 
-  async answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): Promise<void> {
+  async answerComputerApp(sessionId: string, entryId: string, decision: ComputerAppChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerComputerApp(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerComputerApp(target.id, entryId, decision));
   }
 
-  async declineComputerSetup(sessionId: string, entryId: string): Promise<void> {
+  async declineComputerSetup(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.declineComputerSetup(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.declineComputerSetup(target.id, entryId));
   }
 
-  async declineFileAccess(sessionId: string, entryId: string): Promise<void> {
+  async declineFileAccess(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.declineFileAccess(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.declineFileAccess(target.id, entryId));
   }
 
   async dismissFileAccessFallback(sessionId: string, entryId: string): Promise<void> {
@@ -6643,18 +7079,16 @@ export class AppStore {
     }
   }
 
-  async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<void> {
+  async answerBrowserOrigin(sessionId: string, entryId: string, decision: SiteAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerBrowserOrigin(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerBrowserOrigin(target.id, entryId, decision));
   }
 
-  async answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): Promise<void> {
+  async answerSettingsChange(sessionId: string, entryId: string, decision: SettingsChangeDecision): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerSettingsChange(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerSettingsChange(target.id, entryId, decision));
   }
 
   async undoSettingsChange(sessionId: string, entryId: string): Promise<void> {
@@ -6664,11 +7098,10 @@ export class AppStore {
     }
   }
 
-  async answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): Promise<void> {
+  async answerSurfaceAccess(sessionId: string, entryId: string, decision: SurfaceAccessChoice): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerSurfaceAccess(target.id, entryId, decision));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerSurfaceAccess(target.id, entryId, decision));
   }
 
   async revokeTerminalAccess(sessionId: string, terminalId: string): Promise<void> {
@@ -6698,18 +7131,23 @@ export class AppStore {
     if (cloud) {
       const submitted = await target.client.call(target.client.wire.submitReport(ref));
       const reportId = submitted.submittedReport?.id ?? '';
-      await this.answerReportOutcome(sessionId, entryId, { kind: 'sent', reportId });
+      const outcome = await this.answerReportOutcome(sessionId, entryId, { kind: 'sent', reportId });
+      if (outcome.failure !== undefined && outcome.failure.length > 0) {
+        throw new HostCallError(outcome.failureCode ?? 'request_failed', outcome.failure);
+      }
       return reportId;
     }
-    await this.answerReportOutcome(sessionId, entryId, { kind: 'saved' });
+    const outcome = await this.answerReportOutcome(sessionId, entryId, { kind: 'saved' });
+    if (outcome.failure !== undefined && outcome.failure.length > 0) {
+      throw new HostCallError(outcome.failureCode ?? 'request_failed', outcome.failure);
+    }
     return '';
   }
 
-  async answerReportOutcome(sessionId: string, entryId: string, outcome: ProblemReportOutcome): Promise<void> {
+  async answerReportOutcome(sessionId: string, entryId: string, outcome: ProblemReportOutcome): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.answerReport(target.id, entryId, outcome));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.answerReport(target.id, entryId, outcome));
   }
 
   async answerPublish(
@@ -6756,9 +7194,9 @@ export class AppStore {
     } catch { /* Older hosts throw unknown_method. */ }
   }
 
-  async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<void> {
+  async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target === undefined) return;
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
     const options: Record<string, string | boolean> = {};
     if (reply === 'start') {
       const config = this.getThread(sessionId).config ?? [];
@@ -6767,6 +7205,7 @@ export class AppStore {
       }
     }
     const agentId = this.findSession(sessionId)?.agentId ?? this.getThread(sessionId).agentId;
+    this.clearIssue(sessionId);
     try {
       const res = await target.client.call(target.client.wire.answerWorkflowSuggestion(cardId, reply, agentId, options));
       if (res.workflowSuggestion !== undefined) {
@@ -6774,13 +7213,15 @@ export class AppStore {
         const hostId = slash > 0 ? sessionId.substring(0, slash) : (this.findSession(sessionId)?.hostId ?? '');
         if (hostId.length > 0) this.upsertWorkflowSuggestion(hostId, res.workflowSuggestion);
       }
+      return {};
     } catch (error) {
       const code = (error as HostCallError)?.code;
       if (code === 'not_found') {
         this.requestWasGone(sessionId);
-        return;
+        return { gone: true };
       }
       this.issue(sessionId, 'action');
+      return this.failureOutcomeFor(error as Object);
     }
   }
 
@@ -6807,19 +7248,17 @@ export class AppStore {
     label?: string,
     summary?: string,
     payload?: GenUiStateMap,
-  ): Promise<void> {
+  ): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(
-        sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(
+      sessionId, target, target.client.wire.genUiSubmit(target.id, entryId, action, state, label, summary, payload));
   }
 
-  async genUiDismiss(sessionId: string, entryId: string): Promise<void> {
+  async genUiDismiss(sessionId: string, entryId: string): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
-    if (target !== undefined) {
-      await this.callSessionRequest(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
-    }
+    if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
+    return this.callSessionRequestOutcome(sessionId, target, target.client.wire.genUiDismiss(target.id, entryId));
   }
 
   async genUiPromote(sessionId: string, entryId: string): Promise<string | undefined> {
@@ -7116,7 +7555,7 @@ export class AppStore {
 
   /** Why a message was not sent, or that nobody knows. */
   sendFailureWords(hostId: string, error: Error, language: AppLanguage): string {
-    if (!mayHaveArrived(error)) return error.message;
+    if (!mayHaveArrived(error)) return friendlyErrorWords(error, language);
     const name = this.hosts.find((host: HostSummary): boolean => host.id === hostId)?.name ?? '';
     return sessionStrings(language).maybeArrived.replace('{host}', name);
   }
@@ -7461,10 +7900,11 @@ export class AppStore {
   ranModelOf(sessionId: string, id: string): RanModel {
     const hostId = sessionId.slice(0, Math.max(0, sessionId.indexOf('/')));
     const agentId = this.findSession(sessionId)?.agentId ?? '';
-    const config = this.getThread(sessionId).config ?? [];
+    const menus = this.parentModelMenusOf(sessionId);
+    const config = menus?.config ?? this.getThread(sessionId).config ?? [];
     const choicesOf = (category: string): ConfigChoice[] | undefined =>
       config.find((c: SessionConfig): boolean => c.category === category && !isBooleanOption(c))?.choices;
-    const providerId = this.effectiveSessionProvider(sessionId)?.providerId ?? '';
+    const providerId = menus?.provider?.providerId ?? this.effectiveSessionProvider(sessionId)?.providerId ?? '';
     return ranModel(id, {
       choices: choicesOf('model') ?? this.startModelChoices(hostId, agentId),
       efforts: choicesOf('thought_level') ?? [],
@@ -7640,6 +8080,17 @@ export class AppStore {
     }
   }
 
+  async sessionActionResult(id: string, action: 'cancel' | 'resumeQueue' | 'retry'): Promise<ActionResult> {
+    const target = this.target(id);
+    if (target === undefined) return { ok: false, error: new Error('offline') };
+    try {
+      await target.client.call(target.client.wire.sessionAction(action, target.id));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
+    }
+  }
+
   async sessionAction(id: string, action: 'cancel' | 'resumeQueue' | 'retry'): Promise<void> {
     if (!this.isLive(id)) return;
     const target = this.target(id);
@@ -7758,6 +8209,8 @@ export class AppStore {
     this.notifSyncTimer = -1;
     this.closeUsage();
     this.closePairingSheet();
+    this.closeSubagentList();
+    this.subagentReads?.clearAll();
     this.clearAllPairingRequests();
     this.closeSession();
     this.deviceCache?.flush();
@@ -7769,6 +8222,7 @@ export class AppStore {
     this.publishedArtifacts = new Map();
     this.sessionViewers = {};
     this.mutedSessionsByHost = {};
+    this.attentionEventHosts.clear();
     this.gitStatusByKey = {};
     this.sessionTerminalsByHost = {};
     this.sessionDevicesByHost = {};
@@ -8065,8 +8519,15 @@ export class AppStore {
       this.agentInboxState = applyAgentInboxEvent(this.agentInboxState, hostId, update.agentInboxEvent);
       this.agentInboxRevision++;
     }
+    if (update.hostAttention !== undefined) {
+      this.attentionEventHosts.add(hostId);
+      this.emitHostAttentionTurn(hostId, update.hostAttention);
+    }
     if (update.hostEvent !== undefined) {
       const ev = update.hostEvent;
+      if (ev.type === 'attention') {
+        this.attentionEventHosts.add(hostId);
+      }
       if (ev.type === 'devices.restarted') {
         this.deviceListWatchersByHost.get(hostId)?.onDevicesRestarted();
       }
@@ -8172,6 +8633,59 @@ export class AppStore {
     }
   }
 
+  private hostUsesAttentionEvents(hostId: string): boolean {
+    const version = this.hostById(hostId)?.version;
+    return hostSupportsAttentionEvents(version, this.attentionEventHosts.has(hostId));
+  }
+
+  private emitHostAttentionTurn(hostId: string, attention: HostAttentionNotice): void {
+    if (attention.kind !== 'turn-ended' && attention.kind !== 'error' && attention.kind !== 'routine-ended') {
+      return;
+    }
+    const hook = this.onTurnCompleted;
+    if (hook === null) return;
+    const fullSessionId = attention.sessionId.length > 0 ? `${hostId}/${attention.sessionId}` : '';
+    if (fullSessionId.length > 0 && this.isSessionMuted(fullSessionId)) return;
+    const isError = attention.kind === 'error';
+    const isRoutineNotice = attention.kind === 'routine-ended';
+    const choices = this.hostNotificationsByHost[hostId]?.choices;
+    if (choices !== undefined) {
+      if (isError && choices.errors === false) return;
+      if (isRoutineNotice && choices.routines === false) return;
+      if (!isError && !isRoutineNotice && choices.turnEnded === false) return;
+    }
+    const session = fullSessionId.length > 0 ? this.findSession(fullSessionId) : undefined;
+    const hostName = this.hostById(hostId)?.name ?? hostId;
+    const notice: TurnNoticeKind = isError
+      ? 'failed'
+      : (session?.phase === 'background' ? 'replied' : 'finished');
+    const isSubtask = session !== undefined
+      ? (session.origin === 'subagent' || session.origin === 'task' || session.origin === 'routine' ||
+        session.origin === 'bot_work' || (session.parentId !== undefined && session.parentId.length > 0))
+      : isRoutineNotice;
+    const isBot = session !== undefined
+      ? (session.origin === 'bot_main' || session.bot !== undefined)
+      : attention.soundScenario === 'bot';
+    hook({
+      hostId,
+      hostName,
+      sessionId: fullSessionId,
+      sessionTitle: attention.title.length > 0 ? attention.title : (session?.title ?? ''),
+      agentName: session?.agentName,
+      summaryText: attention.body.length > 0 ? attention.body : (session?.description ?? ''),
+      isError,
+      notice,
+      backgroundTasks: session?.backgroundTasks,
+      isRoutine: isRoutineNotice || session?.origin === 'routine' || session?.routine !== undefined,
+      isSubtask,
+      isBot,
+      sessionOrigin: session?.origin ?? (isRoutineNotice ? 'routine' : undefined),
+      parentId: session?.parentId,
+      soundScenario: attention.soundScenario,
+      routineId: session?.routine?.routineId,
+    }, this.foreground, this.activeSessionId);
+  }
+
   private emitTurnCompletions(
     hostId: string,
     prevList: ReadonlyArray<SessionSummary>,
@@ -8179,6 +8693,7 @@ export class AppStore {
   ): void {
     const hook = this.onTurnCompleted;
     if (hook === null) return;
+    const usesAttention = this.hostUsesAttentionEvents(hostId);
     const prevById: Map<string, SessionSummary> = new Map();
     for (let i = 0; i < prevList.length; i++) {
       if (prevList[i].hostId === hostId) prevById.set(prevList[i].id, prevList[i]);
@@ -8190,6 +8705,10 @@ export class AppStore {
       if (prev === undefined) continue;
       const notice = turnNotice(prev, next);
       if (notice === null) continue;
+      // Modern hosts (>= 0.0.10) decide via filtered `attention` events which finished/failed turns alert;
+      // keep quiet background-task updates (`left`/`allDone`/`resumed`) so already-shown notices update in place.
+      if (usesAttention && !isQuietTurnNotice(notice)) continue;
+      if (!isQuietTurnNotice(notice) && this.isSessionMuted(next.id)) continue;
       const isSubtask = next.origin === 'subagent' || next.origin === 'task' || next.origin === 'routine' ||
         next.origin === 'bot_work' || (next.parentId !== undefined && next.parentId.length > 0);
       const isBot = next.origin === 'bot_main' || next.bot !== undefined;
@@ -8561,10 +9080,11 @@ export class AppStore {
     return this.call(fullSessionId, target, target.client.wire.deleteSession(target.id));
   }
 
-  async setSessionMuted(fullSessionId: string, muted: boolean): Promise<boolean> {
-    const target = this.target(fullSessionId);
+  async setSessionMutedResult(fullSessionId: string, muted: boolean): Promise<ActionResult> {
     const slash = fullSessionId.indexOf('/');
-    if (target === undefined || slash <= 0) return false;
+    if (slash <= 0) return { ok: false, error: new Error('invalid_params') };
+    const target = this.target(fullSessionId);
+    if (target === undefined) return { ok: false, error: new Error('offline') };
     const hostId = fullSessionId.substring(0, slash);
     const rawId = fullSessionId.substring(slash + 1);
     const current = this.mutedSessionsByHost[hostId] ?? [];
@@ -8574,11 +9094,26 @@ export class AppStore {
     try {
       const res = await target.client.call(target.client.wire.setMutedSessions(next));
       this.mutedSessionsByHost = recordSet(this.mutedSessionsByHost, hostId, res.mutedSessions ?? next);
-      return true;
-    } catch {
-      this.issue(fullSessionId, 'action');
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
+    }
+  }
+
+  /** Mutes or unmutes a session and shows a localized failure toast if the computer refuses or disconnects. */
+  async toggleSessionMutedAction(fullSessionId: string, muted: boolean, language: string): Promise<boolean> {
+    const res = await this.setSessionMutedResult(fullSessionId, muted);
+    if (!res.ok) {
+      this.showToast(
+        formatAppActionFailure(muted ? 'session_mute' : 'session_unmute', res.error, language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
       return false;
     }
+    return true;
   }
 
   async createSubSession(parentFullId: string, agentId: string, options: Record<string, string | boolean>,
@@ -8605,32 +9140,41 @@ export class AppStore {
     }
   }
 
-  async sideAsk(fullSessionId: string, question: string, quote?: string, agentId?: string): Promise<boolean> {
+  async sideAskResult(fullSessionId: string, question: string, quote?: string, agentId?: string): Promise<ActionResult> {
     const target = this.target(fullSessionId);
-    if (target === undefined) return false;
+    if (target === undefined) return { ok: false, error: new Error('offline') };
     this.clearIssue(fullSessionId);
     try {
       await this.sendOnce(fullSessionId.split('/')[0], 'side', target.id, [question, quote ?? '', agentId ?? ''],
         async (requestId: string): Promise<void> => {
           await target.client.call(target.client.wire.sideAsk(target.id, question, quote, agentId, requestId));
         });
-      return true;
-    } catch {
-      this.issue(fullSessionId, 'action');
-      return false;
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
     }
   }
 
-  async sideStop(fullSessionId: string): Promise<boolean> {
+  async sideStopResult(fullSessionId: string): Promise<ActionResult> {
     const target = this.target(fullSessionId);
-    if (target === undefined) return false;
-    return this.call(fullSessionId, target, target.client.wire.sideStop(target.id));
+    if (target === undefined) return { ok: false, error: new Error('offline') };
+    try {
+      await target.client.call(target.client.wire.sideStop(target.id));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
+    }
   }
 
-  async sideClear(fullSessionId: string, undo: boolean = false): Promise<boolean> {
+  async sideClearResult(fullSessionId: string, undo: boolean = false): Promise<ActionResult> {
     const target = this.target(fullSessionId);
-    if (target === undefined) return false;
-    return this.call(fullSessionId, target, target.client.wire.sideClear(target.id, undo));
+    if (target === undefined) return { ok: false, error: new Error('offline') };
+    try {
+      await target.client.call(target.client.wire.sideClear(target.id, undo));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error as BotActionError };
+    }
   }
 
   async sideAgents(fullSessionId: string): Promise<SideChatAgent[]> {
@@ -9215,7 +9759,7 @@ export class AppStore {
           return;
         }
         this.accountPairingStep(pairing, step, key.privateKey, generation, target.platform, isOwn, ownRelayLabel);
-      });
+      }, new HarmonyChannelCompression());
     } catch {
       if (generation !== this.pairingGeneration) return;
       this.pairing = {
@@ -9855,6 +10399,7 @@ export class AppStore {
         this.hostDeviceIds.delete(id);
         this.botScreensByHost.get(id)?.disconnected();
         this.deviceListWatchersByHost.get(id)?.disconnected();
+        this.subagentReads?.clearHost(id);
         this.clearHostPairingRequests(id);
         this.markHostUpdateDisconnected(id);
         this.stopHostLoadTimerOnly(id);
@@ -9866,6 +10411,7 @@ export class AppStore {
         if (this.connections.get(id) !== link || signal === 'connected') return;
         this.botScreensByHost.get(id)?.disconnected();
         this.deviceListWatchersByHost.get(id)?.disconnected();
+        this.subagentReads?.clearHost(id);
         this.clearHostPairingRequests(id);
         if (this.usageFeed !== null) this.clients.get(id)?.cancelCalls('usage.');
         const host = this.savedHosts.get(id);
@@ -9937,6 +10483,7 @@ export class AppStore {
     client.wire.identify(host.name, deviceId, resumed);
     this.showHost(host, 'connected');
     this.clockAsked.delete(host.id);
+    this.subagentReads?.clearHost(host.id);
     this.measureHostClock(host.id);
     this.requestRounds.nextHost(host.id);
     this.refreshPendingAsks();
@@ -9985,6 +10532,7 @@ export class AppStore {
       if (resumed) deviceListWatcher.resumed();
       else deviceListWatcher.reconnected();
     }
+    this.subagentReads?.clearHost(host.id);
     new Set(this.swarmFollowers.values()).forEach((coordinator: string): void => {
       if (coordinator.startsWith(host.id + '/')) void this.watchSwarm(coordinator);
     });
@@ -10265,6 +10813,7 @@ export class AppStore {
     this.deletedArtifacts = this.deletedArtifacts.filter(a => a.hostId !== hostId);
     this.sessionViewers = recordDropPrefix(this.sessionViewers, hostId + '/');
     this.mutedSessionsByHost = recordDropKey(this.mutedSessionsByHost, hostId);
+    this.attentionEventHosts.delete(hostId);
     this.gitStatusByKey = recordDropPrefix(this.gitStatusByKey, hostId + '\n');
     this.sessionTerminalsByHost = recordDropKey(this.sessionTerminalsByHost, hostId);
     this.sessionDevicesByHost = recordDropKey(this.sessionDevicesByHost, hostId);
@@ -10297,6 +10846,7 @@ export class AppStore {
     this.failedListHosts = this.failedListHosts.filter(id => id !== hostId);
     this.savedHosts.delete(hostId);
     this.clockAsked.delete(hostId);
+    this.subagentReads?.clearHost(hostId);
     this.clockOffsetByHost = recordDropKey(this.clockOffsetByHost, hostId);
     if (!this.demoOnly && !this.demoHosts.has(hostId)) {
       relayRegions.setHostRoutePreference(hostId, 'auto');

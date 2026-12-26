@@ -19,6 +19,8 @@ import type {
   BotRequestStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botActionFailedLead } from '../state/BotActionFeedback';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -206,7 +208,7 @@ export struct BotDispatchCard {
         this.actionError = botStrings(this.lang).sessionNoLongerManaged;
       }
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }
@@ -218,10 +220,10 @@ export struct BotDispatchCard {
     try {
       const updated = await this.store.retryBotRequest(this.hostId, this.entry.requestId);
       if (updated.status === 'failed' && updated.error !== undefined && updated.error.length > 0) {
-        this.actionError = updated.error;
+        this.actionError = friendlyErrorWords(updated.error, this.lang);
       }
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }
@@ -233,7 +235,7 @@ export struct BotDispatchCard {
     try {
       await this.store.cancelBotRequest(this.hostId, this.entry.requestId);
     } catch (error) {
-      this.actionError = (error as Error).message;
+      this.actionError = friendlyErrorWords(error, this.lang);
     } finally {
       this.busyAction = '';
     }
@@ -655,9 +657,17 @@ export struct BotChangeCard {
     if (this.busy.length > 0 || !this.online) return;
     this.busy = decision;
     try {
-      await this.store.answerBotChange(this.fullSessionId, this.entry.id, decision, this.entry.bot.keepSessions);
-    } catch { /* host reports error */ }
-    this.busy = '';
+      await this.store.runBotAction(
+        `bot:changeCard:${this.fullSessionId}/${this.entry.id}`,
+        botActionFailedLead('bot_answer_request', this.lang),
+        this.lang,
+        async (): Promise<void> => {
+          await this.store.answerBotChange(this.fullSessionId, this.entry.id, decision, this.entry.bot.keepSessions);
+        },
+      );
+    } finally {
+      this.busy = '';
+    }
   }
 
   build() {

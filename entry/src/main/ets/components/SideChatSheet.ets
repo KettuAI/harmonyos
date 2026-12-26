@@ -5,6 +5,12 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { SideChatAgent, SideChatEntry, SideChatView } from '@kettu/kit';
 import { parseMarkdown } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import {
+  formatAppActionFailure,
+  resolveSideChatClearOutcome,
+  resolveSideChatUndoOutcome,
+} from '../state/ActionFeedback';
+import { ToastOverlay } from './ToastOverlay';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
@@ -26,6 +32,8 @@ export struct SideChatSheet {
   @State private pickedAgentId: string = '';
   @State private choseAgent: boolean = false;
   @State private cleared: boolean = false;
+  @State private clearing: boolean = false;
+  @State private undoingClear: boolean = false;
   @State private copiedId: string = '';
   private scroller: Scroller = new Scroller();
   private clearTimer: number = -1;
@@ -92,26 +100,71 @@ export struct SideChatSheet {
     const question = this.draft.trim();
     if (question.length === 0 || this.isAnswering()) return;
     const agentArg = this.isOtherRoute() ? (this.pickedAgentId || this.chat()?.answerAgent) : undefined;
+    const prevCleared = this.cleared;
     this.draft = '';
     this.cleared = false;
-    await this.store.sideAsk(this.sessionId, question, undefined, agentArg);
+    const res = await this.store.sideAskResult(this.sessionId, question, undefined, agentArg);
+    if (!res.ok) {
+      if (this.draft.length === 0) this.draft = question;
+      if (prevCleared && this.entries().length === 0) this.cleared = true;
+      this.store.showToast(
+        formatAppActionFailure('side_chat_ask', res.error, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+      return;
+    }
     setTimeout((): void => this.scroller.scrollEdge(Edge.Bottom), 60);
   }
 
+  private async handleStop(): Promise<void> {
+    const res = await this.store.sideStopResult(this.sessionId);
+    if (!res.ok) {
+      this.store.showToast(
+        formatAppActionFailure('side_chat_stop', res.error, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+    }
+  }
+
   private async handleClear(): Promise<void> {
-    if (this.isAnswering()) return;
-    const ok = await this.store.sideClear(this.sessionId, false);
-    if (ok) {
-      this.cleared = true;
-      clearTimeout(this.clearTimer);
-      this.clearTimer = setTimeout((): void => { this.cleared = false; }, 6000);
+    if (this.isAnswering() || this.clearing || this.undoingClear) return;
+    this.clearing = true;
+    try {
+      const res = await this.store.sideClearResult(this.sessionId, false);
+      const next = resolveSideChatClearOutcome(res, this.strings.language);
+      this.cleared = next.cleared;
+      if (next.restartTimer) {
+        clearTimeout(this.clearTimer);
+        this.clearTimer = setTimeout((): void => { this.cleared = false; }, 6000);
+      }
+      if (next.errorMessage.length > 0) {
+        this.store.showToast(next.errorMessage, '', undefined, 'alert', 4.5);
+      }
+    } finally {
+      this.clearing = false;
     }
   }
 
   private async handleUndoClear(): Promise<void> {
+    if (this.undoingClear) return;
+    this.undoingClear = true;
     clearTimeout(this.clearTimer);
-    this.cleared = false;
-    await this.store.sideClear(this.sessionId, true);
+    try {
+      const res = await this.store.sideClearResult(this.sessionId, true);
+      const next = resolveSideChatUndoOutcome(res, this.strings.language);
+      this.cleared = next.cleared;
+      if (next.errorMessage.length > 0) {
+        this.store.showToast(next.errorMessage, '', undefined, 'alert', 4.5);
+      }
+    } finally {
+      this.undoingClear = false;
+    }
   }
 
   private copyAnswer(entry: SideChatEntry): void {
@@ -125,7 +178,8 @@ export struct SideChatSheet {
   }
 
   build() {
-    Column({ space: 0 }) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column({ space: 0 }) {
       // Header
       Row({ space: 10 }) {
         KettuIcon({ icon: 'side-chat', iconSize: 20, tint: this.palette.control });
@@ -151,6 +205,8 @@ export struct SideChatSheet {
             .backgroundColor(this.palette.subtle)
             .borderRadius(15)
             .padding({ left: 12, right: 12 })
+            .enabled(!this.undoingClear)
+            .opacity(this.undoingClear ? 0.5 : 1)
             .onClick((): void => { void this.handleUndoClear(); });
         } else if (this.entries().length > 0) {
           Button(sessionStrings(this.strings.language).sideChatClear)
@@ -160,8 +216,8 @@ export struct SideChatSheet {
             .backgroundColor(this.palette.subtle)
             .borderRadius(15)
             .padding({ left: 12, right: 12 })
-            .enabled(!this.isAnswering())
-            .opacity(this.isAnswering() ? 0.45 : 1)
+            .enabled(!this.isAnswering() && !this.clearing)
+            .opacity(this.isAnswering() || this.clearing ? 0.45 : 1)
             .onClick((): void => { void this.handleClear(); });
         }
 
@@ -229,7 +285,7 @@ export struct SideChatSheet {
             .justifyContent(FlexAlign.Center)
             .borderRadius(16)
             .backgroundColor(this.palette.inkFill)
-            .onClick((): void => { void this.store.sideStop(this.sessionId); });
+            .onClick((): void => { void this.handleStop(); });
           } else {
             Row() {
               KettuIcon({ icon: 'send-up', iconSize: 16, tint: this.draft.trim().length > 0 ? this.palette.onFill : this.palette.faint });
@@ -250,9 +306,19 @@ export struct SideChatSheet {
         .border({ width: 0.5, color: this.palette.line });
       }
     }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(this.palette.card);
+
+      ToastOverlay({
+        palette: this.palette,
+        textSizeIndex: this.store.textSizeIndex,
+        bottomOffset: 76,
+        language: this.strings.language,
+      });
+    }
     .width('100%')
-    .height('100%')
-    .backgroundColor(this.palette.card);
+    .height('100%');
   }
 
   @Builder

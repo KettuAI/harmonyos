@@ -20,6 +20,8 @@ import {
   syncPendingAttentionCount,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
+import { formatCount } from '../state/CountWords';
 import {
   fetchCloudSyncStatus,
   isSyncRpcRestrictedError,
@@ -84,7 +86,7 @@ export struct CloudSyncPage {
     try {
       this.syncState = await fetchCloudSyncStatus(this.rpc());
     } catch (err) {
-      this.loadError = (err as Error).message;
+      this.loadError = friendlyErrorWords(err, this.lang);
     } finally {
       this.loading = false;
     }
@@ -420,8 +422,11 @@ export struct CloudSyncPage {
                       .fontSize(scaledFont(14, this.textScaleIndex))
                       .fontWeight(600)
                       .fontColor(this.palette.warning)
-                    Text(providersThemesStrings(this.lang).syncConflictsBody
-                      .replace('{n}', `${this.syncState.conflicts.length}`))
+                    Text(formatCount(
+                      this.syncState.conflicts.length,
+                      providersThemesStrings(this.lang).syncConflictsBodyOne,
+                      providersThemesStrings(this.lang).syncConflictsBody,
+                    ))
                       .fontSize(scaledFont(12.5, this.textScaleIndex))
                       .fontColor(this.palette.ink2)
                     ForEach(this.syncState.conflicts, (c: HostSyncConflict) => {

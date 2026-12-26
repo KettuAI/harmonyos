@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
+import { friendlyErrorWords } from '../main/ets/state/ErrorWords.ts';
 
 const source = (path) => readFileSync(new URL(`../main/ets/${path}`, import.meta.url), 'utf8');
 const text = source('pages/HostGeneralSettingsPage.ets');
@@ -32,9 +33,9 @@ function page(refuse = () => undefined) {
   const copy = new Proxy({}, { get: (_, key) => words(key)[0] });
   const toasts = [];
   const sent = [];
-  const made = new Function('hostAdminStrings', 'showAppToast',
+  const made = new Function('hostAdminStrings', 'showAppToast', 'friendlyErrorWords',
     `${stripTypeScriptTypes(`class Page { ${methods.join('\n')} }`)}\nreturn new Page();`,
-  )(() => copy, (message) => toasts.push(message));
+  )(() => copy, (message) => toasts.push(message), friendlyErrorWords);
   const answer = async (key, value) => {
     sent.push([key, value]);
     const reason = refuse(key, value);

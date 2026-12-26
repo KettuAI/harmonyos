@@ -13,6 +13,7 @@ import {
   requestTakes,
   SecondTap,
   sendAnswer,
+  taskNeedKey,
 } from '@kettu/kit';
 import type {
   AnswerCheck,
@@ -25,7 +26,13 @@ import type {
   QuestionAnswer,
   TaskViewSummary,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import type { BotActionError } from '../state/BotActionFeedback';
+import {
+  evaluateAnswerOutcome,
+  formatRequestAnswerError,
+  isNotFoundAnswerError,
+} from '../state/RequestAnswerFeedback';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -36,7 +43,7 @@ import { routineCopy } from '../theme/RoutineStrings';
 import { stringsFor } from '../theme/Strings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ANSWER_WAIT_OPACITY, showSwitchedTitle } from './AnswerSwitch';
 import { BotChannelReplyCard, BotDeliveryCard, BotWorkRequestCard } from './BotThreadCardsV2';
 import { DecisionCompareSheet } from './DecisionCards';
@@ -72,6 +79,7 @@ export struct RequestSheet {
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   @Prop initialItemId: string = '';
   @Prop scopeHostId: string | null = null;
   @Prop inboxFilter: InboxNeedFilter = 'all';
@@ -82,7 +90,7 @@ export struct RequestSheet {
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.current();
-    if (waits && item !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && item !== undefined) {
       const summary = needItemSummary(item, this.askStateFor(item), this.taskViewFor(item), this.lang);
       showSwitchedTitle(this.getUIContext(), `${item.title}, ${summary}`, this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
@@ -101,6 +109,7 @@ export struct RequestSheet {
   private compareItem: NeedItem | undefined = undefined;
   private compareCheck: AnswerCheck | undefined = undefined;
   private secondTap: SecondTap = new SecondTap();
+  private answering: boolean = false;
   onDismiss: () => void = () => {};
   onOpenItem: (item: NeedItem) => void = () => {};
   onOpenSession: (sessionId: string) => void = () => {};
@@ -116,6 +125,7 @@ export struct RequestSheet {
     }
     this.shownId = this.current()?.id ?? '';
     this.secondTap.choose(this.shownAnswerId());
+    this.pause.setActive(this.hostForeground);
     this.pauseIfMoved();
     this.ensureJustSaidLoaded();
   }
@@ -137,6 +147,10 @@ export struct RequestSheet {
     this.pause.dispose();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   private pauseIfMoved(): void {
     const item = this.current();
     this.pause.show(item === undefined ? undefined : this.askedOf(item));
@@ -145,6 +159,13 @@ export struct RequestSheet {
   private askedOf(item: NeedItem): AskedRequest {
     const req = this.activeRequestOf(item);
     if (req !== undefined) return askedRequestOf(item.sessionId ?? item.id, req);
+    if (item.task !== undefined) {
+      const view = this.taskViewFor(item);
+      const need = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+      if (need !== undefined) {
+        return { key: `${item.id}\n${taskNeedKey(need)}`, answers: [], loading: false };
+      }
+    }
     return { key: item.id, answers: [], loading: true };
   }
 
@@ -247,12 +268,31 @@ export struct RequestSheet {
   }
 
   /** Sends an answer given on a card that does not take the check itself, then moves on. */
-  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
+  private async answerOnCard(item: NeedItem, send: (check: AnswerCheck) => Promise<AnswerOutcome>): Promise<void> {
+    if (this.answering) return;
+    this.answering = true;
     try {
-      await send(this.checkFor(item));
+      const outcome = await send(this.checkFor(item));
+      const decision = evaluateAnswerOutcome(outcome, this.lang);
+      if (!decision.leaveRequest) {
+        if (item.sessionId !== undefined) this.store.clearActionIssue(item.sessionId);
+        if (decision.message.length > 0) {
+          this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
+        }
+        return;
+      }
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      throw err as Error;
+      if (isNotFoundAnswerError(err as Object)) {
+        this.store.showToast(this.store.requestsGoneText());
+        this.handleAnswered(item);
+        return;
+      }
+      if (item.sessionId !== undefined) this.store.clearActionIssue(item.sessionId);
+      this.store.showToast(formatRequestAnswerError(err as BotActionError, this.lang), '', undefined, 'alert', 4.5);
+      return;
+    } finally {
+      this.answering = false;
     }
     this.handleAnswered(item);
   }
@@ -405,7 +445,7 @@ export struct RequestSheet {
           online: item.hostOnline,
           isDark: this.isDark,
           onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.submitQuestion(item.sessionId!, requestId, answers, check)),
         });
       } else if (req.kind === 'mcp_ask' && req.entry?.permission !== undefined && item.sessionId !== undefined) {
@@ -417,10 +457,10 @@ export struct RequestSheet {
           online: item.hostOnline,
           isDark: this.isDark,
           onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.submitElicitationForm(item.sessionId!, requestId, values, check)),
           onRespondOption: (requestId: string, optionId: string): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
               this.store.resolvePermission(item.sessionId!, requestId, optionId, undefined, check)),
         });
       } else if (req.kind === 'bot_channel_reply' && req.entry?.botChannelReply !== undefined) {
@@ -480,12 +520,12 @@ export struct RequestSheet {
             state: GenUiStateMap,
             label?: string,
             summary?: string,
-          ): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
-            sendAnswer(entryId, check, (): Promise<void> =>
+          ): Promise<void> => this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
+            sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
               this.store.genUiSubmit(item.sessionId!, entryId, action, state, label, summary))),
           onDismiss: (entryId: string): Promise<void> =>
-            this.answerOnCard(item, (check: AnswerCheck): Promise<void> =>
-              sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(item.sessionId!, entryId))),
+            this.answerOnCard(item, (check: AnswerCheck): Promise<AnswerOutcome> =>
+              sendAnswer(entryId, check, (): Promise<AnswerOutcome> => this.store.genUiDismiss(item.sessionId!, entryId))),
           onPromote: (entryId: string): Promise<string | undefined> =>
             this.store.genUiPromote(item.sessionId!, entryId),
         });

@@ -4,6 +4,8 @@
 
 import type { AgentInstallMethod, HostEnvironmentInfo, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { agentUpdateLabel, hostAdminStrings } from '../theme/HostAdminStrings';
@@ -60,8 +62,14 @@ export struct HostHarnessesPage {
       await this.store.reloadHostEnvironment(this.hostId);
       await this.store.checkHostAgents(this.hostId);
       showAppToast(hostAdminStrings(this.strings.language).done, '', undefined, 'check-circle');
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_reload_env', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.reloadingEnv = false;
     }
@@ -149,22 +157,6 @@ export struct HostHarnessesPage {
           // Harnesses list
           ForEach(this.agents(), (agent: RichAgentStatus) => {
             Column({ space: 8 }) {
-              if (!agent.available && agent.installMethods.length > 1) {
-                Flex({ wrap: FlexWrap.Wrap }) {
-                  ForEach(agent.installMethods, (method: AgentInstallMethod) => {
-                    Button(method.label)
-                      .height(28).padding({ left: 10, right: 10 }).borderRadius(12)
-                      .margin({ right: 6, bottom: 4 })
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontColor(method.recommended === true ? this.palette.control : this.palette.ink2)
-                      .backgroundColor(method.recommended === true ? this.palette.controlTint : this.palette.subtle)
-                      .onClick((): void => {
-                        void this.store.installHostAgentMethod(this.hostId, agent.id, method.id);
-                      });
-                  }, (method: AgentInstallMethod): string => method.id);
-                }.width('100%');
-              }
-
               Row({ space: 8 }) {
                 Column({ space: 2 }) {
                   Text(agent.name).fontSize(scaledFont(15, this.store.textSizeIndex)).fontWeight(600).fontColor(this.palette.ink);
@@ -245,6 +237,7 @@ export struct HostHarnessesPage {
     .bindSheet(this.logAgentId.length > 0 && this.logAgent()?.task !== undefined, this.LogSheetModal, {
       height: SheetSize.LARGE,
       dragBar: true,
+      showClose: false,
       backgroundColor: this.palette.desk,
       onDisappear: (): void => { this.logAgentId = ''; },
     });

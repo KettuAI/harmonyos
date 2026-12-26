@@ -14,6 +14,9 @@ import type {
   NotificationKindKey,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { SettingSwitch } from '../components/SettingSwitch';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -73,7 +76,23 @@ export struct HostNotificationsSettingsPage {
     }
   }
 
-  private toggleKind(kind: NotificationKindKey, value: boolean): void {
+  private async applyNotificationPatch(patch: HostNotificationsPatch): Promise<boolean> {
+    try {
+      await this.store.updateHostNotifications(this.hostId, patch);
+      return true;
+    } catch (error) {
+      this.store.showToast(
+        formatAppActionFailure('host_notifications', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+      return false;
+    }
+  }
+
+  private toggleKind(kind: NotificationKindKey, value: boolean): Promise<boolean> {
     const patch: HostNotificationsPatch = {};
     if (kind === 'permission') patch.permission = value;
     else if (kind === 'turnEnded') patch.turnEnded = value;
@@ -83,13 +102,13 @@ export struct HostNotificationsSettingsPage {
     else if (kind === 'planLimits') patch.planLimits = value;
     else if (kind === 'updates') patch.updates = value;
     else if (kind === 'device') patch.device = value;
-    void this.store.updateHostNotifications(this.hostId, patch);
+    return this.applyNotificationPatch(patch);
   }
 
   private unmuteSession(sessionId: string): void {
     const cur = this.notifState()?.choices.muted ?? [];
     const next = cur.filter((id: string): boolean => id !== sessionId);
-    void this.store.updateHostNotifications(this.hostId, { muted: next });
+    void this.applyNotificationPatch({ muted: next });
   }
 
   private sessionTitle(rawId: string): string {
@@ -159,19 +178,15 @@ export struct HostNotificationsSettingsPage {
                     Row() {
                       Text(this.kindLabel(kind))
                         .fontSize(scaledFont(15, this.store.textSizeIndex)).fontColor(this.palette.ink).layoutWeight(1);
-                      Toggle({
-                        type: ToggleType.Switch,
-                        isOn: isNotificationKindEnabled(this.notifState()!.choices, kind),
-                      })
-                        .selectedColor(this.palette.switchOn)
-                        .onChange((isOn: boolean): void => {
-                          if (isOn !== isNotificationKindEnabled(this.notifState()!.choices, kind)) {
-                            this.toggleKind(kind, isOn);
-                          }
-                        });
+                      SettingSwitch({
+                        on: isNotificationKindEnabled(this.notifState()!.choices, kind),
+                        onColor: this.palette.switchOn,
+                        language: this.strings.language,
+                        onSet: (isOn: boolean): Promise<boolean> => this.toggleKind(kind, isOn),
+                      });
                     }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
                   }
-                }, (kind: NotificationKindKey): string => `${kind}:${isNotificationKindEnabled(this.notifState()!.choices, kind)}`);
+                }, (kind: NotificationKindKey): string => kind);
               }
               .borderRadius(14).backgroundColor(this.palette.card)
               .border({ width: 0.5, color: this.palette.line }).width('100%');
@@ -190,13 +205,12 @@ export struct HostNotificationsSettingsPage {
                     Text(hostAdminStrings(this.strings.language).notifOnlyAwayHint)
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.onlyAway })
-                    .selectedColor(this.palette.switchOn)
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.notifState()!.choices.onlyAway) {
-                        void this.store.updateHostNotifications(this.hostId, { onlyAway: isOn });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.notifState()!.choices.onlyAway,
+                    onColor: this.palette.switchOn,
+                    language: this.strings.language,
+                    onSet: (isOn: boolean): Promise<boolean> => this.applyNotificationPatch({ onlyAway: isOn }),
+                  });
                 }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
 
                 Divider().color(this.palette.lineSubtle).margin({ left: 14 });
@@ -208,13 +222,12 @@ export struct HostNotificationsSettingsPage {
                     Text(hostAdminStrings(this.strings.language).notifDetailsHint)
                       .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
                   }.alignItems(HorizontalAlign.Start).layoutWeight(1);
-                  Toggle({ type: ToggleType.Switch, isOn: this.notifState()!.choices.details })
-                    .selectedColor(this.palette.switchOn)
-                    .onChange((isOn: boolean): void => {
-                      if (isOn !== this.notifState()!.choices.details) {
-                        void this.store.updateHostNotifications(this.hostId, { details: isOn });
-                      }
-                    });
+                  SettingSwitch({
+                    on: this.notifState()!.choices.details,
+                    onColor: this.palette.switchOn,
+                    language: this.strings.language,
+                    onSet: (isOn: boolean): Promise<boolean> => this.applyNotificationPatch({ details: isOn }),
+                  });
                 }.padding({ left: 14, right: 14, top: 10, bottom: 10 }).width('100%');
               }
               .borderRadius(14).backgroundColor(this.palette.card)

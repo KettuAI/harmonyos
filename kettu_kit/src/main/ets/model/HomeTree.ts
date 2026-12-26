@@ -2,10 +2,10 @@
 // folds each workflow task's origin conversation and started steps (and any user sub-sessions)
 // under one collapsible parent node, with precomputed TreePlace connector geometry.
 
-import type { SessionSummary } from './DomainModels';
+import type { Project, SessionSummary } from './DomainModels';
 import type { PinScope } from './PinModels';
 import type { TaskStepSummary, TaskSummary } from './WorkflowModels';
-import { startedTaskSteps } from './WorkflowModels';
+import { hasOwnBlockingTaskNeed, startedTaskSteps } from './WorkflowModels';
 
 export type HomeGroupKind = 'needs_you' | 'running' | 'recent';
 
@@ -85,11 +85,146 @@ function sessionWaits(s: SessionSummary): boolean {
 }
 
 function sessionWorking(s: SessionSummary): boolean {
-  return s.phase === 'running';
+  return s.phase === 'running' || s.status === 'starting' || s.status === 'awaiting_permission';
 }
 
 function isUserOrigin(s: SessionSummary): boolean {
   return s.origin === undefined || s.origin === 'user';
+}
+
+function isSessionScratch(summary: SessionSummary): boolean {
+  if (summary.scratch === true) return true;
+  if (summary.scratch === false) return false;
+  return summary.projectName.length === 0;
+}
+
+/** Normalizes POSIX and Windows project paths for cross-host key comparisons. */
+export function normalizeProjectPathKey(path: string): string {
+  const trimmed = path.trim();
+  if (trimmed.length === 0) return '';
+  const first = trimmed.charCodeAt(0);
+  const isLetter = (first >= 65 && first <= 90) || (first >= 97 && first <= 122);
+  const isWindows = (trimmed.length >= 2 && trimmed.charAt(1) === ':' && isLetter) ||
+    trimmed.startsWith('\\\\') ||
+    (trimmed.indexOf('\\') >= 0 && !trimmed.startsWith('/'));
+  if (isWindows) {
+    const unified = trimmed.replace(/\\/g, '/');
+    const collapsed = unified.replace(/\/+$/, '');
+    let base = collapsed;
+    if (collapsed.length === 2 && collapsed.charAt(1) === ':') {
+      base = collapsed + '/';
+    } else if (collapsed.length === 0) {
+      base = '/';
+    }
+    return base.toLowerCase();
+  }
+  const collapsed = trimmed.replace(/\/+$/, '');
+  return collapsed.length === 0 ? '/' : collapsed;
+}
+
+/**
+ * Normalized paths belonging to every registered project on a host (active and archived),
+ * including secondary folders and discovered repositories.
+ */
+export function registeredProjectPathKeys(projects: ReadonlyArray<Project>): Set<string> {
+  const keys = new Set<string>();
+  for (let i = 0; i < projects.length; i++) {
+    const project = projects[i];
+    const primary = normalizeProjectPathKey(project.path);
+    if (primary.length > 0) keys.add(primary);
+    const folders = project.folders;
+    if (folders !== undefined) {
+      for (let j = 0; j < folders.length; j++) {
+        const normalized = normalizeProjectPathKey(folders[j]);
+        if (normalized.length > 0) keys.add(normalized);
+      }
+    }
+    const repositories = project.repositories;
+    if (repositories !== undefined) {
+      for (let j = 0; j < repositories.length; j++) {
+        const normalized = normalizeProjectPathKey(repositories[j].path);
+        if (normalized.length > 0) keys.add(normalized);
+      }
+    }
+  }
+  return keys;
+}
+
+/** Matches generated scratch folder names of the form `scratch-YYYY-MM-DD-xxxxxx`. */
+function isGeneratedScratchFolderName(segment: string): boolean {
+  if (segment.length !== 25) return false;
+  if (segment.substring(0, 8).toLowerCase() !== 'scratch-') return false;
+  if (segment.charAt(12) !== '-' || segment.charAt(15) !== '-' || segment.charAt(18) !== '-') return false;
+  const digitIndices: number[] = [8, 9, 10, 11, 13, 14, 16, 17];
+  for (let i = 0; i < digitIndices.length; i++) {
+    const code = segment.charCodeAt(digitIndices[i]);
+    if (code < 48 || code > 57) return false;
+  }
+  for (let i = 19; i < 25; i++) {
+    const code = segment.charCodeAt(i);
+    const isHex = (code >= 48 && code <= 57) || (code >= 65 && code <= 70) || (code >= 97 && code <= 102);
+    if (!isHex) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether `path` matches Kettu's scratch workspace layout (`scratch-YYYY-MM-DD-xxxxxx` or a child
+ * folder inside `<Kettu userData>/scratch/...`). Used only as a fallback when no originating or
+ * sibling session summary is present and the path does not belong to a registered project.
+ */
+export function isScratchDirectoryPath(path: string): boolean {
+  const normalized = normalizeProjectPathKey(path);
+  if (normalized.length === 0) return false;
+  const rawSegments = normalized.split(/[\\/]/);
+  const segments: string[] = [];
+  for (let i = 0; i < rawSegments.length; i++) {
+    if (rawSegments[i].length > 0) segments.push(rawSegments[i]);
+  }
+  if (segments.length === 0) return false;
+  for (let i = 0; i < segments.length; i++) {
+    if (isGeneratedScratchFolderName(segments[i])) return true;
+  }
+  for (let i = 1; i + 1 < segments.length; i++) {
+    if (segments[i].toLowerCase() !== 'scratch') continue;
+    const parent = segments[i - 1].toLowerCase();
+    if (parent === 'kettu' || parent === '.kettu' || parent.startsWith('kettu-') || parent.startsWith('kettu ')) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Classifies whether a workflow task belongs under "No project" (scratch) rather than a
+ * registered project.
+ */
+export function isScratchWorkflowTask(
+  hostId: string,
+  task: TaskSummary,
+  origin: SessionSummary | undefined,
+  allSessionsByRawId: Map<string, SessionSummary>,
+  registeredProjectPaths: Set<string>,
+  scratchSessionPaths: Set<string>
+): boolean {
+  if (origin !== undefined) return isSessionScratch(origin);
+  if (task.from !== undefined && task.from.sessionId.length > 0) {
+    const fromSession = allSessionsByRawId.get(stripHostPrefix(hostId, task.from.sessionId));
+    if (fromSession !== undefined) return isSessionScratch(fromSession);
+  }
+
+  const normalizedPath = normalizeProjectPathKey(task.projectPath);
+  if (normalizedPath.length === 0) return true;
+  if (registeredProjectPaths.has(normalizedPath)) return false;
+
+  for (let i = 0; i < task.steps.length; i++) {
+    const sid = task.steps[i].sessionId;
+    if (sid === undefined || sid.length === 0) continue;
+    const stepSession = allSessionsByRawId.get(stripHostPrefix(hostId, sid));
+    if (stepSession !== undefined && isSessionScratch(stepSession)) return true;
+  }
+  if (scratchSessionPaths.has(normalizedPath)) return true;
+  return isScratchDirectoryPath(normalizedPath);
 }
 
 function oldestFirst(a: SessionSummary, b: SessionSummary): number {
@@ -215,7 +350,8 @@ function makeStepChild(
 function buildHostTree(
   hostId: string,
   hostSessions: SessionSummary[],
-  hostTasks: TaskSummary[]
+  hostTasks: TaskSummary[],
+  hostProjects: ReadonlyArray<Project>
 ): HomeNode[] {
   const byRawId: Map<string, SessionSummary> = new Map();
   for (let i = 0; i < hostSessions.length; i++) {
@@ -223,6 +359,14 @@ function buildHostTree(
     if (s.origin === 'bot_main' || s.origin === 'bot_work') continue;
     byRawId.set(rawSessionId(s), s);
   }
+
+  const registeredProjectPaths = registeredProjectPathKeys(hostProjects);
+  const scratchSessionPaths = new Set<string>();
+  byRawId.forEach((s: SessionSummary): void => {
+    if (!isSessionScratch(s)) return;
+    const normalized = normalizeProjectPathKey(s.projectPath);
+    if (normalized.length > 0) scratchSessionPaths.add(normalized);
+  });
 
   const isArchived = (rawId: string): boolean => {
     const seen: Set<string> = new Set();
@@ -265,7 +409,7 @@ function buildHostTree(
     for (let j = 0; j < t.steps.length; j++) {
       const sid = t.steps[j].sessionId;
       if (sid !== undefined && sid.length > 0) {
-        stepSessions.add(sid);
+        stepSessions.add(stripHostPrefix(hostId, sid));
       }
     }
     if (t.archivedAt === undefined) {
@@ -279,8 +423,9 @@ function buildHostTree(
   const origins: Map<string, string> = new Map();
   for (let i = 0; i < sortedTasksDesc.length; i++) {
     const task = sortedTasksDesc[i];
-    const originId = task.from?.sessionId;
-    if (originId === undefined || originId.length === 0) continue;
+    const rawFromId = task.from?.sessionId;
+    if (rawFromId === undefined || rawFromId.length === 0) continue;
+    const originId = stripHostPrefix(hostId, rawFromId);
     if (startedFrom.has(originId)) continue;
     const summary = byRawId.get(originId);
     if (summary === undefined || !isUserOrigin(summary)) continue;
@@ -290,7 +435,23 @@ function buildHostTree(
     origins.set(task.id, originId);
   }
 
-  const subagentsOf = (rawId: string): SessionSummary[] => agentsMap.get(rawId) ?? [];
+  const allSubagentsOf = (rawId: string): SessionSummary[] => {
+    const out: SessionSummary[] = [];
+    const seen: Set<string> = new Set([rawId]);
+    const walk = (id: string): void => {
+      const list = agentsMap.get(id) ?? [];
+      for (let i = 0; i < list.length; i++) {
+        const sub = list[i];
+        const subRaw = rawSessionId(sub);
+        if (seen.has(subRaw)) continue;
+        seen.add(subRaw);
+        out.push(sub);
+        walk(subRaw);
+      }
+    };
+    walk(rawId);
+    return out;
+  };
 
   const homeRowsUnder = (rawId: string, level: number, seen: Set<string>): HomeChild[] => {
     const out: HomeChild[] = [];
@@ -300,7 +461,7 @@ function buildHostTree(
       const kidRaw = rawSessionId(kid);
       if (seen.has(kidRaw)) continue;
       seen.add(kidRaw);
-      out.push(makeSessionChild(kid, level, subagentsOf(kidRaw), false));
+      out.push(makeSessionChild(kid, level, allSubagentsOf(kidRaw), false));
       const nested = homeRowsUnder(kidRaw, 2, seen);
       for (let j = 0; j < nested.length; j++) out.push(nested[j]);
     }
@@ -328,7 +489,7 @@ function buildHostTree(
     const seen: Set<string> = new Set([rawId]);
     const children = homeRowsUnder(rawId, 1, seen);
     annotatePlaces(children);
-    const subagents = subagentsOf(rawId);
+    const subagents = allSubagentsOf(rawId);
     const ownWaits = sessionWaits(summary);
     const ownRuns = sessionWorking(summary);
     const needsYou = ownWaits || subagents.some(sessionWaits) || children.some((c: HomeChild): boolean => c.waits);
@@ -352,7 +513,7 @@ function buildHostTree(
       pinnedAt,
       pinScope: summary.pinScope,
       projectPath: summary.projectPath,
-      scratch: summary.scratch === true || summary.projectName.length === 0,
+      scratch: isSessionScratch(summary),
       needsYou,
       ownWaits,
       running,
@@ -369,13 +530,15 @@ function buildHostTree(
     const seen: Set<string> = new Set();
     const children: HomeChild[] = [];
     let originUpdatedAt = 0;
+    let originSummary: SessionSummary | undefined = undefined;
     const originId = origins.get(task.id);
     if (originId !== undefined) {
       const origin = byRawId.get(originId);
       if (origin !== undefined) {
+        originSummary = origin;
         seen.add(originId);
         originUpdatedAt = origin.updatedAt;
-        children.push(makeSessionChild(origin, 1, subagentsOf(originId), true));
+        children.push(makeSessionChild(origin, 1, allSubagentsOf(originId), true));
         const nested = homeRowsUnder(originId, 2, seen);
         for (let j = 0; j < nested.length; j++) children.push(nested[j]);
       }
@@ -383,37 +546,49 @@ function buildHostTree(
     const started = startedTaskSteps(task);
     for (let j = 0; j < started.length; j++) {
       const step = started[j];
-      const stepSession = step.sessionId !== undefined ? byRawId.get(step.sessionId) : undefined;
-      const stepSubagents = step.sessionId !== undefined ? subagentsOf(step.sessionId) : [];
+      const stepRawId = step.sessionId !== undefined && step.sessionId.length > 0
+        ? stripHostPrefix(hostId, step.sessionId)
+        : undefined;
+      const stepSession = stepRawId !== undefined ? byRawId.get(stepRawId) : undefined;
+      const stepSubagents = stepRawId !== undefined ? allSubagentsOf(stepRawId) : [];
       children.push(makeStepChild(hostId, step, stepSession, stepSubagents));
-      if (step.sessionId !== undefined && step.sessionId.length > 0 && !seen.has(step.sessionId)) {
-        seen.add(step.sessionId);
-        const nested = homeRowsUnder(step.sessionId, 2, seen);
+      if (stepRawId !== undefined && !seen.has(stepRawId)) {
+        seen.add(stepRawId);
+        const nested = homeRowsUnder(stepRawId, 2, seen);
         for (let k = 0; k < nested.length; k++) children.push(nested[k]);
       }
     }
     annotatePlaces(children);
-    const ownWaits = task.status === 'running' && task.needsYou;
+    const stepSessionWaits = children.some((c: HomeChild): boolean => c.kind === 'step' && c.waits);
+    const needsYouSteps = task.steps.filter((s: TaskStepSummary): boolean => s.state === 'needs_you');
+    let hasUnloadedNeedsYouStep = false;
+    if (needsYouSteps.length === 0) {
+      hasUnloadedNeedsYouStep = !children.some((c: HomeChild): boolean => c.kind === 'step' && c.session !== undefined);
+    } else {
+      hasUnloadedNeedsYouStep = needsYouSteps.some((step: TaskStepSummary): boolean =>
+        !children.some((c: HomeChild): boolean =>
+          c.kind === 'step' && c.step?.id === step.id && c.session !== undefined));
+    }
+    const ownWaits = hasOwnBlockingTaskNeed(task, stepSessionWaits, hasUnloadedNeedsYouStep);
     const ownRuns = task.status === 'running' && task.running;
     const needsYou = ownWaits || children.some((c: HomeChild): boolean => c.waits);
     const running = ownRuns || children.some((c: HomeChild): boolean => c.running);
-    let requests = 0;
+    let requests = ownWaits ? 1 : 0;
     for (let j = 0; j < children.length; j++) {
       const child = children[j];
-      if (child.kind === 'step') {
-        const ownSessionWaits = child.session !== undefined && sessionWaits(child.session);
-        if (!ownSessionWaits && child.waits) requests += 1;
-      } else if (child.waits) {
-        requests += 1;
+      if (child.session !== undefined && sessionWaits(child.session)) requests += 1;
+      for (let k = 0; k < child.subagents.length; k++) {
+        if (sessionWaits(child.subagents[k])) requests += 1;
       }
     }
-    if (ownWaits) {
-      let stepNeedsCount = 0;
-      for (let j = 0; j < task.steps.length; j++) {
-        if (task.steps[j].state === 'needs_you') stepNeedsCount += 1;
-      }
-      requests += Math.max(1, stepNeedsCount);
-    }
+    const scratchTask = isScratchWorkflowTask(
+      hostId,
+      task,
+      originSummary,
+      byRawId,
+      registeredProjectPaths,
+      scratchSessionPaths
+    );
     const group: HomeGroupKind = needsYou ? 'needs_you' : (running || task.status === 'running') ? 'running' : 'recent';
     nodes.push({
       id: `${hostId}/task/${task.id}`,
@@ -428,7 +603,7 @@ function buildHostTree(
       pinnedAt: task.pinnedAt,
       pinScope: task.pinScope,
       projectPath: task.projectPath,
-      scratch: false,
+      scratch: scratchTask,
       needsYou,
       ownWaits,
       running,
@@ -450,7 +625,8 @@ export function buildHomeGroups(
   sessions: ReadonlyArray<SessionSummary>,
   tasks: ReadonlyArray<TaskSummary>,
   taskSessions: ReadonlyArray<SessionSummary>,
-  hostFilterId: string | null
+  hostFilterId: string | null,
+  projectsByHost?: Record<string, Project[]>
 ): HomeGroups {
   const hostIds: Set<string> = new Set();
   const sessionsByHost: Map<string, SessionSummary[]> = new Map();
@@ -484,7 +660,8 @@ export function buildHomeGroups(
     const nodes = buildHostTree(
       hostId,
       sessionsByHost.get(hostId) ?? [],
-      tasksByHost.get(hostId) ?? []
+      tasksByHost.get(hostId) ?? [],
+      projectsByHost !== undefined ? (projectsByHost[hostId] ?? []) : []
     );
     for (let i = 0; i < nodes.length; i++) {
       const node = nodes[i];

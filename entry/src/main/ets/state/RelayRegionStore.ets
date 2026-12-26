@@ -963,6 +963,7 @@ class RelayRegionStore {
       relayTokensFeature: this.relayTokensFeature,
       isDrained: (origin: string): boolean => this.isDrained(origin),
       isCoolingDown: (origin: string): boolean => this.isCoolingDown(origin),
+      lastFailureSequence: (origin: string): number => this.failureTracker.lastFailureSequence(this.normalizeOrigin(origin)),
       recentFailures: (origin: string): number => this.recentFailureCount(origin),
       regionPenalty: (origin: string): number => this.regionPenalty(origin),
       includeOfficial,

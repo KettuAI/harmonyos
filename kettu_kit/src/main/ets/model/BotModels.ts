@@ -645,6 +645,7 @@ export interface BotRequest {
   status: BotRequestStatus;
   summary?: string;
   error?: string;
+  failureSeen?: boolean;
   dedupKey?: string;
   createdAt: number;
   updatedAt: number;

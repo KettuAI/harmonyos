@@ -3,6 +3,7 @@
 
 import { webview } from '@kit.ArkWeb';
 import {
+  AnswerPause,
   decisionArtifactPreview,
   decisionCanUndo,
   decisionHasVisualPreviews,
@@ -34,7 +35,9 @@ import type { ThemePalette } from '../theme/Palette';
 import { requestStrings } from '../theme/RequestStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
-import { BOTTOM_INSET_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { BOTTOM_INSET_KEY, HOST_FOREGROUND_KEY, TOP_INSET_KEY } from '../entryability/EntryAbility';
+import { ownAnswers } from '../state/HostSessions';
+import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import { KettuIcon } from './KettuIcon';
 import {
   RequestAgentHeading,
@@ -905,8 +908,15 @@ export struct DecisionCompareSheet {
   @State private dragStartRatio: number = 0.5;
   @State private busy: boolean = false;
   @State private errorText: string = '';
+  @State private answersWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+  });
 
   aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
+    this.pause.show({ key: `${this.fullSessionId}\n${this.entry.id}`, answers: [] });
     this.mode = this.entry.compare;
     const list = this.ordered();
     const initial = this.initialOptionId.length > 0
@@ -920,6 +930,14 @@ export struct DecisionCompareSheet {
       this.leftId = list[0].id;
       this.rightId = list[0].id;
     }
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
   }
 
   private ordered(): DecisionOption[] {
@@ -961,7 +979,7 @@ export struct DecisionCompareSheet {
   }
 
   private async pickSelected(kind: DecisionAnswerKind): Promise<void> {
-    if (this.busy || !this.online) return;
+    if (this.busy || this.answersWait || !this.online) return;
     this.busy = true;
     this.errorText = '';
     try {
@@ -1401,7 +1419,7 @@ export struct DecisionCompareSheet {
           .height(44)
           .backgroundColor(this.palette.primaryBg)
           .borderRadius(13)
-          .enabled(this.online && !this.busy)
+          .enabled(this.online && !this.busy && !this.answersWait)
           .onClick((): void => { void this.pickSelected('pick'); });
 
           Row({ space: 8 }) {
@@ -1412,7 +1430,7 @@ export struct DecisionCompareSheet {
               .fontColor(this.palette.ink)
               .backgroundColor(this.palette.subtle)
               .borderRadius(11)
-              .enabled(this.online && !this.busy)
+              .enabled(this.online && !this.busy && !this.answersWait)
               .onClick((): void => { void this.pickSelected('none'); });
 
             Button(requestStrings(this.lang).decisionAskAnother)
@@ -1422,12 +1440,13 @@ export struct DecisionCompareSheet {
               .fontColor(this.palette.ink)
               .backgroundColor(this.palette.subtle)
               .borderRadius(11)
-              .enabled(this.online && !this.busy)
+              .enabled(this.online && !this.busy && !this.answersWait)
               .onClick((): void => { void this.pickSelected('revise'); });
           }
           .width('100%');
         }
         .width('100%')
+        .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1)
         .padding({ left: 16, right: 16, top: 10, bottom: 16 + this.bottomInset })
         .backgroundColor(this.palette.card)
         .border({ width: { top: 0.5 }, color: this.palette.line });

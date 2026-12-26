@@ -46,6 +46,7 @@ import type {
   PluginMemoryBackendInfo,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -64,7 +65,10 @@ import {
   memoryStatusDotColor,
 } from '../components/MemoryProviderParts';
 import { PageTitleBar } from '../components/PageTitleBar';
+import { SettingSwitch } from '../components/SettingSwitch';
 import { showAppToast } from '../components/ToastOverlay';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import { TurnDots } from '../components/TurnDots';
 import { MemoryEntryPage } from './MemoryEntryPage';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -221,7 +225,7 @@ export struct HostMemoryPage {
       }
       await this.loadScopeEntries(false);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.strings.language).hostOfflineNotice;
+      this.errorText = friendlyErrorWords(err, this.strings.language, hostAdminStrings(this.strings.language).hostOfflineNotice);
     } finally {
       this.loading = false;
     }
@@ -290,7 +294,7 @@ export struct HostMemoryPage {
       }
     } catch (err) {
       if (gen !== this.entriesLoadGen) return;
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.strings.language).hostOfflineNotice;
+      this.errorText = friendlyErrorWords(err, this.strings.language, hostAdminStrings(this.strings.language).hostOfflineNotice);
     } finally {
       if (gen === this.entriesLoadGen) {
         this.loadingEntries = false;
@@ -321,12 +325,24 @@ export struct HostMemoryPage {
       e.body.toLowerCase().includes(q));
   }
 
-  private async toggleEnabled(next: boolean): Promise<void> {
+  private async toggleEnabled(next: boolean): Promise<boolean> {
     try {
       await this.store.setMemoryEnabled(this.hostId, next);
       await this.reloadAll();
-    } catch {
-      // Ignore error.
+      return true;
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure(
+          next ? 'host_memory_enable' : 'host_memory_disable',
+          error as BotActionError,
+          this.strings.language,
+        ),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
+      return false;
     }
   }
 
@@ -714,13 +730,13 @@ export struct HostMemoryPage {
                   .fontSize(scaledFont(15, this.store.textSizeIndex))
                   .fontColor(this.palette.ink)
                   .layoutWeight(1);
-                Toggle({ type: ToggleType.Switch, isOn: this.overview?.enabled === true })
-                  .selectedColor(this.palette.switchOn)
-                  .onChange((isOn: boolean): void => {
-                    if (this.overview !== null && isOn !== this.overview.enabled) {
-                      void this.toggleEnabled(isOn);
-                    }
-                  });
+                SettingSwitch({
+                  on: this.overview?.enabled === true,
+                  usable: this.overview !== null,
+                  onColor: this.palette.switchOn,
+                  language: this.strings.language,
+                  onSet: (isOn: boolean): Promise<boolean> => this.toggleEnabled(isOn),
+                });
               }
               .padding({ left: 14, right: 14, top: 10, bottom: 10 })
               .width('100%');
@@ -1128,6 +1144,7 @@ export struct HostMemoryPage {
         Column().width(0).height(0).bindSheet($$this.providerPickerOpen, this.ProviderPickerModal, {
           height: SheetSize.FIT_CONTENT,
           dragBar: true,
+          showClose: false,
           backgroundColor: this.palette.desk,
         });
       }
@@ -1137,6 +1154,7 @@ export struct HostMemoryPage {
       .bindSheet($$this.showImportSheet, this.ImportModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
       });
     }

@@ -37,6 +37,7 @@ import {
   resolveHomeMessagePrimary,
   resolveHomeMessageSentFeedback,
   sendAnswer,
+  taskNeedKey,
 } from '@kettu/kit';
 import type {
   AgentInboxAnswer,
@@ -62,7 +63,11 @@ import type {
   QuestionAnswer,
   ReviewView,
 } from '@kettu/kit';
-import type { AppStore } from '../state/AppStore';
+import type { AnswerOutcome, AppStore } from '../state/AppStore';
+import { evaluateAnswerOutcome } from '../state/RequestAnswerFeedback';
+import { botActionFailedLead, formatBotActionFailure } from '../state/BotActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import type { NeedItem } from '../state/RequestStore';
 import { discardQuestion } from '../state/WorktreeQuestions';
@@ -171,10 +176,11 @@ export struct OverviewDetailPage {
   /** What the page shows began to ask something else by itself a moment ago; see `AnswerPause`. */
   @State answersWait: boolean = false;
   @State titleOpacity: number = 1;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
     this.answersWait = waits;
     const item = this.view.item;
-    if (waits && item !== undefined) {
+    if (waits && !this.pause.isOpening && !this.pause.isRevealing && item !== undefined) {
       showSwitchedTitle(this.getUIContext(), reviewItemTitle(item, this.lang), this.store.reduceMotion,
         (opacity: number): void => { this.titleOpacity = opacity; });
     }
@@ -183,6 +189,7 @@ export struct OverviewDetailPage {
   aboutToAppear(): void {
     this.desk.open(this.rowId, this.queueItems());
     this.view = this.desk.view;
+    this.pause.setActive(this.hostForeground);
     this.pause.show(this.askedNow());
     this.syncDraftForActiveItem();
   }
@@ -192,11 +199,22 @@ export struct OverviewDetailPage {
     this.pause.dispose();
   }
 
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
   private askedNow(): AskedRequest | undefined {
     const item = this.view.item;
     if (item === undefined) return undefined;
     const need = item.needItem;
     if (need?.request !== undefined) return askedRequestOf(need.sessionId ?? need.id, need.request);
+    if (need?.task !== undefined) {
+      const view = this.store.taskViewFor(need.hostId, need.task.id);
+      const stepNeed = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+      if (stepNeed !== undefined) {
+        return { key: `${need.id}\n${taskNeedKey(stepNeed)}`, answers: [], loading: false };
+      }
+    }
     const id = reviewItemAnswerId(item);
     const name = item.botRequest?.id ?? item.inboxItem?.id ?? '';
     return { key: id.length > 0 ? id : item.key, answers: [name], loading: id.length === 0 };
@@ -205,7 +223,11 @@ export struct OverviewDetailPage {
   onTargetChanged(): void {
     if (this.rowId === this.desk.key) return;
     this.desk.open(this.rowId, this.queueItems());
-    this.showDesk(true);
+    this.pause.leave();
+    this.showDesk(false);
+    this.contextSheetOpen = false;
+    this.compareDecision = null;
+    this.syncDraftForActiveItem();
   }
 
   /** Several changes made at once are read once. */
@@ -276,12 +298,24 @@ export struct OverviewDetailPage {
   }
 
   /** Sends an answer given on a card of the page, then moves on. */
-  private async answerOnCard(item: UnifiedReviewItem, send: (check: AnswerCheck) => Promise<void>): Promise<void> {
+  private acceptCardAnswer(outcome: AnswerOutcome): boolean {
+    if (outcome.gone === true) return false;
+    const decision = evaluateAnswerOutcome(outcome, this.lang);
+    if (!decision.leaveRequest && decision.message.length > 0) {
+      this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
+      return false;
+    }
+    return true;
+  }
+
+  private async answerOnCard(item: UnifiedReviewItem, send: (check: AnswerCheck) => Promise<boolean>): Promise<void> {
     if (this.submitting || !this.mayAnswer(item)) return;
     this.submitting = true;
     try {
-      await send(this.checkFor(item));
-      this.advanceAfterResolve(item.key);
+      const ok = await send(this.checkFor(item));
+      if (ok) {
+        this.advanceAfterResolve(item.key);
+      }
     } catch (err) {
       if (!(err instanceof AnswerNotShown)) throw err as Error;
     } finally {
@@ -394,6 +428,12 @@ export struct OverviewDetailPage {
     return this.openedKey === permissionOpenKey(perm);
   }
 
+  private setTargetOpen(perm: PermissionRequest, open: boolean): void {
+    const wasOpen = this.targetOpen(perm);
+    this.openedKey = open ? permissionOpenKey(perm) : '';
+    if (open && !wasOpen) this.pause.reveal();
+  }
+
   private allowStep(perm: PermissionRequest): AllowStep {
     return boxAllowStep(perm, this.targetOpen(perm), false);
   }
@@ -425,7 +465,7 @@ export struct OverviewDetailPage {
     const isDeny = option.tone === 'danger' || option.kind === 'reject_once' || option.kind === 'reject_always';
     if (option.optionId !== batchDenyOption(perm)?.optionId && this.allowStep(perm) !== 'now') {
       this.submitting = false;
-      this.openedKey = permissionOpenKey(perm);
+      this.setTargetOpen(perm, true);
       return;
     }
     try {
@@ -437,7 +477,10 @@ export struct OverviewDetailPage {
         this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
-        this.store.showToast(err);
+        const message = err === this.store.requestsGoneText()
+          ? err
+          : formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err, this.lang);
+        this.store.showToast(message, '', undefined, 'alert', 4.5);
         return;
       }
       this.store.markRequestAnsweredOptimistically(need.sessionId, need.request?.id);
@@ -514,7 +557,10 @@ export struct OverviewDetailPage {
         this.checkFor(item),
       );
       if (err !== undefined && err.length > 0) {
-        this.store.showToast(err);
+        const message = err === this.store.requestsGoneText()
+          ? err
+          : formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err, this.lang);
+        this.store.showToast(message, '', undefined, 'alert', 4.5);
         return;
       }
       this.store.markRequestAnsweredOptimistically(need.sessionId, need.request?.id);
@@ -583,8 +629,13 @@ export struct OverviewDetailPage {
       this.finishBotDelivery(item, req, action, overviewStrings(this.lang).toastBotDeliveryDone);
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      const msg = (err as Error)?.message ?? 'Request failed';
-      this.store.showToast(msg);
+      this.store.showToast(
+        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.endSubmitting();
     }
@@ -651,8 +702,13 @@ export struct OverviewDetailPage {
       this.advanceAfterResolve(item.key);
     } catch (err) {
       if (err instanceof AnswerNotShown) return;
-      const errMsg = (err as Error)?.message ?? 'Request failed';
-      this.store.showToast(errMsg);
+      this.store.showToast(
+        formatBotActionFailure(botActionFailedLead('bot_answer_request', this.lang), err as BotActionError, this.lang),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.endSubmitting();
     }
@@ -1202,9 +1258,11 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmit: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.submitQuestion(need.sessionId!, requestId, answers, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.submitQuestion(need.sessionId!, requestId, answers, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
       });
     } else if (req !== undefined && req.kind === 'mcp_ask' && req.entry?.permission !== undefined && need.sessionId !== undefined) {
@@ -1216,14 +1274,18 @@ export struct OverviewDetailPage {
         online: need.hostOnline,
         isDark: this.isDark,
         onSubmitForm: (requestId: string, values: Record<string, ElicitationFormValue>): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.submitElicitationForm(need.sessionId!, requestId, values, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.submitElicitationForm(need.sessionId!, requestId, values, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
         onRespondOption: (requestId: string, optionId: string): Promise<void> =>
-          this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-            await this.store.resolvePermission(need.sessionId!, requestId, optionId, undefined, check);
+          this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+            const outcome = await this.store.resolvePermission(need.sessionId!, requestId, optionId, undefined, check);
+            if (!this.acceptCardAnswer(outcome)) return false;
             this.store.markRequestAnsweredOptimistically(need.sessionId!, req.id);
+            return true;
           }),
       });
     } else if (req !== undefined && req.kind === 'bot_channel_reply' && req.entry?.botChannelReply !== undefined) {
@@ -1264,12 +1326,15 @@ export struct OverviewDetailPage {
           state: GenUiStateMap,
           label?: string,
           summary?: string,
-        ): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-          await sendAnswer(entryId, check, (): Promise<void> =>
+        ): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+          const outcome = await sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
             this.store.genUiSubmit(need.sessionId!, entryId, action, state, label, summary));
+          return this.acceptCardAnswer(outcome);
         }),
-        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<void> => {
-          await sendAnswer(entryId, check, (): Promise<void> => this.store.genUiDismiss(need.sessionId!, entryId));
+        onDismiss: (entryId: string): Promise<void> => this.answerOnCard(item, async (check: AnswerCheck): Promise<boolean> => {
+          const outcome = await sendAnswer(entryId, check, (): Promise<AnswerOutcome> =>
+            this.store.genUiDismiss(need.sessionId!, entryId));
+          return this.acceptCardAnswer(outcome);
         }),
         onPromote: (entryId: string): Promise<string | undefined> =>
           this.store.genUiPromote(need.sessionId!, entryId),
@@ -1329,7 +1394,7 @@ export struct OverviewDetailPage {
           palette: this.palette,
           lang: this.lang,
           textSizeIndex: this.textStep(),
-          onOpenChange: (open: boolean): void => { this.openedKey = open ? permissionOpenKey(perm) : ''; },
+          onOpenChange: (open: boolean): void => this.setTargetOpen(perm, open),
         });
         if (need.folder.length > 0) {
           this.FactRow(overviewStrings(this.lang).detailFactDirectory, need.folder, true);
@@ -1822,7 +1887,7 @@ export struct OverviewDetailPage {
       return;
     }
     if (id === 'open') {
-      if (this.allowStep(perm) !== 'elsewhere') this.openedKey = permissionOpenKey(perm);
+      if (this.allowStep(perm) !== 'elsewhere') this.setTargetOpen(perm, true);
       else if (need.sessionId !== undefined) this.onOpenSession(need.sessionId);
       return;
     }

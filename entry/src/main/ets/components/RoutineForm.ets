@@ -91,7 +91,7 @@ export struct RoutineWhereRows {
   @Prop projectPath: string | null = null;
   @Prop agentId: string = '';
   @Prop options: RoutineOption[] = [];
-  @Prop disabled: boolean = false;
+  @Prop @Watch('onDisabledChanged') disabled: boolean = false;
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
   onChange?: (sel: RoutineWhereSelection) => void;
@@ -151,7 +151,14 @@ export struct RoutineWhereRows {
     return found !== undefined ? found.name : rawVal;
   }
 
+  onDisabledChanged(): void {
+    if (this.disabled && this.expandedPicker.length > 0) {
+      this.expandedPicker = '';
+    }
+  }
+
   private emit(nextHost: string, nextProj: string | null, nextAgent: string, nextOpts: RoutineOption[]): void {
+    if (this.disabled) return;
     if (this.onChange !== undefined) {
       this.onChange({
         hostId: nextHost,
@@ -517,7 +524,7 @@ export struct RoutineScopeRows {
   }
 
   private setWeb(web: boolean): void {
-    if (this.disabled) return;
+    if (this.disabled || web === this.scope.web) return;
     if (this.onChange !== undefined) {
       this.onChange({ level: this.scope.level, web });
     }

@@ -33,8 +33,11 @@ import type {
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { ActionResult } from '../state/ActionFeedback';
 import type { LiveAgent } from '../state/LiveSessions';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
+import { formatCount } from '../state/CountWords';
 import type { ThemePalette } from '../theme/Palette';
 import { pinStrings } from '../theme/PinStrings';
 import { formatMonthHeading, projectStrings } from '../theme/ProjectStrings';
@@ -200,7 +203,13 @@ export struct ProjectPage {
       .filter((s: SessionSummary): boolean => s.hostId === this.hostId && !dustSessions.has(s.id));
     const tasks = this.store.tasks
       .filter((t): boolean => t.hostId === this.hostId && !dustTasks.has(`${t.hostId}/task/${t.id}`));
-    const groups = buildHomeGroups(sessions, tasks, this.store.taskSessions, this.hostId);
+    const groups = buildHomeGroups(
+      sessions,
+      tasks,
+      this.store.taskSessions,
+      this.hostId,
+      this.store.hostProjectsByHost,
+    );
     return groups.needsYou.concat(groups.running).concat(groups.recent);
   }
 
@@ -352,7 +361,17 @@ export struct ProjectPage {
     const group: SessionSortGroup = this.activePath === null
       ? { kind: 'no_project' }
       : { kind: 'project', projectPath: this.activePath };
-    void this.store.setProjectSessionSort(this.hostId, sort, group);
+    void this.store.setProjectSessionSortResult(this.hostId, sort, group).then((res: ActionResult): void => {
+      if (!res.ok) {
+        this.store.showToast(
+          formatAppActionFailure('session_sort', res.error, this.lang()),
+          '',
+          undefined,
+          'alert',
+          4.5,
+        );
+      }
+    });
   }
 
   private switchProjectInPlace(nextPath: string | null): void {
@@ -715,7 +734,7 @@ export struct ProjectPage {
             })
               .onClick((): void => {
                 const muted = this.store.isSessionMuted(node.session!.id);
-                void this.store.setSessionMuted(node.session!.id, !muted);
+                void this.store.toggleSessionMutedAction(node.session!.id, !muted, this.lang());
               });
           }
         }
@@ -959,7 +978,11 @@ export struct ProjectPage {
         if (this.removeRunningCount > 0) {
           Row({ space: 8 }) {
             KettuIcon({ icon: 'alert', iconSize: 15, tint: this.palette.dangerStrong });
-            Text(projectStrings(this.lang()).removeProjectRunningStop.replace('{n}', String(this.removeRunningCount)))
+            Text(formatCount(
+              this.removeRunningCount,
+              projectStrings(this.lang()).removeProjectRunningStopOne,
+              projectStrings(this.lang()).removeProjectRunningStop,
+            ))
               .fontSize(scaledFont(13, this.store.textSizeIndex))
               .fontColor(this.palette.dangerStrong)
               .layoutWeight(1);
@@ -1151,7 +1174,11 @@ export struct ProjectPage {
             KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
             TextInput({
               text: this.searchQuery,
-              placeholder: projectStrings(this.lang()).searchSessionsPrompt.replace('{n}', String(this.projectNodes().length)),
+              placeholder: formatCount(
+                this.projectNodes().length,
+                projectStrings(this.lang()).searchSessionsPromptOne,
+                projectStrings(this.lang()).searchSessionsPrompt,
+              ),
             })
               .fontSize(scaledFont(14, this.store.textSizeIndex))
               .fontColor(this.palette.ink)
@@ -1280,7 +1307,7 @@ export struct ProjectPage {
                   end: { builder: (): void => this.NodeSwipeEnd(node) },
                 });
               }, (node: HomeNode): string =>
-                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}`);
+                `${homeNodeKey(node)}:${this.pendingAskPreview(node)}:${homeNodeTitle(node)}:${this.store.swarmRevision}:${node.session !== undefined ? this.store.runningSubagentCount(node.session.id) : 0}/${node.session !== undefined ? this.store.allSubagentsOf(node.session.id).length : 0}/${this.store.showFinishedSubagents ? 1 : 0}:${this.store.hostSupportsSidebarPins(node.hostId) ? 1 : 0}:${this.store.showsComputerPinPlace() ? 1 : 0}`);
             }, (group: ProjectSessionGroup): string => `${group.key}:${group.nodes.length}`);
           }
 

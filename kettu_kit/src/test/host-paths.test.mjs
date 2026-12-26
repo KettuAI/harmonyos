@@ -1605,3 +1605,92 @@ test('a path that is not clearly faster leaves the link connected where it is, a
   await pending;
   assert.equal(f.received.length, 1);
 });
+
+test('HostLink outer attempt deadline cools down started silent relays, while user close and background report nothing', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 200000 });
+  const crypto = currentCryptoPrimitives();
+  const hostKey = await crypto.generateX25519KeyPair();
+  const key = await crypto.generateX25519KeyPair();
+  const id = encodeBase64Url(hostKey.publicKey);
+  const hk = 'https://hk.relay.kettu.sh';
+  const sg = 'https://sg.relay.kettu.sh';
+  const ownOrigin = 'https://own.example:7443';
+  const hostRelay = { id: 'bbbbbbbbbbbbbbbbbbbbbbbbbb', urls: [hk, sg], own: { url: ownOrigin } };
+
+  const runSilentDial = async (mode) => {
+    const attempted = [];
+    const failed = [];
+    const dialed = [];
+    const link = new HostLink({
+      async dialDirect() { throw new Error('no LAN'); },
+      async dialRelay(origin, _id, _tok, _onDrain, _pin, opts) {
+        dialed.push(origin);
+        return new Promise((_resolve, reject) => {
+          opts?.signal?.onCancel(() => reject(new Error('cancelled')));
+        });
+      },
+    }, {
+      appVersion: '1', osVersion: 'HarmonyOS', device: { name: 'Phone', model: 'Test' },
+      isOfficialRelayAllowed: () => true,
+      prepareRelayToken: async () => 'scoped-token',
+      resolveRelayTargets: () => [
+        { origin: hk, pin: null, sendsToken: true, penaltyMs: 0 },
+        { origin: ownOrigin, pin: null, sendsToken: false, penaltyMs: 0 },
+        { origin: sg, pin: null, sendsToken: true, penaltyMs: 0 },
+      ],
+      onRelayAttempted: (origin, outcome) => attempted.push([origin, outcome]),
+      onRelayFailed: origin => failed.push(origin),
+    }, {
+      onState() {},
+      onReceive() {},
+      onConnected() {},
+    });
+    t.after(() => link.close());
+    link.start({ id, hostKey: id, name: 'Desktop', platform: 'linux', version: '1', route: 'relay',
+      addresses: [], relay: hostRelay }, key);
+    // Let prepareRelayToken resolve and start first relay, then stagger into second and third.
+    await Promise.resolve();
+    await Promise.resolve();
+    t.mock.timers.tick(2000);
+    await Promise.resolve();
+    t.mock.timers.tick(2000);
+    await Promise.resolve();
+    assert.deepEqual(dialed, [hk, ownOrigin, sg]);
+
+    if (mode === 'timeout') {
+      // 3 relays => outer attemptTimeoutMs = 10000 + 2 * 2000 = 14000ms (already ticked 4000ms).
+      t.mock.timers.tick(10000);
+      await Promise.resolve();
+      await Promise.resolve();
+    } else if (mode === 'close') {
+      link.close();
+      await Promise.resolve();
+    } else if (mode === 'background') {
+      link.setForeground(false);
+      await Promise.resolve();
+    }
+    return { link, attempted, failed };
+  };
+
+  // Outer attempt timer firing must record every started silent relay once and cool them down.
+  const timed = await runSilentDial('timeout');
+  assert.deepEqual(timed.attempted, [[hk, 'unreachable'], [sg, 'unreachable']]);
+  assert.deepEqual(timed.failed, [ownOrigin]);
+  assert.equal(timed.link.times.isCoolingDown(`relay ${hk}`), true);
+  assert.equal(timed.link.times.isCoolingDown(`relay ${ownOrigin}`), true);
+  assert.equal(timed.link.times.isCoolingDown(`relay ${sg}`), true);
+  timed.link.close();
+
+  // User-initiated close during dial must report nothing.
+  const closed = await runSilentDial('close');
+  assert.deepEqual(closed.attempted, []);
+  assert.deepEqual(closed.failed, []);
+  assert.equal(closed.link.times.isCoolingDown(`relay ${hk}`), false);
+
+  // Moving app to background during dial must report nothing.
+  const bg = await runSilentDial('background');
+  assert.deepEqual(bg.attempted, []);
+  assert.deepEqual(bg.failed, []);
+  assert.equal(bg.link.times.isCoolingDown(`relay ${hk}`), false);
+  bg.link.close();
+});

@@ -117,6 +117,28 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.27',
+    date: '2026-12',
+    itemsEn: [
+      'Sub-agents show their agent mark, model, reasoning effort, and running count badges across Home, projects, thread cards, bars, read-only info sheets, Sub-sessions, and Board (#360).',
+      'LaTeX formulas render through a shared off-screen host without freezing multi-equation views, scale with system text size, sync on live theme switches, and preserve user-bubble widths (#378, #379, thanks @CZR-TS).',
+      'Requests pause newly shown or expanded answer buttons, keep requests open with localized errors when answers fail, and deduplicate forwarded Bot and workflow Needs you items (#361, #389, #391, thanks @qq01-hub).',
+      'Bot settings and pause banners update live, offline controls stay disabled, action errors roll back switches with clear wording, and seen or previous-day failures clear from Bot rows (#364, #366, #368, #372, #390, thanks @qybgh).',
+      'Running panel terminals confirm before closing and keep recent lines on keyboard resize, and focused inline question inputs stay visible above the keyboard (#359, #368, #376).',
+      'Wide Settings splits stay in Settings when opening a computer, title bars keep clear of the back button, and same-account discovery pairing decompresses large welcome payloads (#374, thanks @nianlee-official).',
+      'Turn notices follow host attention events, slides scale proportionally, file saves and routine prompts preserve edits, timed-out relays cool down, and No project workflow tasks appear on Home (#370, #371, #377, #386, #390, #392, #394, #395, thanks @qq01-hub).',
+    ],
+    itemsZh: [
+      '子智能体展示智能体图标、模型、思考强度与运行计数角标，覆盖首页、项目行、对话卡片、底栏、只读信息页、子会话与看板（#360）。',
+      'LaTeX 公式改用共享离屏渲染避免多公式卡死，随系统字号与实时深浅色同步缩放变色，并保持用户气泡公式宽度（#378、#379，感谢 @CZR-TS）。',
+      '待确认请求在新出现或展开完整命令时会短暂停顿防误点，作答失败时保留请求并给出本地化提示，并去除转发的 Bot 与工作流重复待办（#361、#389、#391，感谢 @qq01-hub）。',
+      'Bot 设置与暂停状态实时更新、离线时禁用写入控件、操作失败时回滚开关并提示原因，已查看或跨日的失败标记自动清除（#364、#366、#368、#372、#390，感谢 @qybgh）。',
+      '关闭运行中的面板终端前先确认且呼出键盘时保留最新输出行，对话内提问输入框在键盘弹起时保持可见（#359、#368、#376）。',
+      '宽屏设置点进电脑不再退回首页，标题栏返回按钮不再与电脑名重叠，并支持解压超过 1 KiB 的同账号发现配对欢迎消息（#374，感谢 @nianlee-official）。',
+      '轮次通知遵循电脑端 attention 事件，演示文稿按比例缩放，文件保存与定时任务保留更新，超时中继自动冷却轮换，首页正确归类无项目工作流任务（#370、#371、#377、#386、#390、#392、#394、#395，感谢 @qq01-hub）。',
+    ],
+  },
+  {
     version: '0.1.26',
     date: '2026-12',
     itemsEn: [
@@ -473,6 +495,7 @@ export struct SettingsPage {
   @Prop isDark: boolean = false;
   @Prop strings: KettuStrings;
   onBack: () => void = () => {};
+  onSelectSubPage?: () => void;
   onOpenHosts: () => void = () => {};
   onOpenHost: (hostId: string) => void = () => {};
   onAddComputer: () => void = () => {};
@@ -789,6 +812,9 @@ export struct SettingsPage {
   /** Opens another page of You over the one that shows; beside the list, the list's own rows start over. */
   private openSub(next: YouSubPage): void {
     const beside = this.splitRole === 'sidebar';
+    if (beside && this.onSelectSubPage !== undefined) {
+      this.onSelectSubPage();
+    }
     this.trail = settingsForward<YouSubPage>(beside ? [] : this.trail, beside ? 'none' : this.subPage);
     this.scroll.opened(next);
     this.subPage = next;
@@ -876,6 +902,7 @@ export struct SettingsPage {
           isDark: this.isDark,
           textStep: this.store.textSizeIndex,
           showBackButton: this.showDetailBackButton(),
+          registerSystemBack: this.splitRole !== 'sidebar',
           onBack: () => this.goBack(),
         });
         if (this.effectiveSubPage() === 'account') {
