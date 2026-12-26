@@ -275,23 +275,26 @@ test('corrupted saved lists and avatar files do not crash cold start and heal on
   disk.saveLists('host-1', () => ({ savedAt: 1, sessions: [] }));
   disk.flush();
   disk.saveAvatar('host-1', 'bot-bad', contentFile, 'not a data url');
-  disk.saveAvatar('host-1', 'bot-bad2', 'avatar.png', 'data:image/png;base64,****');
+  disk.saveAvatar('host-1', 'bot-bad2', 'avatar.png', 'data:image/png;base64,');
   disk.saveAvatar('host-1', 'bot-svg-raw', 'avatar-idle.0123456789ab.svg', svgDataUrl('<svg width="10" height="10"/>'));
+  disk.saveAvatar('host-1', 'bot-huge', 'avatar-huge.png', `data:image/png;base64,${'A'.repeat(5_600_000)}`);
   for (const key of Array.from(files.keys())) {
     if (key.endsWith('/lists.json')) files.set(key, '{truncated json');
   }
 
-  // Cold start must not throw: corrupted lists return undefined, corrupted/unrasterized avatars are ignored.
+  // Cold start must not throw: corrupted lists return undefined, corrupted/empty/oversized/unrasterized avatars are ignored.
   const coldDisk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
   assert.equal(coldDisk.lists('host-1'), undefined);
   const coldCache = new BotAvatarCache(() => coldDisk, () => {});
   const bot1 = makeBot('bot-bad', contentFile);
   const bot2 = makeBot('bot-bad2', 'avatar.png');
   const bot3 = makeBot('bot-svg-raw', 'avatar-idle.0123456789ab.svg', 1000, 'pack');
-  coldCache.restoreFromDisk('host-1', [bot1, bot2, bot3]);
+  const bot4 = makeBot('bot-huge', 'avatar-huge.png');
+  coldCache.restoreFromDisk('host-1', [bot1, bot2, bot3, bot4]);
   assert.equal(coldCache.urlFor('host-1', bot1), '');
   assert.equal(coldCache.urlFor('host-1', bot2), '');
   assert.equal(coldCache.urlFor('host-1', bot3), '');
+  assert.equal(coldCache.urlFor('host-1', bot4), '');
 
   // I/O read errors also do not throw.
   setFailReads(true);
@@ -305,4 +308,70 @@ test('corrupted saved lists and avatar files do not crash cold start and heal on
   assert.equal(coldCache.urlFor('host-1', bot2), healthyUrl);
   assert.equal(coldDisk.avatar('host-1', 'bot-bad', contentFile), healthyUrl);
   assert.equal(coldDisk.avatar('host-1', 'bot-bad2', 'avatar.png'), healthyUrl);
+});
+
+test('a half-written content-named avatar truncated on disk is ignored on cold start and healed online', async () => {
+  const rawBytes = Buffer.alloc(400 * 1024);
+  for (let i = 0; i < rawBytes.length; i++) rawBytes[i] = (i * 31) & 0xff;
+  const contentFile = `avatar.${digest12(rawBytes)}.png`;
+  const healthyUrl = `data:image/png;base64,${rawBytes.toString('base64')}`;
+  const bot = makeBot('bot-big', contentFile);
+
+  for (const cut of [100001, 100002, 100003, 100004]) {
+    const { files, ops } = memoryFiles();
+    const disk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
+    const writer = new BotAvatarCache(() => disk, () => {});
+    await writer.load('host-1', 'bot-big', () => bot, async () => healthyUrl, async () => '');
+    assert.equal(files.size, 1);
+
+    // Simulate the process being killed mid-write at `cut` characters.
+    const [storedPath, storedValue] = Array.from(files.entries())[0];
+    files.set(storedPath, storedValue.slice(0, cut));
+
+    const coldDisk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
+    const coldCache = new BotAvatarCache(() => coldDisk, () => {});
+    coldCache.restoreFromDisk('host-1', [bot]);
+    assert.equal(coldCache.urlFor('host-1', bot), '', `cut=${cut} must not display truncated file`);
+
+    // Once online, it must re-read once and overwrite disk with the complete picture.
+    let reads = 0;
+    coldCache.onHostConnected('host-1');
+    await coldCache.load('host-1', 'bot-big', () => bot, async () => { reads += 1; return healthyUrl; }, async () => '');
+    assert.equal(reads, 1, `cut=${cut} must re-read once online`);
+    assert.equal(coldCache.urlFor('host-1', bot), healthyUrl);
+
+    // Next cold start offline must now show the healed copy with 0 reads.
+    const nextDisk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
+    const nextCache = new BotAvatarCache(() => nextDisk, () => {});
+    nextCache.restoreFromDisk('host-1', [bot]);
+    assert.equal(nextCache.urlFor('host-1', bot), healthyUrl);
+  }
+});
+
+test('a legacy avatar file without the end marker is treated as missing and re-saved online without error', async () => {
+  const { files, ops } = memoryFiles();
+  const payload = Buffer.from('legacy-format-pic');
+  const file = `avatar.${digest12(payload)}.png`;
+  const healthyUrl = pngDataUrl(payload);
+  const bot = makeBot('bot-legacy', file);
+
+  // Seed via saveAvatar to get the exact path, then strip the trailing end marker to simulate old format.
+  const seedDisk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
+  seedDisk.saveAvatar('host-1', 'bot-legacy', file, healthyUrl);
+  const [storedPath] = Array.from(files.keys());
+  files.set(storedPath, healthyUrl);
+
+  const coldDisk = new DeviceCache('/cache/host-cache', ops, undefined, 10, 20);
+  assert.equal(coldDisk.avatar('host-1', 'bot-legacy', file), undefined);
+  const coldCache = new BotAvatarCache(() => coldDisk, () => {});
+  coldCache.restoreFromDisk('host-1', [bot]);
+  assert.equal(coldCache.urlFor('host-1', bot), '');
+
+  let reads = 0;
+  coldCache.onHostConnected('host-1');
+  await coldCache.load('host-1', 'bot-legacy', () => bot, async () => { reads += 1; return healthyUrl; }, async () => '');
+  assert.equal(reads, 1);
+  assert.equal(coldCache.urlFor('host-1', bot), healthyUrl);
+  assert.equal(files.get(storedPath), `${healthyUrl}\n`);
+  assert.equal(coldDisk.avatar('host-1', 'bot-legacy', file), healthyUrl);
 });

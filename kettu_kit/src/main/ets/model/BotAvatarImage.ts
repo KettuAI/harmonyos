@@ -246,13 +246,24 @@ function botShownKey(hostId: string, botId: string): string {
   return `${hostId}/${botId}`;
 }
 
-/** Valid renderable image URL kept on disk (raster data URL; SVGs are saved already rasterized as PNG). */
+/** Max encoded length of a 4 MiB image data URL (base64 plus header). */
+const MAX_AVATAR_DATA_URL_CHARS = Math.ceil(BOT_AVATAR_MAX_BYTES * 4 / 3) + 128;
+
+/**
+ * Fast header and size check for a disk-cached avatar URL whose write completeness is already
+ * guaranteed by DeviceCache's end marker: avoids base64-decoding every image before frame 1.
+ */
 function isUsableDiskAvatarUrl(dataUrl: string): boolean {
+  if (dataUrl.length === 0 || dataUrl.length > MAX_AVATAR_DATA_URL_CHARS) return false;
   const comma = dataUrl.indexOf(',');
-  if (comma < 0) return false;
+  if (comma < 0 || comma + 1 >= dataUrl.length) return false;
   const header = dataUrl.slice(0, comma).toLowerCase();
+  if (!header.startsWith('data:image/') || !header.endsWith(';base64')) return false;
   if (header.startsWith('data:image/svg')) return false;
-  return botAvatarDataUrlBytes(dataUrl) !== null;
+  for (let i = comma + 1; i < dataUrl.length; i++) {
+    if (dataUrl.charCodeAt(i) > 32) return true;
+  }
+  return false;
 }
 
 /**

@@ -67,6 +67,9 @@ const DEFAULT_LIMITS: DeviceCacheLimits = {
 /** Largest avatar data URL read or written (4 MiB raw image base64-encoded plus header). */
 const MAX_AVATAR_DATA_URL_CHARS = 6 * 1024 * 1024;
 
+/** Written after an avatar data URL so a truncated write (or legacy file) is treated as absent. */
+const AVATAR_END_MARKER = '\n';
+
 // Ids come from the host, so they never name a file directly; a 32-bit FNV-1a digest is enough
 // for the few dozen files a host keeps.
 function fileName(id: string): string {
@@ -175,8 +178,12 @@ export class DeviceCache implements BotAvatarDiskCache {
     if (file.length === 0) return undefined;
     try {
       const raw = this.files.read(this.avatarFile(hostId, botId, file));
-      if (raw === undefined || raw.length === 0 || raw.length > MAX_AVATAR_DATA_URL_CHARS) return undefined;
-      return raw;
+      if (raw === undefined || raw.length <= AVATAR_END_MARKER.length ||
+        raw.length > MAX_AVATAR_DATA_URL_CHARS + AVATAR_END_MARKER.length ||
+        !raw.endsWith(AVATAR_END_MARKER)) {
+        return undefined;
+      }
+      return raw.slice(0, -AVATAR_END_MARKER.length);
     } catch {
       return undefined;
     }
@@ -184,9 +191,13 @@ export class DeviceCache implements BotAvatarDiskCache {
 
   // Keeps a Bot's avatar data URL beside its computer's saved lists for the next launch.
   saveAvatar(hostId: string, botId: string, file: string, dataUrl: string): void {
-    if (file.length === 0 || dataUrl.length === 0 || dataUrl.length > MAX_AVATAR_DATA_URL_CHARS) return;
+    if (file.length === 0 || dataUrl.length === 0) return;
+    const clean = (dataUrl.includes('\n') || dataUrl.includes('\r'))
+      ? dataUrl.replace(/[\r\n]+/g, '')
+      : dataUrl;
+    if (clean.length === 0 || clean.length > MAX_AVATAR_DATA_URL_CHARS) return;
     try {
-      this.files.write(this.avatarFile(hostId, botId, file), dataUrl);
+      this.files.write(this.avatarFile(hostId, botId, file), clean + AVATAR_END_MARKER);
     } catch {
       // A cache that cannot write is a miss later, never a failure of the app.
     }
