@@ -30,6 +30,7 @@ export const APPEARANCE_KEY_THEME_OVERRIDES: string = 'activeThemeOverridesJson'
 export const APPEARANCE_KEY_THEME_OPTIONS: string = 'themeOptionsJson';
 export const APPEARANCE_KEY_DEVICE_NAME: string = 'chosenDeviceName';
 export const APPEARANCE_KEY_UPDATE_LAST_CHECK_MS: string = 'appUpdateLastCheckMs';
+export const APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS: string = 'showFinishedSubagents';
 
 export interface AppearancePreferences {
   theme: string;

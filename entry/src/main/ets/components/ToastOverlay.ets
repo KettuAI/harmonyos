@@ -3,6 +3,7 @@
 
 import type { ThemePalette } from '../theme/Palette';
 import { scaledFont } from '../theme/Typography';
+import { friendlyToastErrorWords } from '../state/ErrorWords';
 import { KettuIcon } from './KettuIcon';
 
 export const APP_TOAST_KEY: string = 'kettu.appToast';
@@ -26,6 +27,15 @@ const EMPTY_TOAST: AppToastPayload = {
 let toastSeq: number = 1;
 let activeToastAction: (() => void) | undefined = undefined;
 let activeToastTimer: number = -1;
+let activeToastLanguage: string = 'en';
+
+export function setAppToastLanguage(language: string): void {
+  activeToastLanguage = language;
+}
+
+export function currentAppToastLanguage(): string {
+  return activeToastLanguage;
+}
 
 export function emptyAppToast(): AppToastPayload {
   return EMPTY_TOAST;
@@ -42,9 +52,10 @@ export function showAppToast(
   clearTimeout(activeToastTimer);
   const id = ++toastSeq;
   activeToastAction = onAction;
+  const formatted = message.trim().length > 0 ? friendlyToastErrorWords(message, activeToastLanguage) : '';
   const payload: AppToastPayload = {
     id,
-    message,
+    message: formatted,
     icon,
     actionLabel,
     seconds: Math.max(1.5, seconds),
@@ -79,6 +90,15 @@ export struct ToastOverlay {
   @Prop palette: ThemePalette;
   @Prop textSizeIndex: number = 2;
   @Prop bottomOffset: number = 90;
+  @Prop @Watch('onLanguageChanged') language: string = 'en';
+
+  aboutToAppear(): void {
+    setAppToastLanguage(this.language);
+  }
+
+  private onLanguageChanged(): void {
+    setAppToastLanguage(this.language);
+  }
 
   build() {
     if (this.toast.id > 0 && this.toast.message.length > 0) {
@@ -89,8 +109,13 @@ export struct ToastOverlay {
         Text(this.toast.message)
           .fontSize(scaledFont(14.5, this.textSizeIndex))
           .fontColor(this.palette.toastInk)
-          .maxLines(2)
+          .maxLines(6)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({
+            maxWidth: this.toast.actionLabel.length > 0
+              ? '62%'
+              : (this.toast.icon.length > 0 ? '76%' : '84%'),
+          })
           .flexShrink(1);
         if (this.toast.actionLabel.length > 0) {
           Button(this.toast.actionLabel, { type: ButtonType.Normal })
@@ -104,10 +129,10 @@ export struct ToastOverlay {
         }
       }
       .alignItems(VerticalAlign.Center)
-      .constraintSize({ minHeight: 44, maxWidth: '88%' })
-      .padding({ left: 16, right: this.toast.actionLabel.length > 0 ? 12 : 16, top: 6, bottom: 6 })
+      .constraintSize({ minHeight: 44, maxWidth: '92%' })
+      .padding({ left: 16, right: this.toast.actionLabel.length > 0 ? 12 : 18, top: 10, bottom: 10 })
       .backgroundColor(this.palette.toast)
-      .borderRadius(999)
+      .borderRadius(22)
       .shadow({ radius: 18, color: '#660A1018', offsetY: 10 })
       .margin({ bottom: this.bottomOffset })
       .onClick((): void => {

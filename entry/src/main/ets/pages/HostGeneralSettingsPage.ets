@@ -7,6 +7,7 @@
 
 import type { HostSettings, IdleReleaseRule, IdleReleaseState, RichAgentStatus } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
 import type { KettuStrings } from '../theme/Strings';
@@ -117,7 +118,7 @@ export struct HostGeneralSettingsPage {
   private problemText(error: Error): string {
     const copy = hostAdminStrings(this.strings.language);
     if (error.message === 'offline') return copy.hostOfflineNotice;
-    return error.message.length > 0 ? error.message : copy.generalRefused;
+    return friendlyErrorWords(error, this.strings.language, copy.generalRefused);
   }
 
   /** Each field is saved for itself, so one the computer refuses does not hold back the other. */

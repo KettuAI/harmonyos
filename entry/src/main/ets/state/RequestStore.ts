@@ -2,6 +2,7 @@
 // ported 1:1 from Kettu for iOS RequestStore.swift, NeedItem.swift, and PendingAsks.swift.
 
 import {
+  botChatForSessionId,
   buildHomeGroups,
   rawSessionIdOf,
   routineRowStatus,
@@ -54,6 +55,8 @@ export interface PendingSessionAskState {
   askedAtByEntry?: Record<string, number>;
   answeredHere: boolean;
   answeredRequestIds?: string[];
+  /** Requests optimistically answered here, kept so forwarded Bot work requests stay deduplicated. */
+  answeredRequests?: OpenRequest[];
   loading: boolean;
   failure?: string;
   readKey: string;
@@ -92,6 +95,34 @@ export function isSessionPending(session: SessionSummary): boolean {
   return session.attention === 'permission' || session.pendingRequestCount > 0 || session.phase === 'needs_you';
 }
 
+function workRequestAnswerKey(req: OpenRequest): string {
+  const entry = req.entry;
+  const bwrId = entry?.botWorkRequest?.permission?.requestId;
+  if (bwrId !== undefined && bwrId.length > 0) return bwrId;
+  const permId = entry?.permission?.requestId;
+  if (permId !== undefined && permId.length > 0) return permId;
+  const qId = entry?.question?.requestId;
+  if (qId !== undefined && qId.length > 0) return qId;
+  return '';
+}
+
+function workRequestToken(hostId: string, fullOrRawSessionId: string, req: OpenRequest): string {
+  const key = workRequestAnswerKey(req);
+  if (key.length === 0) return '';
+  return `${hostId}/${rawSessionIdOf(fullOrRawSessionId)}/${key}`;
+}
+
+function isArchivedBotMainSession(session: SessionSummary, bots: BotView[]): boolean {
+  if (session.origin !== 'bot_main') return false;
+  if (session.archivedAt !== undefined) return true;
+  const botId = session.bot?.botId;
+  if (botId === undefined || botId.length === 0) return false;
+  const bot = bots.find((b: BotView): boolean => b.id === botId && b.hostId === (session.bot?.homeHostId ?? session.hostId))
+    ?? bots.find((b: BotView): boolean => b.id === botId);
+  if (bot === undefined) return false;
+  return botChatForSessionId(bot, rawSessionIdOf(session.id))?.archived === true;
+}
+
 /** Collects every pending NeedItem across all (or filtered) paired hosts, newest ask first. */
 export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
   const allowedHosts: Set<string> | null = input.hostIds !== undefined ? new Set<string>(input.hostIds) : null;
@@ -101,6 +132,30 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
   }
   const allowHost = (hostId: string): boolean => allowedHosts === null || allowedHosts.has(hostId);
 
+  // Requests of a Bot's work that its waiting chat shows as well, where they are answered.
+  const passedOnWorkRequests = new Set<string>();
+  for (let i = 0; i < input.botSessions.length; i++) {
+    const bs = input.botSessions[i];
+    if (bs.origin !== 'bot_main' || !allowHost(bs.hostId) || !isSessionPending(bs)) continue;
+    if (isArchivedBotMainSession(bs, input.bots)) continue;
+    const askState = input.pendingAsks[bs.id];
+    if (askState === undefined) continue;
+    const allChatAsks: OpenRequest[] = askState.answeredRequests !== undefined
+      ? askState.requests.concat(askState.answeredRequests)
+      : askState.requests;
+    for (let j = 0; j < allChatAsks.length; j++) {
+      const req = allChatAsks[j];
+      if (req.kind !== 'bot_work_request' || req.entry?.botWorkRequest === undefined) continue;
+      const wr = req.entry.botWorkRequest;
+      if (wr.workSessionId.length === 0) continue;
+      const workHost = wr.workHostId !== null && wr.workHostId !== undefined && wr.workHostId.length > 0
+        ? wr.workHostId
+        : bs.hostId;
+      const token = workRequestToken(workHost, wr.workSessionId, req);
+      if (token.length > 0) passedOnWorkRequests.add(token);
+    }
+  }
+
   const items: NeedItem[] = [];
   const seenSessionIds = new Set<string>();
   const seenTaskIds = new Set<string>();
@@ -109,6 +164,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
     base: NeedItem,
     askState: PendingSessionAskState | undefined,
     fallbackUpdatedAt: number,
+    skipPassedOn: boolean = false,
   ): void => {
     if (askState !== undefined && askState.requests.length > 0) {
       const answeredIds = askState.answeredRequestIds ?? [];
@@ -116,6 +172,10 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       for (let idx = 0; idx < askState.requests.length; idx++) {
         const req = askState.requests[idx];
         if (answeredIds.includes(req.id)) continue;
+        if (skipPassedOn && base.sessionId !== undefined) {
+          const token = workRequestToken(base.hostId, base.sessionId, req);
+          if (token.length > 0 && passedOnWorkRequests.has(token)) continue;
+        }
         const entryAskedAt = askState.askedAtByEntry !== undefined ? askState.askedAtByEntry[req.entryId] : undefined;
         const reqAskedAt = entryAskedAt !== undefined
           ? entryAskedAt
@@ -171,6 +231,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
     const title = session.title.trim().length > 0 ? session.title.trim()
       : (botWork !== undefined && botWork.title.length > 0 ? botWork.title : session.agentName);
     const askedAt = askState?.askedAt ?? session.updatedAt;
+    const skipPassedOn = session.origin === 'bot_work' || botWork !== undefined;
     pushExpandedSessionItem({
       id: session.id,
       kind: botId !== undefined ? 'bot_work' : 'session',
@@ -190,7 +251,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       folder: session.projectPath,
       projectName: session.projectName,
       agentIds: session.agentId.length > 0 ? [session.agentId] : [],
-    }, askState, session.updatedAt);
+    }, askState, session.updatedAt, skipPassedOn);
   };
 
   // 1. Regular sessions, sub-sessions, subagents, and workflow tasks from HomeTree.
@@ -298,13 +359,14 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
         folder: '',
         projectName: bw.projectName,
         agentIds: [],
-      }, askState, bw.updatedAt);
+      }, askState, bw.updatedAt, true);
     }
   }
 
   for (let i = 0; i < input.botSessions.length; i++) {
     const bs = input.botSessions[i];
     if (!allowHost(bs.hostId) || !isSessionPending(bs)) continue;
+    if (isArchivedBotMainSession(bs, input.bots)) continue;
     if (seenSessionIds.has(bs.id)) continue;
     const matchedBot = bs.bot !== undefined
       ? input.bots.find((b: BotView): boolean => b.id === bs.bot?.botId)

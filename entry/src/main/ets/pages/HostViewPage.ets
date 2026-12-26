@@ -796,6 +796,8 @@ export struct HostViewPage {
                 this.ManageRow('brain', hostAdminStrings(this.strings.language).hostManageMemory, 'memory');
                 Divider().color(this.palette.lineSubtle).margin({ left: 44 });
                 this.ManageRow('shield', providersThemesStrings(this.strings.language).remoteAccessTitle, 'remoteAccess');
+                Divider().color(this.palette.lineSubtle).margin({ left: 44 });
+                this.ManageRow('activity', hostAdminStrings(this.strings.language).hostManageRemote, 'remote');
               }
               .borderRadius(14)
               .backgroundColor(this.palette.card)
@@ -1044,11 +1046,13 @@ export struct HostViewPage {
       Column().width(0).height(0).bindSheet($$this.showFolderBrowser, this.FolderBrowserModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
       });
       Column().width(0).height(0).bindSheet(this.iconPickerProject !== null, this.IconPickerModal, {
         height: SheetSize.LARGE,
         dragBar: true,
+        showClose: false,
         backgroundColor: this.palette.desk,
         onDisappear: (): void => { this.iconPickerProject = null; },
       });

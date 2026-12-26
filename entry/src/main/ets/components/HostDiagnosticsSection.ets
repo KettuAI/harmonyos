@@ -12,6 +12,8 @@ import {
 } from '@kettu/kit';
 import type { HostDiagnosticsStatus, RecordedSpan } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -200,16 +202,27 @@ export struct HostDiagnosticsSection {
   private async toggleRecording(): Promise<void> {
     if (this.busy) return;
     this.busy = true;
+    const wasRecording = this.diag().recording !== undefined;
     try {
-      if (this.diag().recording !== undefined) {
+      if (wasRecording) {
         const res = await this.store.stopDiagnosticsRecording(this.hostId);
         this.onOpenReport(res?.span);
       } else {
         await this.store.startDiagnosticsRecording(this.hostId);
         this.nowMs = this.store.hostClockNow(this.hostId);
       }
-    } catch {
-      // Host unavailable.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure(
+          wasRecording ? 'diagnostics_stop_recording' : 'diagnostics_start_recording',
+          error as BotActionError,
+          this.language,
+        ),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.busy = false;
     }

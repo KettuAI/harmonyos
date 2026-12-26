@@ -38,6 +38,10 @@ import { systemTabletStrings, SystemTabletStrings } from '../theme/SystemTabletS
 import { KettuType, MONO_FONT_FAMILY, scaledFont, SERIF_FONT_FAMILY } from '../theme/Typography';
 import { AccountComputersSection } from '../components/AccountComputersSection';
 import { KettuButton } from '../components/KettuControls';
+import {
+  choiceMenuAccessibilityText,
+  choiceMenuItemOptions,
+} from '../components/ChoiceMenu';
 import { KettuIcon } from '../components/KettuIcon';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { OnboardingSnowStage } from '../components/OnboardingSnowStage';
@@ -412,7 +416,7 @@ export struct WelcomeView {
     })
     .border({ width: 0.5, color: this.glassBorder() })
     .shadow({ radius: 10, color: this.isDark ? '#38000000' : '#14000000', offsetY: 2 })
-    .bindMenu(this.LanguageMenu());
+    .bindMenu(this.LanguageMenu);
   }
 
   @Builder
@@ -427,15 +431,10 @@ export struct WelcomeView {
 
   @Builder
   private LanguageItem(code: LanguagePreference, label: string) {
-    MenuItem({ content: label })
-      .selected(this.store.languagePreference === code)
-      .selectIcon(true)
+    MenuItem(choiceMenuItemOptions(label, this.store.languagePreference === code))
       .contentFontColor(this.palette.ink)
-      .onChange((selected: boolean) => {
-        if (selected) {
-          this.store.setLanguagePreference(code);
-        }
-      })
+      .accessibilityGroup(true, { accessibilityPreferred: true })
+      .accessibilityText(choiceMenuAccessibilityText(label, this.store.languagePreference === code, this.strings.language))
       .onClick(() => {
         this.store.setLanguagePreference(code);
       });

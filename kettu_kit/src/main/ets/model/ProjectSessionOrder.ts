@@ -9,6 +9,7 @@ import {
   homeNodeRunningSession,
   homeNodeTitle,
   homeNodeUnseen,
+  normalizeProjectPathKey,
 } from './HomeTree';
 import type { ContainerPinScope } from './PinModels';
 import { effectiveContainerPinScope, effectiveSessionPinScope } from './PinModels';
@@ -426,6 +427,35 @@ function orderPinnedProjects(
 }
 
 /**
+ * Maps normalized project primary paths, secondary folders, and repositories of active projects
+ * back to each owning project's canonical `project.path`.
+ */
+export function activeProjectOwnerByPath(hostProjects: ReadonlyArray<Project>): Map<string, string> {
+  const ownerByPath = new Map<string, string>();
+  for (let i = 0; i < hostProjects.length; i++) {
+    const project = hostProjects[i];
+    if (project.archivedAt !== undefined) continue;
+    const primary = normalizeProjectPathKey(project.path);
+    if (primary.length > 0 && !ownerByPath.has(primary)) ownerByPath.set(primary, project.path);
+    const folders = project.folders;
+    if (folders !== undefined) {
+      for (let j = 0; j < folders.length; j++) {
+        const key = normalizeProjectPathKey(folders[j]);
+        if (key.length > 0 && !ownerByPath.has(key)) ownerByPath.set(key, project.path);
+      }
+    }
+    const repositories = project.repositories;
+    if (repositories !== undefined) {
+      for (let j = 0; j < repositories.length; j++) {
+        const key = normalizeProjectPathKey(repositories[j].path);
+        if (key.length > 0 && !ownerByPath.has(key)) ownerByPath.set(key, project.path);
+      }
+    }
+  }
+  return ownerByPath;
+}
+
+/**
  * Builds Home project rows for one host: No project first (when scratch sessions exist),
  * then pinned projects in pinnedProjectOrder (or pinnedAt order), then unpinned projects in host order.
  */
@@ -436,6 +466,7 @@ export function buildHomeProjectsForHost(
   pinnedProjectOrder?: ReadonlyArray<string>,
   noProject?: NoProject,
 ): HomeProjectRowModel[] {
+  const ownerByPath = activeProjectOwnerByPath(hostProjects);
   const byPath = new Map<string, HomeNode[]>();
   const scratch: HomeNode[] = [];
   for (let j = 0; j < hostNodes.length; j++) {
@@ -443,9 +474,11 @@ export function buildHomeProjectsForHost(
     if (node.scratch) {
       scratch.push(node);
     } else {
-      const bucket = byPath.get(node.projectPath) ?? [];
+      const normalized = normalizeProjectPathKey(node.projectPath);
+      const ownerPath = ownerByPath.get(normalized) ?? node.projectPath;
+      const bucket = byPath.get(ownerPath) ?? [];
       bucket.push(node);
-      byPath.set(node.projectPath, bucket);
+      byPath.set(ownerPath, bucket);
     }
   }
   const out: HomeProjectRowModel[] = [];

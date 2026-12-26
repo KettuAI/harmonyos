@@ -18,6 +18,7 @@ import type {
   MemoryOverview,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -148,7 +149,7 @@ export struct MemoryImportSheet {
       this.selectedSourceIds = ids;
       this.selectedGlobalKeys = globals;
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.language).hostOfflineNotice;
+      this.errorText = friendlyErrorWords(err, this.language, hostAdminStrings(this.language).hostOfflineNotice);
     } finally {
       this.scanning = false;
     }
@@ -195,7 +196,7 @@ export struct MemoryImportSheet {
       this.onImported();
       this.onClose();
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Import failed';
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.importing = false;
     }

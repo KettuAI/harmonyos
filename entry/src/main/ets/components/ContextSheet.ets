@@ -9,6 +9,7 @@ import type {
   SessionTokenTotals, SessionUsage,
 } from '@kettu/kit';
 import type { AppStore, HostEventUnsubscribe } from '../state/AppStore';
+import { friendlyErrorWords, friendlyServiceErrorWords } from '../state/ErrorWords';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { parseMarketWireEvent } from '../state/McpProtocol';
 import {
@@ -233,7 +234,7 @@ export struct ContextSheet {
         this.breakdownFailure = '';
       } else {
         this.breakdown = null;
-        this.breakdownFailure = msg;
+        this.breakdownFailure = friendlyErrorWords(error, this.strings.language);
       }
     } finally {
       if (this.alive && gen === this.breakdownGen) {
@@ -287,7 +288,7 @@ export struct ContextSheet {
       if (this.alive) this.mcpFailure = '';
     } catch (error) {
       if (this.alive) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = friendlyServiceErrorWords(error, this.strings.language, 'mcp');
         this.mcpFailure = `${server.name}: ${msg}`;
       }
     }
@@ -306,7 +307,7 @@ export struct ContextSheet {
       await this.loadMcpServers();
     } catch (error) {
       if (this.alive) {
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = friendlyServiceErrorWords(error, this.strings.language, 'mcp');
         this.mcpFailure = this.t(`Could not use the servers now: ${msg}`, `目前无法启用这些服务器：${msg}`);
       }
     } finally {
@@ -921,7 +922,7 @@ export struct ContextSheet {
                 .padding({ top: 14, bottom: 8 })
                 .bindSheet($$this.connectSheetOpen, this.McpConnectSheetBuilder, {
                   height: SheetSize.MEDIUM,
-                  showClose: true,
+                  showClose: false,
                   backgroundColor: this.palette.app,
                 });
 
@@ -1580,7 +1581,7 @@ export struct ContextSheet {
       .backgroundColor(this.palette.card)
       .bindSheet($$this.reviewSheetOpen, this.McpReviewSheetBuilder, {
         height: SheetSize.LARGE,
-        showClose: true,
+        showClose: false,
         backgroundColor: this.palette.app,
       });
     }

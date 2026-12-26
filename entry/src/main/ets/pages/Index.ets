@@ -69,6 +69,9 @@ import {
   DEMO_HERO_SESSION_ID,
   DEMO_MAC_HOST_ID,
   DEMO_PROJECT_HARMONY,
+  DEMO_SUBAGENT_GATEWAY_ID,
+  DEMO_SUBAGENT_MANY_ID,
+  DEMO_SUBAGENT_PARENT_ID,
   DEMO_SWARM_DONE_SESSION_ID,
   PIN_DEMO_LEGACY_SESSION_ID,
   PIN_DEMO_MAC_ID,
@@ -80,7 +83,7 @@ import { deviceCache } from '../state/DeviceCacheStore';
 import type { HostWireEvent } from '../state/LiveSessions';
 import { notificationController } from '../state/NotificationController';
 import type { NeedItem } from '../state/RequestStore';
-import { noticedChoice, noticedRequest } from '../state/NotificationAnswers';
+import { evaluateAnswerOutcome, noticedChoice, noticedRequest } from '../state/NotificationAnswers';
 import type { NoticePress, PendingPressEnvelope } from '../state/NotificationAnswers';
 import { systemColorMode } from '../state/SystemColorMode';
 import type { PublishedNotice, WaitingPlace } from '../state/PublishedNotices';
@@ -142,7 +145,13 @@ import { PairingRequestSheet } from '../components/PairingRequestSheet';
 import { emptySecuritySnapshot, SECURITY_LOCK_STATE_KEY, SecurityLockSnapshot } from '../state/SecurityLockStore';
 import { appUpdateStore } from '../state/AppUpdateStore';
 import { SettingsScroll } from '../state/SettingsScroll';
-import { settingsBack } from '../state/SettingsTrail';
+import {
+  closeFromSettingsRoute,
+  replaceAfterSettingsRoute,
+  settingsBack,
+  settingsRouteIndex,
+  truncateToSettingsRoute,
+} from '../state/SettingsTrail';
 import { backSteps } from '../state/BackSteps';
 import { ArchivedSessionsPage } from './ArchivedSessionsPage';
 import { ArtifactsTabView } from './ArtifactsTabView';
@@ -181,6 +190,7 @@ import { ModelProvidersPage } from './ModelProvidersPage';
 import { NewBotPage } from './NewBotPage';
 import { NewRoutinePage } from './NewRoutinePage';
 import { SubSessionsPage } from '../components/SubagentViews';
+import { SubagentsListOverlay } from '../components/SubagentRows';
 import { NewSubSessionPage } from './NewSubSessionPage';
 import { NewSessionPage } from './NewSessionPage';
 import { OverviewDetailPage } from './OverviewDetailPage';
@@ -823,10 +833,40 @@ struct Index {
     }
   }
 
+  private isSettingsSplitActive(): boolean {
+    return settingsRouteIndex(this.navStack) >= 0;
+  }
+
+  private openFromSettingsSidebar(route: NavRoute): void {
+    const top = this.topRoute();
+    if (route.kind === 'host_view' && top?.kind === 'host_view' && top.hostId === route.hostId) {
+      return;
+    }
+    this.navStack = replaceAfterSettingsRoute(this.navStack, route);
+  }
+
+  private returnToSettingsSubPage(): void {
+    if (this.topRoute()?.kind !== 'settings') {
+      this.hostsRemoteAccessHostId = '';
+      this.navStack = truncateToSettingsRoute(this.navStack);
+    }
+  }
+
+  private closeSettingsFromSidebar(): void {
+    this.settingsSubPage = 'none';
+    this.settingsTrail = [];
+    this.hostsRemoteAccessHostId = '';
+    this.navStack = closeFromSettingsRoute(this.navStack);
+  }
+
   private openSettings(subPage: YouSubPage = 'none'): void {
     this.settingsSubPage = subPage;
     this.settingsTrail = [];
     this.settingsScroll.clear();
+    if (this.isSettingsSplitActive()) {
+      this.navStack = truncateToSettingsRoute(this.navStack);
+      return;
+    }
     this.pushRoute({ id: this.nextRouteId(), kind: 'settings' });
   }
 
@@ -1410,6 +1450,7 @@ struct Index {
         isBot: ev.isBot,
         sessionOrigin: ev.sessionOrigin,
         parentId: ev.parentId,
+        soundScenario: ev.soundScenario,
         routineId: ev.routineId,
       }, lang);
     };
@@ -1530,6 +1571,9 @@ struct Index {
     }
     if (cfg.theme === 'light' || cfg.theme === 'dark') {
       demoStore.setThemePreference(cfg.theme);
+    }
+    if (cfg.textSize !== undefined && cfg.textSize >= 0 && cfg.textSize <= 6) {
+      demoStore.pinTextSize(cfg.textSize);
     }
     if (cfg.onboarding !== undefined && cfg.onboarding.length > 0) {
       this.clearRoutes();
@@ -1743,6 +1787,93 @@ struct Index {
       this.pushRoute({ id: this.nextRouteId(), kind: 'overview' });
       return;
     }
+    if (route === 'sub_home_tree') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.switchToTab(0);
+      return;
+    }
+    if (route === 'sub_home_list') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_PARENT_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_home_list_finished') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.ensureHomeProjectExpanded(DEMO_MAC_HOST_ID, DEMO_PROJECT_HARMONY);
+      this.store.setShowFinishedSubagents(true);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_PARENT_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_home_list_40') {
+      this.store.pickComputer(null);
+      this.store.setHomeProjectLayout('computer');
+      this.store.setHomeProjectStyle('tree');
+      this.store.setShowFinishedSubagents(true);
+      this.switchToTab(0);
+      setTimeout((): void => { this.store.openSubagentList(DEMO_SUBAGENT_MANY_ID); }, 280);
+      return;
+    }
+    if (route === 'sub_thread') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      return;
+    }
+    if (route === 'sub_page') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-plan-search`);
+      return;
+    }
+    if (route === 'sub_page_info') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-plan-search`);
+      setTimeout((): void => this.triggerSessionAction('sessionInfo'), 320);
+      return;
+    }
+    if (route === 'sub_page_waiting') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-check-readme`);
+      return;
+    }
+    if (route === 'sub_page_done') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-compare-api`);
+      return;
+    }
+    if (route === 'sub_page_first_reply') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-just-started`);
+      return;
+    }
+    if (route === 'sub_page_no_model') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-no-model`);
+      return;
+    }
+    if (route === 'sub_page_full') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-review-utils`);
+      return;
+    }
+    if (route === 'sub_page_gateway') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/sub-gw-opencode`);
+      return;
+    }
+    if (route === 'sub_gateway_thread') {
+      this.openSessionInStack(DEMO_SUBAGENT_GATEWAY_ID);
+      return;
+    }
+    if (route === 'sub_subs') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      setTimeout((): void => this.openSubSessionPage(DEMO_SUBAGENT_PARENT_ID, 'subSessions'), 260);
+      return;
+    }
+    if (route === 'sub_board') {
+      this.openSessionInStack(DEMO_SUBAGENT_PARENT_ID);
+      setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'board' }), 260);
+      return;
+    }
   }
 
   consumePairingLink(): void {
@@ -1875,7 +2006,7 @@ struct Index {
       return;
     }
     if (press.action === 'mute' && this.store.isHostConnected(sessionId.split('/')[0]) &&
-      await this.store.setSessionMuted(sessionId, true)) {
+      await this.store.toggleSessionMutedAction(sessionId, true, this.strings().language)) {
       return;
     }
     const target = noticedRequest(this.store.globalNeedItems(), sessionId, press.requestId);
@@ -1890,8 +2021,15 @@ struct Index {
       if (perm !== undefined && mayAnswer) {
         const chosen = this.pickNotificationPermissionOption(perm.options, press.action === 'allow');
         if (chosen !== undefined) {
-          await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
-          return;
+          const outcome = await this.store.resolvePermission(sessionId, perm.requestId, chosen.optionId);
+          const decision = evaluateAnswerOutcome(outcome, this.strings().language);
+          if (decision.leaveRequest) return;
+          if (typeof this.store.clearActionIssue === 'function') {
+            this.store.clearActionIssue(sessionId);
+          }
+          if (decision.message.length > 0) {
+            this.store.showToast(decision.message, '', undefined, 'alert', 4.5);
+          }
         }
       }
     }
@@ -2084,6 +2222,7 @@ struct Index {
         palette: this.palette(),
         language: this.strings().language,
         isDark: this.isDark(),
+        ownToasts: false,
         initialSheet: route.artifactInitialSheet ?? '',
         onClose: (): void => { this.popRoute(); },
         onOpenSession: (sid: string): void => {
@@ -2884,7 +3023,7 @@ struct Index {
           AdaptiveShellLayout({
             viewportWidth: this.effectiveViewportWidth(),
             viewportHeight: this.effectiveViewportHeight(),
-            showingYou: this.topRoute()?.kind === 'settings',
+            showingYou: this.isSettingsSplitActive(),
             sidebarOpenWide: this.sidebarOpenWide,
             sidebarOpenCompact: this.sidebarOpenCompact,
             workbenchOpen: this.workbenchOpen,
@@ -3019,6 +3158,20 @@ struct Index {
           });
         }
 
+        // Floating sub-agents list behind any Home/Project sub-agent count badge
+        if (this.store.subagentListSessionId.length > 0) {
+          SubagentsListOverlay({
+            store: this.store,
+            palette: this.palette(),
+            strings: this.strings(),
+            isDark: this.isDark(),
+            onOpenSession: (fullSessionId: string): void => {
+              this.openSessionInStack(fullSessionId);
+              this.dismissDrawerIfCompactSplit();
+            },
+          });
+        }
+
         // Modal Pairing Sheet scrim + drawer (protected surface: always built-in Kettu palette)
         if (this.store.pairing.active) {
           Stack({ alignContent: Alignment.Bottom }) {
@@ -3074,6 +3227,7 @@ struct Index {
           palette: this.palette(),
           textSizeIndex: this.store.textSizeIndex,
           bottomOffset: this.toastBottomOffset(),
+          language: this.strings().language,
         });
 
         WorktreeRemovalHost({
@@ -3162,7 +3316,7 @@ struct Index {
 
   @Builder
   private SplitSidebarSlot() {
-    if (this.topRoute()?.kind === 'settings' && this.showsDockedSidebarNow()) {
+    if (this.isSettingsSplitActive() && this.showsDockedSidebarNow()) {
       SettingsPage({
         isDark: this.isDark(),
         store: this.store,
@@ -3173,14 +3327,32 @@ struct Index {
         notifHostId: $settingsNotifHostId,
         scroll: this.settingsScroll,
         splitRole: 'sidebar',
-        onBack: (): void => { this.popRoute(); },
-        onOpenHosts: (): void => { this.openHosts(); },
-        onOpenHost: (hId: string): void => { this.openHostView(hId); },
+        onBack: (): void => { this.closeSettingsFromSidebar(); },
+        onSelectSubPage: (): void => { this.returnToSettingsSubPage(); },
+        onOpenHosts: (): void => {
+          this.hostsRemoteAccessHostId = '';
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'hosts' });
+        },
+        onOpenHost: (hId: string): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'host_view', hostId: hId });
+        },
         onAddComputer: (): void => { this.store.openPairingSheet(); },
-        onOpenBots: (): void => { this.openBotsList(); },
-        onOpenWorkflows: (): void => { this.openWorkflowLibrary(); },
-        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void =>
-          this.openMarketplace(space, category),
+        onOpenBots: (): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'bots_list' });
+        },
+        onOpenWorkflows: (): void => {
+          this.openFromSettingsSidebar({ id: this.nextRouteId(), kind: 'workflow_library', hostId: '' });
+        },
+        onOpenMarketplace: (space: MarketplaceSpace, category: MarketplaceCategory): void => {
+          const resolvedHostId = this.store.selectedHostId ?? this.store.hosts[0]?.id ?? '';
+          this.openFromSettingsSidebar({
+            id: this.nextRouteId(),
+            kind: 'market',
+            hostId: resolvedHostId,
+            marketSpace: space,
+            marketCategory: category,
+          });
+        },
       });
     } else {
       Stack({ alignContent: Alignment.Top }) {

@@ -5,7 +5,6 @@
 // - SSH Servers: Managed SSH servers loaded via store.refreshSshServers(hostId) with ssh level picker.
 
 import {
-  BOT_GRANT_LEVELS,
   BOT_SSH_GRANT_LEVELS,
   botGrantId,
   botGrantIsFullAccess,
@@ -25,15 +24,16 @@ import type {
   ManagedSshServer,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import {
   botV2Strings,
-  grantLevelShort,
   grantLevelTitle,
   sshLevelTitle,
 } from '../theme/BotV2Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { BotGrantLevelPicker } from './BotGrantLevelPicker';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { BOTTOM_INSET_KEY } from '../entryability/EntryAbility';
@@ -74,6 +74,10 @@ export struct BotAddResourceSheet {
       await this.store.refreshSshServers(this.hostId);
     } catch { /* ignore */ }
     this.loadingSsh = false;
+  }
+
+  private hostName(): string {
+    return this.store.hostById(this.hostId)?.name ?? this.hostId;
   }
 
   private hostTargets(): BotHostTarget[] {
@@ -180,7 +184,7 @@ export struct BotAddResourceSheet {
         this.folderError = denied.reason;
       }
     } catch (error) {
-      this.folderError = (error as Error).message;
+      this.folderError = friendlyErrorWords(error, this.lang);
     } finally {
       this.checkingFolder = false;
     }
@@ -279,25 +283,15 @@ export struct BotAddResourceSheet {
                   .fontSize(scaledFont(12, this.store.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink3);
-                Row({ space: 6 }) {
-                  ForEach(BOT_GRANT_LEVELS, (lvl: BotGrantLevel) => {
-                    Text(grantLevelShort(lvl, this.lang))
-                      .layoutWeight(1)
-                      .textAlign(TextAlign.Center)
-                      .fontSize(scaledFont(12, this.store.textSizeIndex))
-                      .fontWeight(this.selectedLevel === lvl ? FontWeight.Medium : FontWeight.Normal)
-                      .fontColor(this.selectedLevel === lvl
-                        ? (lvl === 'full' ? this.palette.dangerStrong : this.palette.primaryInk)
-                        : this.palette.ink2)
-                      .padding({ top: 7, bottom: 7 })
-                      .backgroundColor(this.selectedLevel === lvl
-                        ? (lvl === 'full' ? this.palette.dangerTint : this.palette.primaryBg)
-                        : this.palette.subtle)
-                      .borderRadius(10)
-                      .onClick((): void => this.updateSelectedLevels(lvl));
-                  }, (lvl: BotGrantLevel): string => lvl);
-                }
-                .width('100%');
+                BotGrantLevelPicker({
+                  selected: this.selectedLevel,
+                  palette: this.palette,
+                  lang: this.lang,
+                  textSizeIndex: this.store.textSizeIndex,
+                  dangerFull: true,
+                  radius: 10,
+                  onSelect: (lvl: BotGrantLevel): void => this.updateSelectedLevels(lvl),
+                });
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start);
@@ -380,7 +374,17 @@ export struct BotAddResourceSheet {
                         };
                         if (!this.isAlreadyGranted(g)) this.toggleGrant(g);
                       });
-                    }, (proj: BotHostProject): string => `pr-${target.hostId ?? 'self'}-${proj.path}`);
+                    }, (proj: BotHostProject): string => {
+                      const g: BotGrantProject = {
+                        kind: 'project',
+                        hostId: target.isSelf ? null : target.hostId,
+                        hostName: target.name,
+                        path: proj.path,
+                        name: proj.name,
+                        level: this.selectedLevel,
+                      };
+                      return `pr-${target.hostId ?? 'self'}-${proj.path}-${this.isAlreadyGranted(g) ? 'g' : (this.isSelected(g) ? 's' : 'n')}`;
+                    });
                   }
                   .width('100%')
                   .backgroundColor(this.palette.subtle)
@@ -419,7 +423,7 @@ export struct BotAddResourceSheet {
                     .fontColor(this.palette.ink)
                     .backgroundColor(this.palette.subtle)
                     .borderRadius(11)
-                    .enabled(this.extraFolderPath.trim().length > 0 && !this.checkingFolder)
+                    .enabled(this.store.isHostConnected(this.hostId) && this.extraFolderPath.trim().length > 0 && !this.checkingFolder)
                     .onClick((): void => { void this.addExtraFolder(); });
                 }
                 .width('100%');
@@ -467,7 +471,7 @@ export struct BotAddResourceSheet {
                 .justifyContent(FlexAlign.Center)
                 .padding({ top: 28, bottom: 28 });
               } else if (this.sshServers().length === 0) {
-                Text(botV2Strings(this.lang).noManagedSshServers)
+                Text(botV2Strings(this.lang).noManagedSshServers.replace('{host}', this.hostName()))
                   .fontSize(scaledFont(13.5, this.store.textSizeIndex))
                   .fontColor(this.palette.ink3)
                   .width('100%')
@@ -524,7 +528,10 @@ export struct BotAddResourceSheet {
                       };
                       if (!this.isAlreadyGranted(g)) this.toggleGrant(g);
                     });
-                  }, (srv: ManagedSshServer): string => `ssh-${srv.id}`);
+                  }, (srv: ManagedSshServer): string => {
+                    const g: BotGrantSsh = { kind: 'ssh', serverId: srv.id, name: srv.alias, level: this.selectedSshLevel };
+                    return `ssh-${srv.id}-${this.isAlreadyGranted(g) ? 'g' : (this.isSelected(g) ? 's' : 'n')}`;
+                  });
                 }
                 .width('100%')
                 .backgroundColor(this.palette.subtle)
@@ -552,7 +559,7 @@ export struct BotAddResourceSheet {
             .fontColor(this.palette.primaryInk)
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(13)
-            .enabled(this.selectedGrants.length > 0)
+            .enabled(this.store.isHostConnected(this.hostId) && this.selectedGrants.length > 0)
             .onClick((): void => this.commitSelection());
         }
         .width('100%')

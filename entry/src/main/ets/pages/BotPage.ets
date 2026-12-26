@@ -19,6 +19,7 @@ import {
   isBotDefaultChat,
   isMemoryLayerDegraded,
   isMemoryLayerExternal,
+  modelNameOnly,
   resolveMemoryLayerStatus,
   waitingOnBackgroundText,
 } from '@kettu/kit';
@@ -31,10 +32,14 @@ import type {
   BotView,
   MemoryEntry,
   MemoryOverview,
+  ModelWords,
   PinMenuModel,
   SessionSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey } from '../state/BotActionFeedback';
+import { formatBotCount } from '../state/BotCountText';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -311,7 +316,7 @@ export struct BotPage {
       const res = await this.store.newBotChat(this.hostId, this.botId);
       this.onOpenChat(this.hostId, this.botId, res.chatId);
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.creatingChat = false;
     }
@@ -331,11 +336,12 @@ export struct BotPage {
             .replace('{title}', title)
             .replace('{next}', botChatDisplayTitle(nextDefault, this.sessionForChat(nextDefault)?.title, this.lang()))
         : s.archivedToast.replace('{title}', title);
+      const lang = this.lang();
       this.store.showToast(msg, s.undo, (): void => {
-        void this.store.restoreBotChat(this.hostId, this.botId, chat.id).catch(() => {});
+        void this.store.restoreBotChatAction(this.hostId, this.botId, chat.id, lang);
       }, 'archive');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -345,9 +351,7 @@ export struct BotPage {
     if (!this.hostOnline() || this.busyAction) return;
     this.busyAction = true;
     try {
-      await this.store.restoreBotChat(this.hostId, this.botId, chat.id);
-    } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      await this.store.restoreBotChatAction(this.hostId, this.botId, chat.id, this.lang());
     } finally {
       this.busyAction = false;
     }
@@ -361,7 +365,7 @@ export struct BotPage {
       await this.store.setBotDefaultChat(this.hostId, this.botId, chat.id);
       this.store.showToast(botV2Strings(this.lang()).nowDefaultChatToast.replace('{title}', title), '', undefined, 'star-filled');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -398,7 +402,7 @@ export struct BotPage {
         : s.deletedToast.replace('{title}', title);
       this.store.showToast(msg, '', undefined, 'trash');
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -413,7 +417,7 @@ export struct BotPage {
       await this.store.renameBotChat(this.hostId, this.botId, chat.id, trimmed);
       this.renamingChat = null;
     } catch (error) {
-      this.store.showToast((error as Error).message, '', undefined, 'alert');
+      this.store.showToast(friendlyErrorWords(error, this.lang()), '', undefined, 'alert');
     } finally {
       this.busyAction = false;
     }
@@ -489,10 +493,10 @@ export struct BotPage {
             ? botV2Strings(this.lang()).resumeNamedBot.replace('{name}', this.liveBot()!.name)
             : botV2Strings(this.lang()).pauseNamedBot.replace('{name}', this.liveBot()?.name ?? ''),
         })
-          .enabled(this.hostOnline())
+          .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
           .onClick((): void => {
             const b = this.liveBot();
-            if (b !== undefined) void this.store.setBotPaused(this.hostId, b.id, !b.paused).catch(() => {});
+            if (b !== undefined) void this.store.toggleBotPausedAction(this.hostId, b.id, !b.paused, this.lang());
           });
       }
     }
@@ -547,6 +551,7 @@ export struct BotPage {
         .borderRadius(12)
         .height('100%')
         .padding({ left: 12, right: 12 })
+        .enabled(this.hostOnline() && !this.busyAction)
         .onClick((): void => { void this.archiveChat(bot, chat); });
     }
     .padding({ left: 8 })
@@ -668,8 +673,21 @@ export struct BotPage {
     .bindContextMenu((): void => { this.ChatContextMenu(bot, chat); }, ResponseType.LongPress);
   }
 
+  private currentBotPaused(): boolean {
+    return this.liveBot()?.paused === true;
+  }
+
+  private currentBotName(): string {
+    return this.liveBot()?.name ?? '';
+  }
+
+  private currentBotModelWords(): ModelWords {
+    const bot = this.liveBot();
+    return bot !== undefined ? botModelWords(bot, this.store, this.hostId) : modelNameOnly('');
+  }
+
   @Builder
-  private BottomGlassBar(bot: BotView) {
+  private BottomGlassBar() {
     Column() {
       if (!this.hostOnline()) {
         Row({ space: 9 }) {
@@ -691,10 +709,10 @@ export struct BotPage {
         })
         .border({ width: 0.5, color: this.glassBorder() })
         .shadow({ radius: 16, color: this.isDark ? '#44000000' : '#1A000000', offsetY: 5 });
-      } else if (bot.paused) {
+      } else if (this.currentBotPaused()) {
         Row({ space: 10 }) {
           KettuIcon({ icon: 'pause', iconSize: 15, tint: this.palette.warning });
-          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).pausedBottomBarText.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(13, this.store.textSizeIndex))
             .fontColor(this.palette.ink2)
             .maxLines(2)
@@ -706,8 +724,10 @@ export struct BotPage {
             .padding({ left: 11, right: 11, top: 6, bottom: 6 })
             .backgroundColor(this.palette.primaryBg)
             .borderRadius(999)
+            .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
+            .opacity(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)) ? 1 : 0.45)
             .onClick((): void => {
-              void this.store.setBotPaused(this.hostId, bot.id, false).catch(() => {});
+              if (this.hostOnline()) void this.store.toggleBotPausedAction(this.hostId, this.botId, false, this.lang());
             });
         }
         .width('100%')
@@ -740,7 +760,7 @@ export struct BotPage {
           .borderRadius(15)
           .backgroundColor(this.palette.primaryBg);
 
-          Text(botV2Strings(this.lang()).newChatWith.replace('{name}', bot.name))
+          Text(botV2Strings(this.lang()).newChatWith.replace('{name}', this.currentBotName()))
             .fontSize(scaledFont(14.5, this.store.textSizeIndex))
             .fontWeight(FontWeight.Medium)
             .fontColor(this.palette.ink)
@@ -749,7 +769,7 @@ export struct BotPage {
             .layoutWeight(1);
 
           ModelNameLine({
-            words: botModelWords(bot, this.store, this.hostId),
+            words: this.currentBotModelWords(),
             textSize: scaledFont(12, this.store.textSizeIndex),
             nameColor: this.palette.ink2,
             originColor: this.palette.ink3,
@@ -1012,13 +1032,20 @@ export struct BotPage {
                       .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                       .fontColor(this.palette.ink2);
                     if (this.liveBot()!.activeCount > 0) {
-                      Text(botV2Strings(this.lang()).pausedActiveJobsNote
-                        .replace('{n}', String(this.liveBot()!.activeCount)))
+                      Text(formatBotCount(
+                        this.liveBot()!.activeCount,
+                        botV2Strings(this.lang()).pausedActiveJobNote,
+                        botV2Strings(this.lang()).pausedActiveJobsNote,
+                      ))
                         .fontSize(scaledFont(12, this.store.textSizeIndex))
                         .fontColor(this.palette.ink3);
                     }
                     if ((this.liveBot()!.pausedCalls ?? []).length > 0) {
-                      Text(`${botV2Strings(this.lang()).pausedCallsTurnedAway.replace('{n}', String((this.liveBot()!.pausedCalls ?? []).length))} ›`)
+                      Text(`${formatBotCount(
+                        (this.liveBot()!.pausedCalls ?? []).length,
+                        botV2Strings(this.lang()).pausedCallTurnedAway,
+                        botV2Strings(this.lang()).pausedCallsTurnedAway,
+                      )} ›`)
                         .fontSize(scaledFont(12.5, this.store.textSizeIndex))
                         .fontWeight(FontWeight.Medium)
                         .fontColor(this.palette.warning)
@@ -1035,9 +1062,10 @@ export struct BotPage {
                     .padding({ left: 10, right: 10, top: 5, bottom: 5 })
                     .backgroundColor(this.palette.primaryBg)
                     .borderRadius(999)
-                    .opacity(this.hostOnline() ? 1 : 0.45)
+                    .enabled(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)))
+                    .opacity(this.hostOnline() && !this.store.isBotActionBusy(botPauseActionKey(this.hostId, this.botId)) ? 1 : 0.45)
                     .onClick((): void => {
-                      if (this.hostOnline()) void this.store.setBotPaused(this.hostId, this.botId, false).catch(() => {});
+                      if (this.hostOnline()) void this.store.toggleBotPausedAction(this.hostId, this.botId, false, this.lang());
                     });
                 }
                 .width('100%')
@@ -1122,8 +1150,11 @@ export struct BotPage {
                   KettuIcon({ icon: 'search', iconSize: 15, tint: this.palette.ink3 });
                   TextInput({
                     text: this.searchQuery,
-                    placeholder: botV2Strings(this.lang()).searchChatsPrompt
-                      .replace('{n}', String(this.activeChats(this.liveBot()!).length)),
+                    placeholder: formatBotCount(
+                      this.activeChats(this.liveBot()!).length,
+                      botV2Strings(this.lang()).searchChatPrompt,
+                      botV2Strings(this.lang()).searchChatsPrompt,
+                    ),
                   })
                     .fontSize(scaledFont(14, this.store.textSizeIndex))
                     .fontColor(this.palette.ink)
@@ -1156,11 +1187,11 @@ export struct BotPage {
                 this.ChatRow(this.liveBot()!, this.defaultChatItem(this.liveBot()!)!);
               }
               .swipeAction({
-                end: {
+                end: this.hostOnline() ? {
                   builder: (): void => {
                     this.ChatSwipeActions(this.liveBot()!, this.defaultChatItem(this.liveBot()!)!);
                   },
-                },
+                } : undefined,
               });
             }
 
@@ -1170,7 +1201,7 @@ export struct BotPage {
                 this.ChatRow(this.liveBot()!, chat);
               }
               .swipeAction({
-                end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
+                end: this.hostOnline() ? { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } } : undefined,
               });
             }, (chat: BotChat): string => `yc-${chat.id}-${chat.updatedAt}-${chat.title}`);
 
@@ -1184,7 +1215,7 @@ export struct BotPage {
                   this.ChatRow(this.liveBot()!, chat);
                 }
                 .swipeAction({
-                  end: { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } },
+                  end: this.hostOnline() ? { builder: (): void => { this.ChatSwipeActions(this.liveBot()!, chat); } } : undefined,
                 });
               }, (chat: BotChat): string => `cc-${chat.id}-${chat.updatedAt}-${chat.title}`);
             }
@@ -1230,7 +1261,7 @@ export struct BotPage {
       .height('100%');
 
       if (this.liveBot() !== undefined) {
-        this.BottomGlassBar(this.liveBot()!);
+        this.BottomGlassBar();
       }
 
       if (this.pausedCallsOpen && this.liveBot() !== undefined) {

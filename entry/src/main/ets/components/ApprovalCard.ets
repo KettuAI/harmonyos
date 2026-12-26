@@ -2,6 +2,7 @@
 // ported from Kettu for iOS RequestCards.swift.
 
 import {
+  AnswerPause,
   boxAllowStep,
   isDestructivePermission,
   KETTU_ALLOW_BOT_MCP_OPTION_ID,
@@ -16,11 +17,14 @@ import {
   requestVerdict,
 } from '@kettu/kit';
 import type { AllowStep, DiffFile, PermissionOption, PermissionRequest, PermissionRisk } from '@kettu/kit';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
+import { ownAnswers } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { permissionOptionLabel, requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { scaledFont } from '../theme/Typography';
+import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import { DiffBlock } from './DiffBlock';
 import { KettuIcon } from './KettuIcon';
 import { MarkdownText } from './MarkdownText';
@@ -49,12 +53,36 @@ export struct ApprovalCard {
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
   @Prop answersInDock: boolean = false;
+  @Prop fieldAnchorPrefix: string = '';
   @State note: string = '';
   @State submitting: boolean = false;
   @State fullDiffOpen: boolean = false;
   @State expandedSettled: boolean = false;
   @State openedKey: string = '';
+  @State answersWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
+  private pause: AnswerPause = new AnswerPause(ownAnswers, (waits: boolean): void => {
+    this.answersWait = waits;
+  });
   onRespond: (requestId: string, optionId: string, note?: string) => Promise<void> = async () => {};
+  onFieldFocus: (fieldId: string) => void = () => {};
+  onFieldBlur: (fieldId: string) => void = () => {};
+
+  private noteFieldId(): string {
+    return this.fieldAnchorPrefix.length > 0 ? `${this.fieldAnchorPrefix}:note` : '';
+  }
+
+  aboutToAppear(): void {
+    this.pause.setActive(this.hostForeground);
+  }
+
+  aboutToDisappear(): void {
+    this.pause.dispose();
+  }
+
+  onForegroundChanged(): void {
+    this.pause.setActive(this.hostForeground);
+  }
 
   private kindIcon(): string {
     switch (this.request.toolKind) {
@@ -131,7 +159,9 @@ export struct ApprovalCard {
   }
 
   private setTargetOpen(open: boolean): void {
+    const wasOpen = this.targetOpen();
     this.openedKey = open ? permissionOpenKey(this.request) : '';
+    if (open && !wasOpen && this.request.resolvedOptionId === undefined) this.pause.reveal();
   }
 
   private allowStep(): AllowStep {
@@ -215,6 +245,7 @@ export struct ApprovalCard {
   }
 
   private async respond(option: PermissionOption): Promise<void> {
+    if (this.answersWait) return;
     if (permissionAllows(option.kind)) {
       const step = this.allowStep();
       if (step === 'warn') {
@@ -231,7 +262,7 @@ export struct ApprovalCard {
   }
 
   private async send(option: PermissionOption): Promise<void> {
-    if (!this.online || this.submitting) return;
+    if (!this.online || this.submitting || this.answersWait) return;
     this.submitting = true;
     try {
       await this.onRespond(this.request.requestId, option.optionId, option.takesNote ? this.note : undefined);
@@ -409,12 +440,25 @@ export struct ApprovalCard {
           Column({ space: 8 }) {
             if (this.request.options.some((option: PermissionOption): boolean => option.takesNote === true)) {
               TextArea({ text: this.note, placeholder: sessionStrings(this.strings.language).note })
+                .id(this.noteFieldId())
                 .constraintSize({ minHeight: 40, maxHeight: 95 })
                 .fontColor(this.palette.ink)
                 .placeholderColor(this.palette.faint)
                 .backgroundColor(this.palette.subtle)
                 .borderRadius(10)
                 .enabled(this.online && !this.submitting)
+                .onFocus((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldFocus(id);
+                })
+                .onBlur((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
+                .onDisAppear((): void => {
+                  const id = this.noteFieldId();
+                  if (id.length > 0) this.onFieldBlur(id);
+                })
                 .onChange((text: string): void => { this.note = text; });
             }
             Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.Start }) {
@@ -436,7 +480,7 @@ export struct ApprovalCard {
                     })
                     .borderRadius(10)
                     .height(36)
-                    .enabled(this.online && !this.submitting)
+                    .enabled(this.online && !this.submitting && !this.answersWait)
                     .padding({ left: 13, right: 13 })
                     .margin({ right: 8, bottom: 6 })
                     .onClick((): void => { void this.respond(option); });
@@ -454,7 +498,7 @@ export struct ApprovalCard {
                   .border({ width: 0.5, color: this.palette.control })
                   .borderRadius(10)
                   .height(36)
-                  .enabled(this.online && !this.submitting)
+                  .enabled(this.online && !this.submitting && !this.answersWait)
                   .padding({ left: 12, right: 12 })
                   .margin({ right: 8, bottom: 6 })
                   .onClick((): void => { void this.respond(option); });
@@ -472,7 +516,7 @@ export struct ApprovalCard {
                   .border({ width: 1, color: this.palette.dangerBorder })
                   .borderRadius(10)
                   .height(36)
-                  .enabled(this.online && !this.submitting)
+                  .enabled(this.online && !this.submitting && !this.answersWait)
                   .padding({ left: 12, right: 12 })
                   .margin({ right: 8, bottom: 6 })
                   .onClick((): void => { void this.respond(option); });
@@ -496,7 +540,7 @@ export struct ApprovalCard {
                     )
                     .borderRadius(10)
                     .height(36)
-                    .enabled(this.online && !this.submitting)
+                    .enabled(this.online && !this.submitting && !this.answersWait)
                     .padding({ left: 13, right: 13 })
                     .margin({ right: 8, bottom: 6 })
                     .onClick((): void => { void this.respond(option); });
@@ -511,12 +555,17 @@ export struct ApprovalCard {
                   .backgroundColor(this.palette.primaryBg)
                   .borderRadius(10)
                   .height(36)
+                  .enabled(!this.answersWait)
                   .padding({ left: 13, right: 13 })
                   .margin({ right: 8, bottom: 6 })
-                  .onClick((): void => this.setTargetOpen(true));
+                  .onClick((): void => {
+                    if (!this.answersWait) this.setTargetOpen(true);
+                  });
               }
             }
-            .width('100%');
+            .width('100%')
+            .enabled(!this.answersWait)
+            .opacity(this.answersWait ? ANSWER_WAIT_OPACITY : 1);
           }
           .width('100%')
           .padding(10);

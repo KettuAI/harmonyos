@@ -18,6 +18,7 @@ import {
 } from '@kettu/kit';
 import type { BotChannelView, BotView, HostSummary, PinMenuModel, Routine } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { botPauseActionKey, idleBotsKeepBatchLeads } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import { homeNewSessionStrings } from '../theme/HomeNewSessionStrings';
 import { pinStrings } from '../theme/PinStrings';
@@ -149,13 +150,18 @@ export struct HomeBotsStrip {
       byHost.set(b.hostId, list);
     }
     const entries = Array.from(byHost.entries());
-    for (let i = 0; i < entries.length; i++) {
-      try {
-        await this.store.dismissIdleBots(entries[i][0], entries[i][1]);
-      } catch {
-        // Ignore transient host errors on dismiss.
-      }
-    }
+    const leads = idleBotsKeepBatchLeads(this.lang);
+    await this.store.runBotBatchAction(
+      'bot:idle:dismissAll:strip',
+      entries,
+      leads[0],
+      leads[1],
+      this.lang,
+      async (entry: [string, string[]]): Promise<void> => {
+        await this.store.dismissIdleBots(entry[0], entry[1]);
+      },
+      (entry: [string, string[]]): number => entry[1].length,
+    );
   }
 
   private botPeekSummary(bot: BotView): string {
@@ -218,9 +224,9 @@ export struct HomeBotsStrip {
             .onClick((): void => this.onPinBot(bot));
         }
         MenuItem({ content: bot.paused ? projectStrings(this.lang).resume : projectStrings(this.lang).pause })
-          .enabled(this.store.isHostConnected(bot.hostId))
+          .enabled(this.store.isHostConnected(bot.hostId) && !this.store.isBotActionBusy(botPauseActionKey(bot.hostId, bot.id)))
           .onClick((): void => {
-            void this.store.setBotPaused(bot.hostId, bot.id, !bot.paused);
+            void this.store.toggleBotPausedAction(bot.hostId, bot.id, !bot.paused, this.lang);
           });
         MenuItem({ content: projectStrings(this.lang).botSettings })
           .onClick((): void => this.onOpenBotAction(bot.hostId, bot.id, 'settings'));

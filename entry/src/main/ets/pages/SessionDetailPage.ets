@@ -62,9 +62,11 @@ import { pasteboard } from '@kit.BasicServicesKit';
 import type { AttachmentSource } from '../state/AttachmentPicker';
 import { ATTACHMENT_COUNT } from '../state/AttachmentDraft';
 import type { AppStore } from '../state/AppStore';
+import { HOST_FOREGROUND_KEY } from '../entryability/EntryAbility';
 import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
+import { scrollOffsetToShowField } from '../state/ThreadFieldScroll';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
 import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
@@ -115,7 +117,9 @@ import {
 } from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
+import { SubagentInfoSheet } from '../components/SubagentInfoSheet';
 import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
+import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { ThreadRefDetailsSheet } from '../components/ThreadRefViews';
 import { ThreadCarriedRefsView } from '../components/ThreadRichCards';
@@ -170,7 +174,7 @@ export struct SessionDetailPage {
   @Prop isDark: boolean = false;
   @Prop topInset: number = 0;
   @StorageProp(BOTTOM_INSET_KEY) bottomInset: number = 0;
-  @StorageProp(KEYBOARD_UP_KEY) keyboardUp: boolean = false;
+  @StorageProp(KEYBOARD_UP_KEY) @Watch('onKeyboardChanged') keyboardUp: boolean = false;
   @Prop botChatCeiling: BotGrantLevel | '' = '';
   @Prop modeFooterNote: string = '';
   @Prop modeFooterActionTitle: string = '';
@@ -212,6 +216,7 @@ export struct SessionDetailPage {
   @State suppressedDockSignature: string = '';
   /** A card was handled elsewhere and folded a moment ago, so the ones near it moved; see `AnswerPause`. */
   @State cardsWait: boolean = false;
+  @StorageProp(HOST_FOREGROUND_KEY) @Watch('onForegroundChanged') hostForeground: boolean = true;
   /** Tells a request that came up by itself while the composer stood there from one the user opened. */
   private dockPlace: DockPlace = new DockPlace();
   private writing: boolean = false;
@@ -237,6 +242,15 @@ export struct SessionDetailPage {
 
   private scroller: Scroller = new Scroller();
   private scrollTimer: number = -1;
+  private revealTimer: number = -1;
+  @State focusedFieldId: string = '';
+  private viewportHeight: number = 0;
+  private fieldScrolledAway: boolean = false;
+  private touchActive: boolean = false;
+  private touchDragging: boolean = false;
+  private touchStartY: number = 0;
+  private userScrollGesture: boolean = false;
+  private revealingFocusedField: boolean = false;
   private searchTimer: number = -1;
   private findTimer: number = -1;
   private toastTimer: number = -1;
@@ -299,6 +313,7 @@ export struct SessionDetailPage {
   }
 
   aboutToAppear(): void {
+    this.cardsPause.setActive(this.hostForeground);
     this.threadRefs.onOpen = (target: ThreadRefTarget): void => this.openThreadRef(target);
     this.threadRefs.onDetails = (target: ThreadRefTarget): void => {
       if (this.threadRefs.find(target) === null) return;
@@ -308,6 +323,14 @@ export struct SessionDetailPage {
     this.resetScroll();
     this.store.ensureSessionLimits?.(this.sessionId);
     this.store.refreshSwarmMemberAsks(this.sessionId);
+    if (this.isSubAgentSession()) {
+      const above = this.store.sessionAboveSubagent(this.sessionId);
+      if (above.length > 0) this.store.ensureParentModelMenus(above);
+    }
+  }
+
+  onForegroundChanged(): void {
+    this.cardsPause.setActive(this.hostForeground);
   }
 
   onStoreChanged(): void {
@@ -364,7 +387,7 @@ export struct SessionDetailPage {
   }
 
   resetScroll(): void {
-    this.cardsPause.choose();
+    this.cardsPause.leave();
     this.syncThreadRefs();
     this.expandedKeys = [];
     this.barMenu = 'none';
@@ -397,9 +420,20 @@ export struct SessionDetailPage {
     this.compareDecision = null;
     this.compareInitialOptionId = '';
     this.continueCancelledLocally = false;
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    this.touchActive = false;
+    this.touchDragging = false;
+    this.userScrollGesture = false;
+    this.revealingFocusedField = false;
+    clearTimeout(this.revealTimer);
     clearTimeout(this.findTimer);
     clearTimeout(this.mentionSearchTimer);
     this.store.ensureSessionLimits?.(this.sessionId);
+    if (this.isSubAgentSession()) {
+      const above = this.store.sessionAboveSubagent(this.sessionId);
+      if (above.length > 0) this.store.ensureParentModelMenus(above);
+    }
     if (this.store.hasSwarmFor(this.sessionId)) {
       void this.store.ensureSwarmSnapshot(this.sessionId);
       this.store.refreshSwarmMemberAsks(this.sessionId);
@@ -417,6 +451,7 @@ export struct SessionDetailPage {
     this.threadRefs.dispose();
     this.cardsPause.dispose();
     this.cancelSearch();
+    clearTimeout(this.revealTimer);
     clearTimeout(this.findTimer);
     clearTimeout(this.toastTimer);
     clearTimeout(this.mentionSearchTimer);
@@ -547,19 +582,69 @@ export struct SessionDetailPage {
   }
 
   private toBottom(): void {
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) return;
     clearTimeout(this.scrollTimer);
     const generation = this.scrollGeneration;
     this.scrollTimer = setTimeout((): void => {
-      if (generation === this.scrollGeneration && this.followReplies && !this.searching) this.scroller.scrollEdge(Edge.Bottom);
+      if (generation === this.scrollGeneration && this.followReplies && !this.searching &&
+        (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+        this.scroller.scrollEdge(Edge.Bottom);
+      }
     }, 16);
   }
 
   /** Goes to the end and stays there as replies come in, until the user scrolls away. */
   private followToEnd(): void {
     this.cancelSearch();
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    this.userScrollGesture = false;
+    clearTimeout(this.revealTimer);
     this.followReplies = true;
     this.hasNewBelow = false;
     this.toBottom();
+  }
+
+  private onTranscriptTouch(event: TouchEvent): void {
+    if (event.type === TouchType.Down) {
+      this.cancelSearch();
+      this.touchActive = true;
+      this.touchDragging = false;
+      this.touchStartY = event.touches.length > 0 ? event.touches[0].y : 0;
+    } else if (event.type === TouchType.Move) {
+      if (this.touchActive && !this.touchDragging && event.touches.length > 0) {
+        if (Math.abs(event.touches[0].y - this.touchStartY) >= 8) {
+          this.touchDragging = true;
+          this.userScrollGesture = true;
+        }
+      }
+    } else if (event.type === TouchType.Up || event.type === TouchType.Cancel) {
+      this.touchActive = false;
+      this.touchDragging = false;
+    }
+  }
+
+  private willScroll(y: number, state: ScrollState, source: ScrollSource): void | OffsetResult {
+    if (this.searching || this.revealingFocusedField) return;
+    if (!this.focusedFieldId || this.focusedFieldId.length === 0 || this.fieldScrolledAway) return;
+    if (source === ScrollSource.DRAG || source === ScrollSource.OTHER_USER_INPUT ||
+      source === ScrollSource.SCROLL_BAR || source === ScrollSource.SCROLL_BAR_FLING) {
+      this.userScrollGesture = true;
+      return;
+    }
+    if (source === ScrollSource.FLING && this.userScrollGesture) return;
+    // Block system keyboard-resize auto-scrolling while keeping a focused thread input visible.
+    if (y !== 0 && state !== ScrollState.Idle) {
+      return { xOffset: 0, yOffset: 0 };
+    }
+  }
+
+  private onScrollStopped(): void {
+    if (!this.touchActive) this.userScrollGesture = false;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0 &&
+      !this.fieldScrolledAway && this.keyboardUp && !this.revealingFocusedField) {
+      this.keepFocusedFieldVisible();
+    }
   }
 
   /**
@@ -567,15 +652,130 @@ export struct SessionDetailPage {
    * when the keyboard closes, and shorter when a part of it folds.
    */
   private didScroll(y: number, state: ScrollState): void {
-    if (this.searching || state === ScrollState.Idle) return;
-    this.cancelSearch();
+    if (this.searching || state === ScrollState.Idle) {
+      if (state === ScrollState.Idle && !this.touchActive) this.userScrollGesture = false;
+      if (state === ScrollState.Idle && this.focusedFieldId && this.focusedFieldId.length > 0 &&
+        !this.fieldScrolledAway && this.keyboardUp && !this.revealingFocusedField) {
+        this.keepFocusedFieldVisible();
+      }
+      return;
+    }
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (!this.userScrollGesture) {
+        // Non-user scroll (such as ArkUI's keyboard-resize avoidance animation or our own reveal
+        // scroll): never treat it as the user scrolling away or turn off followReplies.
+        if (!this.fieldScrolledAway && !this.revealingFocusedField) {
+          this.keepFocusedFieldVisible();
+          this.scheduleKeepFocusedFieldVisible();
+        }
+        return;
+      }
+      this.cancelSearch();
+      this.fieldScrolledAway = true;
+      clearTimeout(this.revealTimer);
+    } else {
+      this.cancelSearch();
+    }
     if (this.scroller.isAtEnd()) {
       this.followReplies = true;
       this.hasNewBelow = false;
     } else if (y < 0) {
       this.followReplies = false;
+    } else if (this.followReplies && (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+      this.toBottom();
+    }
+  }
+
+  private onThreadFieldFocus(fieldId: string): void {
+    if (fieldId.length === 0) return;
+    this.focusedFieldId = fieldId;
+    this.fieldScrolledAway = false;
+    this.userScrollGesture = false;
+    clearTimeout(this.scrollTimer);
+    this.scheduleKeepFocusedFieldVisible();
+  }
+
+  private onThreadFieldBlur(fieldId: string): void {
+    if (this.focusedFieldId !== fieldId) return;
+    this.focusedFieldId = '';
+    this.fieldScrolledAway = false;
+    clearTimeout(this.revealTimer);
+  }
+
+  onKeyboardChanged(): void {
+    if (!this.keyboardUp) {
+      if (this.followReplies && (!this.focusedFieldId || this.focusedFieldId.length === 0)) {
+        this.toBottom();
+      }
+      return;
+    }
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      this.fieldScrolledAway = false;
+      this.userScrollGesture = false;
+      this.scheduleKeepFocusedFieldVisible();
     } else if (this.followReplies) {
       this.toBottom();
+    }
+  }
+
+  private onViewportAreaChanged(nextHeight: number): void {
+    const prevHeight = this.viewportHeight;
+    this.viewportHeight = nextHeight;
+    if (prevHeight <= 0 || Math.abs(nextHeight - prevHeight) <= 1) return;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (nextHeight < prevHeight) {
+        this.fieldScrolledAway = false;
+        this.userScrollGesture = false;
+      }
+      if (!this.fieldScrolledAway) this.scheduleKeepFocusedFieldVisible();
+    } else if (nextHeight < prevHeight && this.followReplies) {
+      this.toBottom();
+    }
+  }
+
+  private onContentAreaChanged(nextHeight: number): void {
+    const grew = nextHeight > this.contentHeight + 4;
+    this.contentHeight = nextHeight;
+    if (this.focusedFieldId && this.focusedFieldId.length > 0) {
+      if (grew) this.hasNewBelow = true;
+      if (this.keyboardUp && !this.fieldScrolledAway) this.scheduleKeepFocusedFieldVisible();
+    } else if (this.followReplies) {
+      this.toBottom();
+    } else if (grew) {
+      this.hasNewBelow = true;
+    }
+  }
+
+  private scheduleKeepFocusedFieldVisible(): void {
+    clearTimeout(this.revealTimer);
+    const targetField = this.focusedFieldId;
+    const generation = this.scrollGeneration;
+    this.revealTimer = setTimeout((): void => {
+      if (generation !== this.scrollGeneration || this.focusedFieldId !== targetField || this.searching) return;
+      this.keepFocusedFieldVisible();
+    }, 16);
+  }
+
+  private keepFocusedFieldVisible(): void {
+    if (!this.focusedFieldId || this.focusedFieldId.length === 0 || this.searching) return;
+    const context = this.getUIContext();
+    const components = context.getComponentUtils();
+    const viewport = components.getRectangleById(`transcript:${encodeURIComponent(this.sessionId)}`);
+    const target = components.getRectangleById(this.focusedFieldId);
+    const nextY = scrollOffsetToShowField(
+      this.scroller.currentOffset().yOffset,
+      context.px2vp(viewport.windowOffset.y),
+      context.px2vp(viewport.size.height),
+      context.px2vp(target.windowOffset.y),
+      context.px2vp(target.size.height),
+    );
+    if (nextY !== null) {
+      this.revealingFocusedField = true;
+      try {
+        this.scroller.scrollTo({ xOffset: 0, yOffset: nextY });
+      } finally {
+        this.revealingFocusedField = false;
+      }
     }
   }
 
@@ -1221,6 +1421,19 @@ export struct SessionDetailPage {
     return (this.store.activeThread.origin ?? this.store.activeSummary?.origin) === 'subagent';
   }
 
+  private activeSwarmMember(): SwarmSidebarMember | undefined {
+    if (!this.isSubAgentSession() || this.store.swarmRevision < 0) return undefined;
+    const parentId = this.parentSessionSummary()?.id ?? '';
+    if (parentId.length === 0) return undefined;
+    const members = this.store.swarmSidebarMembersFor(parentId);
+    for (let i = 0; i < members.length; i++) {
+      if (members[i].sessionId === this.sessionId || members[i].summary?.id === this.sessionId) {
+        return members[i];
+      }
+    }
+    return undefined;
+  }
+
   private isBotWorkDirectRestricted(): boolean {
     return this.isBotWorkSession() && this.store.isBotWorkDirectRestricted(this.sessionId);
   }
@@ -1817,10 +2030,12 @@ export struct SessionDetailPage {
                     online: this.store.readySession === this.sessionId &&
                       this.store.activeHost?.connection !== 'offline',
                     isDark: this.isDark,
-                    onResolvePermission: (requestId: string, optionId: string, note?: string): Promise<void> =>
-                      this.store.resolvePermission(this.sessionId, requestId, optionId, note),
-                    onSubmitQuestion: (requestId: string, answers: QuestionAnswer[]): Promise<void> =>
-                      this.store.submitQuestion(this.sessionId, requestId, answers),
+                    onResolvePermission: async (requestId: string, optionId: string, note?: string): Promise<void> => {
+                      await this.store.resolvePermission(this.sessionId, requestId, optionId, note);
+                    },
+                    onSubmitQuestion: async (requestId: string, answers: QuestionAnswer[]): Promise<void> => {
+                      await this.store.submitQuestion(this.sessionId, requestId, answers);
+                    },
                     onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
                     onOpenBot: (hostId: string, botId: string): void => this.onOpenBot(hostId, botId),
                     onOpenBotTasks: (hostId: string, botId: string): void => this.onOpenBotTasks(hostId, botId),
@@ -1835,6 +2050,8 @@ export struct SessionDetailPage {
                       this.compareDecision = decEntry;
                       this.compareInitialOptionId = selectedOptionId;
                     },
+                    onFieldFocus: (fieldId: string): void => this.onThreadFieldFocus(fieldId),
+                    onFieldBlur: (fieldId: string): void => this.onThreadFieldBlur(fieldId),
                   });
                 } else {
                   if (row.entries[0]?.kind === 'turn_end') {
@@ -1926,21 +2143,14 @@ export struct SessionDetailPage {
                 top: planStripVisible(this.store.activeThread.plan ?? [], this.isPlanRunning()) ? 52 : 16,
                 bottom: 18,
               })
-              .onAreaChange((_old: Area, next: Area): void => {
-                const nextHeight = Number(next.height);
-                const grew = nextHeight > this.contentHeight + 4;
-                this.contentHeight = nextHeight;
-                if (this.followReplies) {
-                  this.toBottom();
-                } else if (grew) {
-                  this.hasNewBelow = true;
-                }
-              });
+              .onAreaChange((_old: Area, next: Area): void => this.onContentAreaChanged(Number(next.height)));
           }.id(`transcript:${encodeURIComponent(this.sessionId)}`).width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
-            .onTouch((event: TouchEvent): void => {
-              if (event.type === TouchType.Down) this.cancelSearch();
-            })
-            .onDidScroll((_x: number, y: number, state: ScrollState): void => this.didScroll(y, state));
+            .onAreaChange((_old: Area, next: Area): void => this.onViewportAreaChanged(Number(next.height)))
+            .onTouch((event: TouchEvent): void => this.onTranscriptTouch(event))
+            .onWillScroll((_x: number, y: number, state: ScrollState, source: ScrollSource): void | OffsetResult =>
+              this.willScroll(y, state, source))
+            .onDidScroll((_x: number, y: number, state: ScrollState): void => this.didScroll(y, state))
+            .onScrollStop((): void => this.onScrollStopped());
           Column().width('100%').height(18)
             .linearGradient({ angle: 180, colors: [[this.palette.app, 0], ['#00' + this.palette.app.substring(1), 1]] })
             .hitTestBehavior(HitTestMode.None);
@@ -1974,7 +2184,7 @@ export struct SessionDetailPage {
             .hitTestBehavior(HitTestMode.Transparent);
           }
 
-          if (!this.followReplies) {
+          if (!this.followReplies && !(this.focusedFieldId.length > 0 && this.keyboardUp)) {
             Column() {
               Blank();
               Stack({ alignContent: Alignment.TopEnd }) {
@@ -2043,14 +2253,17 @@ export struct SessionDetailPage {
         }
         if (!this.hideComposer && this.isSubAgentSession()) {
           SubagentBar({
+            store: this.store,
+            sessionId: this.sessionId,
             session: this.store.activeSummary,
-            parentTitle: this.parentSessionSummary()?.title ?? '',
             thread: this.store.activeThread,
             online: this.store.isLive(this.sessionId),
             clockOffset: this.store.onPhoneClock(this.sessionId.split('/')[0], 0),
             palette: this.palette,
             strings: this.strings,
             textSizeIndex: this.store.textSizeIndex,
+            isDark: this.isDark,
+            swarmMember: this.activeSwarmMember(),
             onStop: (): void => { void this.store.sessionAction(this.sessionId, 'cancel'); },
             onOpenInfo: (): void => this.openSheet('info'),
           });
@@ -2412,7 +2625,7 @@ export struct SessionDetailPage {
           },
           onToggleMute: (): void => {
             const nextMuted = !this.store.isSessionMuted(this.sessionId);
-            void this.store.setSessionMuted(this.sessionId, nextMuted);
+            void this.store.toggleSessionMutedAction(this.sessionId, nextMuted, this.strings.language);
           },
           onOpenPullRequest: (url: string): void => {
             this.activePrUrl = url;
@@ -2563,7 +2776,8 @@ export struct SessionDetailPage {
     .width('100%')
     .height('100%')
     .bindSheet($$this.sheetOpen, this.ActiveSheet, {
-      height: this.activeSheetKind === 'threadRef' ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
+      height: (this.activeSheetKind === 'threadRef' || (this.activeSheetKind === 'info' && this.isSubAgentSession()))
+        ? SheetSize.FIT_CONTENT : SheetSize.LARGE,
       dragBar: true,
       showClose: false,
       backgroundColor: this.palette.card,
@@ -2576,7 +2790,19 @@ export struct SessionDetailPage {
 
   @Builder
   private ActiveSheet() {
-    if (this.activeSheetKind === 'info') {
+    if (this.activeSheetKind === 'info' && this.isSubAgentSession()) {
+      SubagentInfoSheet({
+        store: this.store,
+        sessionId: this.sessionId,
+        session: this.store.activeSummary,
+        thread: this.store.activeThread,
+        palette: this.palette,
+        strings: this.strings,
+        isDark: this.isDark,
+        swarmMember: this.activeSwarmMember(),
+        onClose: (): void => { this.sheetOpen = false; },
+      });
+    } else if (this.activeSheetKind === 'info') {
       ContextSheet({
         store: this.store,
         sessionId: this.sessionId,

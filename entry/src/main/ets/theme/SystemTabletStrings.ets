@@ -153,10 +153,12 @@ export interface SystemTabletStrings {
   notifActionMute: string;
   notifActionOpenUsage: string;
   notifActionViewAll: string;
+  notifNeedsYouCountOne: string;
   notifNeedYouCount: string;
   /** After a button of a notification whose request is gone. */
   notifRequestGone: string;
   notifHiddenBody: string;
+  notifHiddenSummaryOne: string;
   notifHiddenSummary: string;
   notifAsksPrefix: string;
   notifReplyPlaceholder: string;
@@ -381,9 +383,11 @@ const EN_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionMute: 'Mute session',
   notifActionOpenUsage: 'Open Usage',
   notifActionViewAll: 'View all requests',
+  notifNeedsYouCountOne: '1 needs you',
   notifNeedYouCount: '{n} need you',
   notifRequestGone: 'This request was already answered or withdrawn.',
   notifHiddenBody: 'Waiting for your answer',
+  notifHiddenSummaryOne: '1 needs you · Tap to answer in Kettu',
   notifHiddenSummary: '{n} need you · Tap to answer in Kettu',
   notifAsksPrefix: 'Asks: {q}',
   notifReplyPlaceholder: 'Type an answer…',
@@ -604,9 +608,11 @@ const ZH_SYSTEM_TABLET: SystemTabletStrings = {
   notifActionMute: '静音此会话',
   notifActionOpenUsage: '查看用量',
   notifActionViewAll: '查看全部请求',
+  notifNeedsYouCountOne: '1 项等你处理',
   notifNeedYouCount: '{n} 项等你处理',
   notifRequestGone: '这个请求已在别处处理，或已撤回。',
   notifHiddenBody: '正在等待你的回复',
+  notifHiddenSummaryOne: '1 项等你处理 · 点击进入 Kettu 回复',
   notifHiddenSummary: '{n} 项等你处理 · 点击进入 Kettu 回复',
   notifAsksPrefix: '提问：{q}',
   notifReplyPlaceholder: '输入回复内容…',

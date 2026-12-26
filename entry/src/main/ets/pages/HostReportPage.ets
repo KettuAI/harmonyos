@@ -20,6 +20,7 @@ import type {
   SubmittedReport,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
 import type { ThemePalette } from '../theme/Palette';
 import { providersThemesStrings } from '../theme/ProvidersThemesStrings';
@@ -163,7 +164,7 @@ export struct HostReportPage {
         this.selectedExtras(),
       );
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Failed to prepare report';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.building = false;
     }
@@ -177,7 +178,7 @@ export struct HostReportPage {
     try {
       this.submitted = await this.store.submitHostProblemReport(this.effectiveHostId(), this.builtReport.ref);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Failed to send report';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.sending = false;
     }

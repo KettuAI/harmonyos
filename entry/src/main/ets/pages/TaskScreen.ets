@@ -4,6 +4,7 @@
 // Ported 1:1 from Kettu for iOS TaskScreen.swift & TaskPanel.swift.
 
 import {
+  DockPlace,
   effectiveSessionPinScope,
   workflowLocaleName,
   workflowStepDisplayName,
@@ -53,7 +54,7 @@ interface TaskDocRow {
 
 @Component
 export struct TaskScreen {
-  @ObjectLink store: AppStore;
+  @ObjectLink @Watch('syncDockPlace') store: AppStore;
   @Prop hostId: string = '';
   @Prop taskId: string = '';
   @Prop topInset: number = 0;
@@ -76,9 +77,19 @@ export struct TaskScreen {
   @State renameDraft: string = '';
   @State confirmAction: '' | 'cancel' | 'delete' = '';
   @State pinTarget: PinTarget | null = null;
+  private dockPlace: DockPlace = new DockPlace();
+  private writing: boolean = false;
 
   aboutToAppear(): void {
+    this.dockPlace.open();
+    this.syncDockPlace();
     void this.loadTask();
+  }
+
+  syncDockPlace(): void {
+    const view = this.taskView();
+    const shown = view !== undefined && view.needs.length > 0;
+    this.dockPlace.update(shown, view !== undefined, this.writing);
   }
 
   private async loadTask(): Promise<void> {
@@ -424,6 +435,7 @@ export struct TaskScreen {
             palette: this.palette,
             lang: this.lang,
             isDark: this.isDark,
+            arrival: this.dockPlace.entry,
             onReview: (roundId: string, approve: boolean, note?: string): void => {
               void this.runAction(async (): Promise<void> => {
                 await this.store.reviewTaskRound(this.hostId, this.taskId, roundId, approve, note);
@@ -543,6 +555,8 @@ export struct TaskScreen {
             .placeholderColor(this.palette.faint)
             .backgroundColor(Color.Transparent)
             .layoutWeight(1)
+            .onFocus((): void => { this.writing = true; })
+            .onBlur((): void => { this.writing = false; })
             .onChange((val: string): void => { this.noteDraft = val; })
             .onSubmit((): void => { void this.sendNote(); });
 

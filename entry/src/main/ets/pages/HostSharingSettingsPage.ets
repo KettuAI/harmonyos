@@ -17,6 +17,9 @@ import type {
   SharingStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { cloudflareFailureWords, friendlyErrorWords } from '../state/ErrorWords';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -53,7 +56,7 @@ export struct HostSharingSettingsPage {
     try {
       await this.store.loadHostSharingStatus(this.hostId);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : hostAdminStrings(this.strings.language).olderHostNotice;
+      this.errorText = friendlyErrorWords(err, this.strings.language, hostAdminStrings(this.strings.language).olderHostNotice);
     } finally {
       this.loading = false;
     }
@@ -83,10 +86,10 @@ export struct HostSharingSettingsPage {
         this.cfChoices = [];
         showAppToast(hostAdminStrings(this.strings.language).sharingCloudflareConnected, '', undefined, 'check-circle');
       } else {
-        this.errorText = res.failedMessage ?? res.failedReason ?? 'Connection failed';
+        this.errorText = cloudflareFailureWords(res.failedMessage, res.failedReason, this.strings.language);
       }
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : 'Connection failed';
+      this.errorText = friendlyErrorWords(err, this.strings.language);
     } finally {
       this.busy = false;
     }
@@ -99,8 +102,14 @@ export struct HostSharingSettingsPage {
       const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, url);
       await board.setData(data);
       showAppToast(hostAdminStrings(this.strings.language).copied, '', undefined, 'copy');
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_copy_shared_link', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     }
   }
 

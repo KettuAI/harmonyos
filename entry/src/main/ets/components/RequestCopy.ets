@@ -18,6 +18,7 @@ import type { OpenRequest, TaskViewSummary, WorkflowSuggestionItem } from '@kett
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
+import { formatCount } from '../state/CountWords';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
 import { routineChangeActionHeading, routineCopy } from '../theme/RoutineStrings';
@@ -64,8 +65,7 @@ export function openRequestHeadline(
       if (e.browserUpload !== undefined) {
         const match = e.browserUpload.url.match(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/([^/?#]+)/);
         const host = match !== null ? match[1] : (e.browserUpload.url || e.targetName);
-        return s.browserUploadTitle
-          .replace('{count}', String(e.browserUpload.files.length))
+        return formatCount(e.browserUpload.files.length, s.browserUploadTitleOne, s.browserUploadTitle)
           .replace('{host}', host);
       }
       if (e.browserTarget === true) {

@@ -21,7 +21,7 @@ import {
   relayOriginsForHost, trustedRelay,
 } from './Relay';
 import { dialRelays, HostClosedError, RelayDialCancelledError } from './RelayDial';
-import type { RelayAttempt, RelayEndpoint } from './RelayDial';
+import type { RelayAttempt, RelayDialResult, RelayEndpoint } from './RelayDial';
 import type { EffectiveRelayPolicy } from './RelayRegions';
 import { ownRelayEndpoint, relaySlotTierIndex, resolveEffectiveRelayPolicy } from './RelayRegions';
 import { CancelController } from '../transport/Transport';
@@ -242,6 +242,11 @@ interface FallbackRouteEntry {
   order: number;
 }
 
+interface PendingRelayDial {
+  endpoint: RelayEndpoint;
+  count: number;
+}
+
 class FrameReader {
   readonly transport: FrameTransport;
   private frames: Uint8Array[] = [];
@@ -383,6 +388,8 @@ export class HostConnection {
   private routeTimers: ReturnType<typeof setTimeout>[] = [];
   private rejectRoutes: ((error: Error) => void) | null = null;
   private dialCancel: CancelController = new CancelController();
+  private attemptTimedOut: boolean = false;
+  private flushTimedOutDial: (() => void) | null = null;
   private heartbeat: ReturnType<typeof setTimeout> | undefined;
   private earlyCompareTimer: ReturnType<typeof setTimeout> | undefined;
   private ackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -706,6 +713,12 @@ export class HostConnection {
     return !upload.cancelled;
   }
 
+  /** Marks the outer attempt timer as fired before disconnecting so silent in-flight relays are cooled down. */
+  timeoutAttempt(error: Error = new Error('Connection attempt timed out')): void {
+    this.attemptTimedOut = true;
+    this.disconnect(error);
+  }
+
   disconnect(error: Error = new Error('Disconnected')): void {
     if (this.ended !== null) return;
     this.ended = error;
@@ -725,6 +738,11 @@ export class HostConnection {
     for (const timer of this.routeTimers) clearTimeout(timer);
     this.routeTimers = [];
     this.dialCancel.abort();
+    const pendingFlush = this.flushTimedOutDial;
+    this.flushTimedOutDial = null;
+    if (this.attemptTimedOut && pendingFlush !== null) {
+      pendingFlush();
+    }
     this.rejectRoutes?.(error);
     this.rejectRoutes = null;
     this.reader?.end(error);
@@ -1127,17 +1145,12 @@ export class HostConnection {
 
       const dialMode: RelayRoutingMode = options.preferredOnly === true ? 'auto' : effective.mode;
       const runDial = (list: RelayEndpoint[], currentToken: string | null) =>
-        dialRelays({
-          endpoints: list,
-          timeoutMs: options.timeoutMs,
-          staggerMs: RELAY_STAGGER_MS,
-          mode: dialMode,
-          tierStaggerMs: PRIORITY_TIER_STAGGER_MS,
-          isCoolingDown: this.pathTimes !== undefined
-            ? (origin: string): boolean => this.pathTimes!.isCoolingDown(`relay ${origin}`)
-            : undefined,
+        this.runTrackedRelayDial(
+          list,
+          options.timeoutMs,
+          dialMode,
           signal,
-          open: (target: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
+          (target: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
             // Strict zero-token-leakage invariant: own relays NEVER receive Kettu tokens.
             const sendsTok = target.own === true ? false : target.sendsToken;
             return this.dialer.dialRelay(
@@ -1153,16 +1166,7 @@ export class HostConnection {
               },
             );
           },
-          attempted: (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
-            const sendsTok = target.own === true ? false : target.sendsToken;
-            if (attempt === 'unreachable') {
-              this.callbacks.onRelayDialUnreachable?.(origin, sendsTok);
-            }
-            if (sendsTok) {
-              this.options.onRelayAttempted?.(origin, attempt);
-            }
-          },
-        });
+        );
 
       let result = await runDial(targets, token);
       // Refresh the relay token once on a 4401 (unauthorized) or 4403 (forbidden) refusal from an official endpoint.
@@ -1221,6 +1225,81 @@ export class HostConnection {
       relayRoutes = this.sortFallbackRoutes(relayRoutes);
     }
     return this.dialLegacyRelays(relayRoutes, options.timeoutMs, signal, options.preferredOnly === true ? 'auto' : effective.mode, effective.order, ownByUrl);
+  }
+
+  private async runTrackedRelayDial(
+    endpoints: ReadonlyArray<RelayEndpoint>,
+    timeoutMs: number,
+    mode: RelayRoutingMode,
+    signal: CancelSignal,
+    openEndpoint: (target: RelayEndpoint, attemptSignal: CancelSignal) => Promise<FrameTransport>,
+  ): Promise<RelayDialResult> {
+    const pendingByOrigin: Map<string, PendingRelayDial> = new Map();
+    const reportAttempt = (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
+      const sendsTok = target.own === true ? false : target.sendsToken;
+      if (attempt === 'unreachable') {
+        this.callbacks.onRelayDialUnreachable?.(origin, sendsTok);
+      }
+      if (sendsTok) {
+        this.options.onRelayAttempted?.(origin, attempt);
+      }
+    };
+    const flushPendingAsUnreachable = (): void => {
+      if (pendingByOrigin.size === 0) return;
+      const remaining: PendingRelayDial[] = Array.from(pendingByOrigin.values());
+      pendingByOrigin.clear();
+      for (let i = 0; i < remaining.length; i++) {
+        const entry = remaining[i];
+        for (let j = 0; j < entry.count; j++) {
+          reportAttempt(entry.endpoint.origin, 'unreachable', entry.endpoint);
+        }
+      }
+    };
+    const prevFlush = this.flushTimedOutDial;
+    this.flushTimedOutDial = flushPendingAsUnreachable;
+    try {
+      return await dialRelays({
+        endpoints,
+        timeoutMs,
+        staggerMs: RELAY_STAGGER_MS,
+        mode,
+        tierStaggerMs: PRIORITY_TIER_STAGGER_MS,
+        isCoolingDown: this.pathTimes !== undefined
+          ? (origin: string): boolean => this.pathTimes!.isCoolingDown(`relay ${origin}`)
+          : undefined,
+        signal,
+        open: (target: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
+          const existing = pendingByOrigin.get(target.origin);
+          if (existing !== undefined) {
+            existing.count += 1;
+          } else {
+            pendingByOrigin.set(target.origin, { endpoint: target, count: 1 });
+          }
+          return openEndpoint(target, attemptSignal);
+        },
+        attempted: (origin: string, attempt: RelayAttempt, target: RelayEndpoint): void => {
+          const existing = pendingByOrigin.get(origin);
+          if (existing === undefined) {
+            return;
+          }
+          if (existing.count > 1) {
+            existing.count -= 1;
+          } else {
+            pendingByOrigin.delete(origin);
+          }
+          reportAttempt(origin, attempt, target);
+        },
+      });
+    } catch (error) {
+      if (error instanceof RelayDialCancelledError && this.attemptTimedOut) {
+        flushPendingAsUnreachable();
+      }
+      throw error;
+    } finally {
+      if (this.flushTimedOutDial === flushPendingAsUnreachable) {
+        this.flushTimedOutDial = prevFlush;
+      }
+    }
   }
 
   private sortFallbackEndpoints(list: RelayEndpoint[]): RelayEndpoint[] {
@@ -1301,30 +1380,17 @@ export class HostConnection {
         tier,
       });
     }
-    const result = await dialRelays({
+    const result = await this.runTrackedRelayDial(
       endpoints,
       timeoutMs,
-      staggerMs: RELAY_STAGGER_MS,
       mode,
-      tierStaggerMs: PRIORITY_TIER_STAGGER_MS,
-      isCoolingDown: this.pathTimes !== undefined
-        ? (origin: string): boolean => this.pathTimes!.isCoolingDown(`relay ${origin}`)
-        : undefined,
       signal,
-      open: (endpoint: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
+      (endpoint: RelayEndpoint, attemptSignal: CancelSignal): Promise<FrameTransport> => {
         const route = byOrigin.get(endpoint.origin);
         if (route === undefined) return Promise.reject(new Error('Unknown relay route'));
         return route.dial(attemptSignal, timeoutMs);
       },
-      attempted: (origin: string, attempt: RelayAttempt, endpoint: RelayEndpoint): void => {
-        if (attempt === 'unreachable') {
-          this.callbacks.onRelayDialUnreachable?.(origin, endpoint.sendsToken);
-        }
-        if (endpoint.sendsToken) {
-          this.options.onRelayAttempted?.(origin, attempt);
-        }
-      },
-    });
+    );
     if (result.kind === 'joined') {
       const route = byOrigin.get(result.relay) as HostRoute;
       return { route, transport: result.transport };

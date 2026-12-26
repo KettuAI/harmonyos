@@ -9,6 +9,8 @@ import { common } from '@kit.AbilityKit';
 import { allBotChats } from '@kettu/kit';
 import type { BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatBotCount } from '../state/BotCountText';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -38,6 +40,10 @@ export struct BotDeleteSheet {
   onDismiss: () => void = () => {};
   onDeleted: () => void = () => {};
 
+  private liveBot(): BotView {
+    return this.store.botById(this.hostId, this.bot.id) ?? this.bot;
+  }
+
   private glassBorder(): string {
     return this.isDark ? '#30FFFFFF' : this.palette.line;
   }
@@ -51,12 +57,12 @@ export struct BotDeleteSheet {
   }
 
   private async runDeleteFlow(): Promise<void> {
-    if (this.working) return;
+    if (this.working || !this.store.isHostConnected(this.hostId)) return;
     this.working = true;
     this.errorMsg = '';
     try {
       if (this.exportFirst) {
-        const res = await this.store.exportBot(this.hostId, this.bot.id);
+        const res = await this.store.exportBot(this.hostId, this.liveBot().id);
         const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
         const saved = await saveBotExportZip(ctx, res);
         if (saved.length > 0) {
@@ -68,11 +74,11 @@ export struct BotDeleteSheet {
           );
         }
       }
-      await this.store.deleteBot(this.hostId, this.bot.id, this.keepSessions);
+      await this.store.deleteBot(this.hostId, this.liveBot().id, this.keepSessions);
       this.onDismiss();
       this.onDeleted();
     } catch (error) {
-      this.errorMsg = (error as Error).message;
+      this.errorMsg = friendlyErrorWords(error, this.lang);
     } finally {
       this.working = false;
     }
@@ -106,29 +112,38 @@ export struct BotDeleteSheet {
         // Bot identity header
         Row({ space: 12 }) {
           BotAvatarView({
-            avatar: this.bot.avatar,
+            avatar: this.liveBot().avatar,
             avatarSize: 42,
-            fallbackName: this.bot.name,
-            customImageUrl: this.store.botAvatarUrl(this.hostId, this.bot.id),
+            fallbackName: this.liveBot().name,
+            customImageUrl: this.store.botAvatarUrl(this.hostId, this.liveBot().id),
             palette: this.palette,
             isDark: this.isDark,
             quiet: true,
             reduceMotion: this.store.reduceMotion,
           });
           Column({ space: 2 }) {
-            Text(botV2Strings(this.lang).deleteBotTitle.replace('{name}', this.bot.name))
+            Text(botV2Strings(this.lang).deleteBotTitle.replace('{name}', this.liveBot().name))
               .fontSize(scaledFont(16.5, this.store.textSizeIndex))
               .fontWeight(FontWeight.Medium)
               .fontColor(this.palette.dangerStrong)
               .maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis });
-            Text(this.bot.handle.length > 0
-              ? `@${this.bot.handle} · ${allBotChats(this.bot).length} ${botV2Strings(this.lang).yourChatsSection}`
-              : `${allBotChats(this.bot).length} ${botV2Strings(this.lang).yourChatsSection}`)
+            Text(this.liveBot().handle.length > 0
+              ? `@${this.liveBot().handle} · ${formatBotCount(
+                  allBotChats(this.liveBot()).length,
+                  botV2Strings(this.lang).botChatCount,
+                  botV2Strings(this.lang).botChatsCount,
+                )}`
+              : formatBotCount(
+                  allBotChats(this.liveBot()).length,
+                  botV2Strings(this.lang).botChatCount,
+                  botV2Strings(this.lang).botChatsCount,
+                ))
               .fontSize(scaledFont(12, this.store.textSizeIndex))
               .fontFamily(MONO_FONT_FAMILY)
               .fontColor(this.palette.ink3)
-              .maxLines(1);
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis });
           }
           .layoutWeight(1)
           .alignItems(HorizontalAlign.Start);
@@ -273,7 +288,7 @@ export struct BotDeleteSheet {
               }
               Text(this.exportFirst
                 ? botV2Strings(this.lang).exportAndDeleteAction
-                : botV2Strings(this.lang).deleteNamedBotAction.replace('{name}', this.bot.name))
+                : botV2Strings(this.lang).deleteNamedBotAction.replace('{name}', this.liveBot().name))
                 .fontSize(scaledFont(14, this.store.textSizeIndex))
                 .fontWeight(FontWeight.Medium)
                 .fontColor('#FFFFFF')
@@ -284,7 +299,7 @@ export struct BotDeleteSheet {
           .height(44)
           .backgroundColor(this.palette.dangerStrong)
           .borderRadius(14)
-          .enabled(!this.working)
+          .enabled(!this.working && this.store.isHostConnected(this.hostId))
           .onClick((): void => { void this.runDeleteFlow(); });
         }
         .width('100%')

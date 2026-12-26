@@ -23,6 +23,7 @@ import type {
   GitRepoStatus,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { friendlyErrorWords } from '../state/ErrorWords';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { gitFilesCopy } from '../theme/GitFilesStrings';
@@ -121,7 +122,7 @@ export struct CommitSheet {
         : (andPush ? 'Committed and pushed' : 'Changes committed'));
       this.onDone(finalStatus);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.submitting = false;
     }
@@ -396,7 +397,7 @@ export struct CreatePullRequestSheet {
       this.store.showToast(this.language === 'zh-CN' ? `已创建 PR #${created.number}` : `Created PR #${created.number}`);
       this.onCreated(created);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.submitting = false;
     }
@@ -559,7 +560,7 @@ export struct BranchSheet {
       const list = await this.store.listGitBranches(this.hostId, this.projectPath);
       this.branches = list.branches;
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.loading = false;
     }
@@ -586,7 +587,7 @@ export struct BranchSheet {
       this.store.showToast(this.language === 'zh-CN' ? `已切换到 ${name}` : `Switched to ${name}`);
       this.onSwitched(res.status);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.switching = false;
     }
@@ -727,7 +728,7 @@ export struct PublishRepoSheet {
       this.store.showToast(this.language === 'zh-CN' ? '已发布到 GitHub' : 'Published to GitHub');
       this.onPublished(res.status);
     } catch (err) {
-      this.errorText = err instanceof Error ? err.message : String(err);
+      this.errorText = friendlyErrorWords(err, this.language);
     } finally {
       this.submitting = false;
     }

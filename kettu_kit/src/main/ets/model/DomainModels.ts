@@ -393,6 +393,8 @@ export interface SessionSummary {
   backgroundWork?: boolean;
   /** How many background tasks it waits on, scheduled wake-ups left out; absent when it waits on none or nobody can count them. */
   backgroundTasks?: number;
+  /** How many sub-agents the host reports are still running under this session. */
+  stillRunningSubagents?: number;
   /** A restart, an update or a crash cut its running turn off. */
   interrupted?: boolean;
   plan?: PlanProgress;
@@ -805,6 +807,7 @@ export interface ConfigChoice {
   description?: string;
   group?: string;
   modelId?: string;
+  shownAs?: string;
 }
 
 export interface SessionConfig {
@@ -921,6 +924,9 @@ export interface SessionThread {
   parentId?: string;
   subagentCanCancel?: boolean;
   subagentDescription?: string;
+  subagentModel?: string;
+  subagentEffort?: string;
+  subagentSwarmModel?: string;
   startedAt?: number;
   /** Whether `plan` was made in the latest turn: an unfinished plan of an earlier one is not its progress. */
   planOwnTurn?: boolean;

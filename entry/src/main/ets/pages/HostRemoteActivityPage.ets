@@ -12,6 +12,8 @@ import type {
   RemotePairedDevice,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import { formatAppActionFailure } from '../state/ActionFeedback';
+import type { BotActionError } from '../state/BotActionFeedback';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { hostAdminStrings } from '../theme/HostAdminStrings';
@@ -141,8 +143,14 @@ export struct HostRemoteActivityPage {
     this.probing = true;
     try {
       await this.store.measureHostRemoteRelays(this.hostId);
-    } catch {
-      // Ignore error.
+    } catch (error) {
+      showAppToast(
+        formatAppActionFailure('host_measure_relays', error as BotActionError, this.strings.language),
+        '',
+        undefined,
+        'alert',
+        4.5,
+      );
     } finally {
       this.probing = false;
     }
@@ -186,18 +194,24 @@ export struct HostRemoteActivityPage {
                         Row({ space: 8 }) {
                           Column().width(7).height(7).borderRadius(4)
                             .backgroundColor(dev.online ? this.palette.online : this.palette.ink3);
-                          Column({ space: 2 }) {
-                            Row({ space: 6 }) {
-                              Text(dev.name).fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontWeight(FontWeight.Medium).fontColor(this.palette.ink);
+                          Column({ space: 3 }) {
+                            Flex({ wrap: FlexWrap.Wrap, alignItems: ItemAlign.Center }) {
+                              Text(dev.name)
+                                .fontSize(scaledFont(14.5, this.store.textSizeIndex))
+                                .fontWeight(FontWeight.Medium)
+                                .fontColor(this.palette.ink)
+                                .margin({ right: 6, bottom: 2 });
                               if (dev.isCurrent) {
                                 Text(hostAdminStrings(this.strings.language).remoteThisDevice)
                                   .fontSize(scaledFont(11, this.store.textSizeIndex)).fontColor(this.palette.control)
                                   .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(8)
-                                  .backgroundColor(this.palette.controlTint);
+                                  .backgroundColor(this.palette.controlTint)
+                                  .margin({ bottom: 2 });
                               }
-                            }
+                            }.width('100%');
                             Text(platformDisplayName(dev.platform))
-                              .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3).maxLines(1);
+                              .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3)
+                              .width('100%');
                           }.alignItems(HorizontalAlign.Start).layoutWeight(1);
 
                           if (this.renamingDeviceId !== dev.id) {
