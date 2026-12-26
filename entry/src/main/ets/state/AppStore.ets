@@ -6124,7 +6124,7 @@ export class AppStore {
       (): BotView | undefined => this.botById(hostId, botId),
       async (): Promise<string | undefined> => {
         const answer = await client.call(client.wire.readBotAvatar(botId));
-        return answer.botAvatarDataUrl;
+        return answer.botAvatarDataUrl ?? undefined;
       },
       async (svg: string): Promise<string> => {
         try {
