@@ -1374,6 +1374,8 @@ export interface ProviderModel {
   name?: string;
   enabled: boolean;
   contextWindow?: number;
+  /** Codex runs the model with a context length of its own instead. */
+  codexKeepsWindow?: boolean;
   maxOutput?: number;
   pricing?: ProviderPricing;
   capabilities?: ProviderCapabilities;
