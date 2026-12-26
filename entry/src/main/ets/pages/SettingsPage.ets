@@ -117,6 +117,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.28',
+    date: '2026-12',
+    itemsEn: [
+      'Model menus hide public context lengths that Codex overrides with its own window size (#410).',
+      'Relay region preferences wait for a refreshed list instead of sending a stale serial, allow 64 KiB region payloads, and harness uninstall clears registered agents while reporting failures (#396).',
+    ],
+    itemsZh: [
+      '模型菜单对 Codex 自行决定上下文长度的模型不再显示不生效的公共长度（#410）。',
+      '中继区域偏好会等待刷新后的新列表而不再发送过期序号、支持最大 64 KiB 区域载荷，卸载智能体引擎时同步清理已注册智能体并提示失败原因（#396）。',
+    ],
+  },
+  {
     version: '0.1.27',
     date: '2026-12',
     itemsEn: [
