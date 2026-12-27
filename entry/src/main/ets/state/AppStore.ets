@@ -40,12 +40,11 @@ import {
   resolveEffectiveSessionProvider,
   SessionProviderView,
   appendLiveLoad,
+  BotAvatarCache,
   BotAvatarCrop,
-  BotAvatarReads,
+  BotAvatarDiskCache,
   botAvatarFile,
   botAvatarKey,
-  botAvatarKeyPrefix,
-  botAvatarPicture,
   BotChangeDecision,
   BotChanges,
   BotChannelBindingPatch,
@@ -472,6 +471,8 @@ import {
   parseMediaReadResult,
   readMediaWithFallback,
 } from './MediaProtocol';
+import { ReplyGalleryCache } from './ReplyGalleryCache';
+import type { LoadedGalleryImage, ReplyGalleryLoader } from './ReplyGalleryCache';
 import {
   buildFilesCopyParams,
   buildFilesCreateParams,
@@ -968,6 +969,8 @@ export class AppStore {
   botMemoryProposalsByKey: Record<string, BotMemoryProposal[]> = {};
   /** Pictures read from the computers, by computer, Bot and file (`botAvatarKey`). */
   botAvatars: Record<string, string> = {};
+  /** Latest displayed picture per `${hostId}/${botId}` so old pictures stay until replacements arrive. */
+  botAvatarShown: Record<string, string> = {};
   botPendingAsks: Record<string, PendingBotAsk> = {};
   /** Tracks `bot_work` sessions whose host rejected direct in-place approvals with `restricted`. */
   botWorkRestrictedSessions: Record<string, boolean> = {};
@@ -992,7 +995,13 @@ export class AppStore {
   sessionOutputsByKey: Record<string, SessionOutputs> = {};
   private sessionOutputsStamp: Map<string, number> = new Map();
   private sessionOutputsInFlight: Set<string> = new Set();
-  private botAvatarReads: BotAvatarReads = new BotAvatarReads();
+  private botAvatarCache: BotAvatarCache = new BotAvatarCache(
+    (): BotAvatarDiskCache | null => this.deviceCache,
+    (): void => {
+      this.botAvatars = this.botAvatarCache.exactSnapshot();
+      this.botAvatarShown = this.botAvatarCache.shownSnapshot();
+    },
+  );
   private botActionGate: ActionInFlightGate | null = null;
   botActionBusyTick: number = 0;
   private botAskPending: Set<string> = new Set();
@@ -1032,6 +1041,7 @@ export class AppStore {
   private gitPanelWatches: Map<string, number> = new Map();
   private hostEventListeners: Set<HostEventListener> = new Set();
   private mediaAvailability: MediaAvailabilityCache | null = null;
+  private replyGalleryCache: ReplyGalleryCache | null = null;
 
   onHostEvent(listener: HostEventListener): HostEventUnsubscribe {
     this.hostEventListeners.add(listener);
@@ -4977,11 +4987,13 @@ export class AppStore {
     });
   }
 
-  private upsertBot(bot: BotView): void {
+  private upsertBot(bot: BotView, forceAvatarRefresh: boolean = false): void {
     if (hostBotsShowOrigamiSupport([bot])) {
       this.clearLegacyBotAvatarHost(bot.hostId);
     }
     const normalized = this.normalizeVisibleBot(bot);
+    const previous = this.botById(normalized.hostId, normalized.id);
+    this.botAvatarCache.onBotChanged(previous, normalized, forceAvatarRefresh);
     const filtered = this.bots.filter((b: BotView): boolean => !(b.hostId === normalized.hostId && b.id === normalized.id));
     this.bots = sortBotsHomeOrder(filtered.concat([normalized]));
     this.saveListsToCache(normalized.hostId);
@@ -4992,7 +5004,7 @@ export class AppStore {
     this.bots = this.bots.filter((b: BotView): boolean => !(b.hostId === hostId && b.id === botId));
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => !(r.hostId === hostId && r.botId === botId));
     this.botMemoryProposalsByKey = recordDropKey(this.botMemoryProposalsByKey, `${hostId}/${botId}`);
-    this.forgetBotAvatars(botAvatarKeyPrefix(hostId, botId));
+    this.botAvatarCache.forgetBot(hostId, botId);
     this.saveListsToCache(hostId);
   }
 
@@ -5038,6 +5050,8 @@ export class AppStore {
               this.clearLegacyBotAvatarHost(id);
             }
             const normalizedBots = list.bots.map((b: BotView): BotView => this.normalizeVisibleBot(b));
+            const previousHostBots = this.bots.filter((b: BotView): boolean => b.hostId === id);
+            this.botAvatarCache.onBotsListed(id, previousHostBots, normalizedBots);
             this.bots = sortBotsHomeOrder(this.bots.filter((b: BotView): boolean => b.hostId !== id).concat(normalizedBots));
             this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== id)
               .concat(list.requests)
@@ -5045,7 +5059,6 @@ export class AppStore {
             this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== id).concat(list.channels);
             this.saveListsToCache(id);
             this.markListRead(id, 'bots');
-            this.botAvatarReads.forget(`${id}/`);
             void this.loadBotAvatars(id, normalizedBots.map((b: BotView): string => b.id));
           } catch (error) {
             if (!this.isMethodUnavailable(error as Error)) {
@@ -5527,9 +5540,8 @@ export class AppStore {
     const client = this.requireBotClient(hostId);
     const res = await client.call(client.wire.uploadBotAvatar(botId, mimeType, dataBase64, crop));
     if (res.botChanged === undefined) throw new Error('Missing bot in host response');
-    // An older computer keeps the name of the file when its picture changes.
-    this.forgetBotAvatars(botAvatarKeyPrefix(hostId, botId));
-    this.upsertBot(res.botChanged);
+    // Keep the old picture visible while forcing a re-read (older hosts reuse a fixed filename).
+    this.upsertBot(res.botChanged, true);
     return res.botChanged;
   }
 
@@ -6090,12 +6102,14 @@ export class AppStore {
   /** The Bot's own picture, or '' while there is none: it is still being read, or drawn here. */
   botAvatarUrl(hostId: string, botId: string): string {
     const bot = this.botById(hostId, botId);
-    return bot === undefined ? '' : this.botAvatars[botAvatarKey(hostId, botId, botAvatarFile(bot.avatar))] ?? '';
-  }
-
-  private forgetBotAvatars(prefix: string): void {
-    this.botAvatarReads.forget(prefix);
-    this.botAvatars = recordDropPrefix(this.botAvatars, prefix);
+    if (bot === undefined) return '';
+    const file = botAvatarFile(bot.avatar);
+    if (file.length === 0) return '';
+    const exact = this.botAvatars[botAvatarKey(hostId, botId, file)];
+    if (exact !== undefined) return exact;
+    const fromDisk = this.botAvatarCache.ensureFromDisk(hostId, botId, file);
+    if (fromDisk.length > 0) return fromDisk;
+    return this.botAvatarShown[`${hostId}/${botId}`] ?? '';
   }
 
   /** One after another, so a list of Bots does not hold up what else the computer sends. */
@@ -6103,43 +6117,27 @@ export class AppStore {
     for (const botId of botIds) await this.loadBotAvatar(hostId, botId);
   }
 
-  /** Reads the Bot's picture from its computer, once for each file. */
+  /** Reads the Bot's picture from its computer unless an up-to-date copy is already kept here. */
   private async loadBotAvatar(hostId: string, botId: string): Promise<void> {
-    const bot = this.botById(hostId, botId);
-    const file = bot === undefined ? '' : botAvatarFile(bot.avatar);
-    if (file.length === 0) return;
-    const key = botAvatarKey(hostId, botId, file);
-    if (this.botAvatars[key] !== undefined) return;
     const client = this.clients.get(hostId);
     if (!client || !this.hostOnline(hostId)) return;
-    const ticket = this.botAvatarReads.begin(key);
-    if (ticket === 0) return;
-    let answer: LiveSessionUpdate;
-    try {
-      answer = await client.call(client.wire.readBotAvatar(botId));
-    } catch {
-      this.botAvatarReads.release(key, ticket);
-      return;
-    }
-    const picture = botAvatarPicture(answer.botAvatarDataUrl ?? '');
-    let url = '';
-    try {
-      if (picture !== null) url = picture.svg === undefined ? picture.dataUrl : await svgToPngDataUrl(picture.svg);
-    } catch (error) {
-      console.warn('A Bot avatar could not be drawn:', (error as Error).message);
-    }
-    if (!this.botAvatarReads.isCurrent(key, ticket)) return;
-    const now = this.botById(hostId, botId);
-    if (now === undefined || botAvatarFile(now.avatar) !== file) {
-      // The computer answers with the picture of now, which belongs to another file by this time.
-      this.botAvatarReads.release(key, ticket);
-      return;
-    }
-    if (url.length === 0) return;
-    const next = recordDropPrefix(this.botAvatars, botAvatarKeyPrefix(hostId, botId));
-    next[key] = url;
-    this.botAvatars = next;
-    this.botAvatarReads.release(key, ticket);
+    await this.botAvatarCache.load(
+      hostId,
+      botId,
+      (): BotView | undefined => this.botById(hostId, botId),
+      async (): Promise<string | undefined> => {
+        const answer = await client.call(client.wire.readBotAvatar(botId));
+        return answer.botAvatarDataUrl ?? undefined;
+      },
+      async (svg: string): Promise<string> => {
+        try {
+          return await svgToPngDataUrl(svg);
+        } catch (error) {
+          console.warn('A Bot avatar could not be drawn:', (error as Error).message);
+          return '';
+        }
+      },
+    );
   }
 
   async listBotRoutines(hostId: string): Promise<BotRoutineSummary[]> {
@@ -10519,6 +10517,9 @@ export class AppStore {
     }
     if (!resumed || (!wasOnline && !this.listRequests.has(host.id))) void this.loadHostList(host.id, client);
     this.readChangingLists(host.id);
+    if (!resumed || !wasOnline) {
+      this.botAvatarCache.onHostConnected(host.id);
+    }
     void this.refreshBots(host.id);
     void this.refreshSshServers(host.id);
     this.agentInboxUnsupportedHosts.delete(host.id);
@@ -10596,6 +10597,7 @@ export class AppStore {
     if (cached.artifacts) this.artifacts = this.artifacts.filter(a => a.hostId !== hostId).concat(cached.artifacts);
     if (cached.bots && !this.bots.some((b: BotView): boolean => b.hostId === hostId)) {
       this.bots = sortBotsHomeOrder(this.bots.concat(cached.bots));
+      this.botAvatarCache.restoreFromDisk(hostId, cached.bots);
     }
     if (cached.botPins && this.botPinsByHost[hostId] === undefined) {
       this.botPinsByHost = recordSet(this.botPinsByHost, hostId, cached.botPins);
@@ -10917,7 +10919,7 @@ export class AppStore {
     this.bots = this.bots.filter((b: BotView): boolean => b.hostId !== hostId);
     this.botRequests = this.botRequests.filter((r: BotRequest): boolean => r.hostId !== hostId);
     this.botChannels = this.botChannels.filter((c: BotChannelView): boolean => c.hostId !== hostId);
-    this.forgetBotAvatars(`${hostId}/`);
+    this.botAvatarCache.forgetHost(hostId);
     this.botSessions = this.botSessions.filter((s: SessionSummary): boolean => s.hostId !== hostId);
     this.botTargetsByHost = recordDropKey(this.botTargetsByHost, hostId);
     this.sshServersByHost = recordDropKey(this.sshServersByHost, hostId);
@@ -12067,6 +12069,32 @@ export class AppStore {
       offset,
       length,
     );
+  }
+
+  private ensureReplyGalleryCache(): ReplyGalleryCache {
+    if (this.replyGalleryCache === null) {
+      this.replyGalleryCache = new ReplyGalleryCache(
+        (hostId: string, projectPath: string, path: string, sessionId?: string): Promise<MediaReadResult> =>
+          this.readMediaFile(hostId, projectPath, path, sessionId),
+        (svgText: string): Promise<string> => svgToPngDataUrl(svgText),
+      );
+    }
+    return this.replyGalleryCache;
+  }
+
+  galleryLoaderFor(hostId: string, projectPath: string, sessionId?: string): ReplyGalleryLoader | undefined {
+    if (hostId.length === 0) return undefined;
+    return this.ensureReplyGalleryCache().loaderFor(hostId, projectPath, sessionId);
+  }
+
+  peekGalleryImage(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId?: string,
+  ): LoadedGalleryImage | undefined {
+    if (this.replyGalleryCache === null || hostId.length === 0) return undefined;
+    return this.replyGalleryCache.peek(hostId, projectPath, path, sessionId);
   }
 
   async probeMediaAvailability(

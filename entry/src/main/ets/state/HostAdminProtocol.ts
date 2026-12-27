@@ -3,6 +3,7 @@
 // sharing.*, plugins.*, remote.*, notifications.*, sessions.idleRelease.
 
 import type {
+  AutoCompactThresholdValue,
   CloudflareAccountChoice,
   CloudflareConnectionResult,
   ComputerUseAllowedApp,
@@ -28,6 +29,7 @@ import type {
   HostNotificationsPatch,
   HostNotificationsState,
   HostSettings,
+  HostSettingsAgent,
   HostSettingsPatch,
   HostUpdateStateKind,
   HostUpdateStatus,
@@ -67,6 +69,9 @@ import {
 } from './MemoryProtocol';
 import { parsePluginSettingsList } from './MarketplaceProtocol';
 import {
+  AGY_AUTO_COMPACT_MAX_PERCENT,
+  AGY_AUTO_COMPACT_MIN_PERCENT,
+  hostSupportsAgyAutoCompact,
   isRawOfficialEndpoint,
   isRelayGroup,
   isRelayRoutingMode,
@@ -77,6 +82,8 @@ import {
   safeOfficialRegionName,
   sanitizePowerLoad,
 } from '../../../../../kettu_kit/src/main/ets/index';
+
+export { hostSupportsAgyAutoCompact };
 
 type WireObject = Record<string, unknown>;
 
@@ -177,6 +184,32 @@ export function parseHostDetails(raw: unknown): HostDetails | undefined {
 // settings.get / settings.update / settings.changed
 // ---------------------------------------------------------------------------
 
+function parseHostSettingsAgents(raw: unknown): Record<string, HostSettingsAgent> | undefined {
+  const o = obj(raw);
+  if (o === undefined) return undefined;
+  const out: Record<string, HostSettingsAgent> = {};
+  const keys = Object.keys(o);
+  let hasEntry = false;
+  for (let i = 0; i < keys.length; i++) {
+    const harnessId = keys[i];
+    const item = obj(o[harnessId]);
+    if (item === undefined) continue;
+    const rawThreshold = item.autoCompactThreshold;
+    let autoCompactThreshold: AutoCompactThresholdValue | undefined = undefined;
+    if (rawThreshold === false) {
+      autoCompactThreshold = false;
+    } else if (typeof rawThreshold === 'number' && Number.isInteger(rawThreshold) &&
+      rawThreshold >= AGY_AUTO_COMPACT_MIN_PERCENT && rawThreshold <= AGY_AUTO_COMPACT_MAX_PERCENT) {
+      autoCompactThreshold = rawThreshold;
+    }
+    if (autoCompactThreshold !== undefined) {
+      out[harnessId] = { autoCompactThreshold };
+      hasEntry = true;
+    }
+  }
+  return hasEntry ? out : undefined;
+}
+
 export function parseHostSettings(raw: unknown): HostSettings | undefined {
   const o = obj(raw);
   if (o === undefined) return undefined;
@@ -235,6 +268,7 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
       models: strMap(har.models),
       effort: strMap(har.effort),
     },
+    agents: parseHostSettingsAgents(o.agents),
     addedAgents,
     disabledAgents: strArray(o.disabledAgents),
     startModes: strMap(o.startModes),
@@ -289,6 +323,10 @@ export function parseHostSettings(raw: unknown): HostSettings | undefined {
     },
     idleSessions: idle !== undefined ? {
       release: str(idle.release),
+      compact: optBool(idle.compact),
+      compactMinPercent: optNum(idle.compactMinPercent),
+      compactLeadMinutes: optNum(idle.compactLeadMinutes),
+      compactShortCache: optBool(idle.compactShortCache),
     } : undefined,
     workflow: wf !== undefined ? { enabled: bool(wf.enabled, true) } : undefined,
     cloud: cloud !== undefined ? { enabled: bool(cloud.enabled, true) } : undefined,
@@ -358,6 +396,7 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
       const encoded: WireObject = {};
       if (entry.uninstalled !== undefined) encoded.uninstalled = entry.uninstalled;
       if (entry.enabled !== undefined) encoded.enabled = entry.enabled;
+      if (entry.autoCompactThreshold !== undefined) encoded.autoCompactThreshold = entry.autoCompactThreshold;
       agents[id] = encoded;
     }
     out.agents = agents;
@@ -367,6 +406,10 @@ export function encodeHostSettingsPatch(patch: HostSettingsPatch): WireObject {
   if (patch.idleSessions !== undefined) {
     const idle: WireObject = {};
     if (patch.idleSessions.release !== undefined) idle.release = patch.idleSessions.release;
+    if (patch.idleSessions.compact !== undefined) idle.compact = patch.idleSessions.compact;
+    if (patch.idleSessions.compactMinPercent !== undefined) idle.compactMinPercent = patch.idleSessions.compactMinPercent;
+    if (patch.idleSessions.compactLeadMinutes !== undefined) idle.compactLeadMinutes = patch.idleSessions.compactLeadMinutes;
+    if (patch.idleSessions.compactShortCache !== undefined) idle.compactShortCache = patch.idleSessions.compactShortCache;
     out.idleSessions = idle;
   }
   if (patch.workflow !== undefined) {

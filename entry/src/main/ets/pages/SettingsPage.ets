@@ -117,6 +117,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.29',
+    date: '2026-12',
+    itemsEn: [
+      'Automatic context compaction settings separate idle and threshold compaction with timeline triggers (#417).',
+      'Reply cards render as clean tables and ui gallery cards load images natively into the media viewer (#413, #416).',
+      'Bot avatars are cached on disk so they appear on the first frame even offline (#414).',
+    ],
+    itemsZh: [
+      '自动压缩设置拆分为空闲压缩与阈值压缩，并在对话时间线中展示触发记录（#417）。',
+      '回复卡片渲染为整洁表格，ui gallery 图片卡片原生加载并支持在媒体查看器中浏览（#413、#416）。',
+      'Bot 头像持久化到本地缓存，冷启动及离线时首帧即可正常显示（#414）。',
+    ],
+  },
+  {
     version: '0.1.28',
     date: '2026-12',
     itemsEn: [
