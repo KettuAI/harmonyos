@@ -8,7 +8,7 @@ import type {
   BotNewChatResult, BotPairingCode, BotPinEntry, BotRequest, BotRoutineSummary, BotSendMainResult, BotSpaceList,
   BotSshAccessDecision, BotSshGrantLevel, BotTargetAccessDecision, BotView, BotWebhookInput, BotWebhookSecretResult,
   BotWorkspaceEntry, BotWorkspaceFileContent, BotWorkspaceList, BranchList, BuiltReportResult,
-  CloudflareConnectionResult, ComputerAppChoice, ComputerUseStatus, ConfigChoice, ContainerPinScope,
+  CloudflareConnectionResult, CompactionEntry, CompactionStatus, ComputerAppChoice, ComputerUseStatus, ConfigChoice, ContainerPinScope,
   ContentRefItem, ControlAskAnswer, DelegatedDaemon, DeviceAccessChoice, DeviceReport,
   DiagnosticsStopRecordingResult, DiffFile, DiffLine, DiscoveryAnswerResult,
   DiscoveryRequestEvent, ElicitationFormValue, GenUiStateMap, GitHubStarState,
@@ -1998,8 +1998,23 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     return { id, kind: 'notice', createdAt, text: [text(raw.title), text(raw.description)].filter(Boolean).join('\n'),
       severity: raw.severity === 'warning' || raw.severity === 'error' ? raw.severity : 'info' };
   }
-  if (raw.kind === 'compaction') return { id, kind: 'compaction', createdAt, text: text(raw.summary),
-    streaming: raw.status === 'in_progress' };
+  if (raw.kind === 'compaction') {
+    const rawStatus = text(raw.status);
+    const status: CompactionStatus =
+      rawStatus === 'in_progress' || rawStatus === 'failed' || rawStatus === 'cancelled'
+        ? rawStatus
+        : 'completed';
+    const rawTrigger = text(raw.trigger);
+    const compaction: CompactionEntry = rawTrigger.length > 0 ? { status, trigger: rawTrigger } : { status };
+    return {
+      id,
+      kind: 'compaction',
+      createdAt,
+      text: text(raw.summary),
+      streaming: status === 'in_progress',
+      compaction,
+    };
+  }
   if (raw.kind === 'turn_end') return { id, kind: 'turn_end', createdAt, stopReason: text(raw.stopReason),
     durationMs: number(raw.durationMs), turnUsed: optionalNumber(raw.used) };
   if (raw.kind === 'subagent' || raw.kind === 'session_started') {

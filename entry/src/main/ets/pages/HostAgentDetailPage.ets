@@ -9,12 +9,25 @@
 import { pasteboard } from '@kit.BasicServicesKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import {
-  AGENT_DOT_COLORS, compactLabel, compactSteps, isAgentNameTooLong, normalizedAgentName, parseCompactInput,
+  AGENT_DOT_COLORS,
+  AGY_AUTO_COMPACT_MAX_PERCENT,
+  AGY_AUTO_COMPACT_MIN_PERCENT,
+  AGY_AUTO_COMPACT_SINCE,
+  antigravityAutoCompactThreshold,
+  compactLabel,
+  compactSteps,
+  hostSupportsAgyAutoCompact,
+  isAgentNameTooLong,
+  normalizedAgentName,
+  parseCompactInput,
 } from '@kettu/kit';
 import type {
   AgentDotColor,
   AgentProviderInfo,
+  AutoCompactThresholdPatch,
   ConfigChoice,
+  HostSettings,
+  HostSettingsAgentPatch,
   RichAgentStatus,
   SessionConfig,
 } from '@kettu/kit';
@@ -140,10 +153,13 @@ export struct HostAgentDetailPage {
       this.extrasLoaded = true;
       void this.store.refreshAgentOptions(this.hostId);
       void this.store.loadHostAdminCore(this.hostId).catch((): void => {});
-      // Refused for an agent whose harness has no such setting, which then shows none.
-      void this.store.fetchHostAutoCompact(this.hostId, this.agentId).then((settings?: AutoCompactSettings): void => {
-        this.autoCompact = settings ?? null;
-      }).catch((): void => {});
+      // Antigravity uses Kettu's own threshold setting in host settings rather than `agents.autoCompact`.
+      if (!this.isAntigravityAgent()) {
+        // Refused for an agent whose harness has no such setting, which then shows none.
+        void this.store.fetchHostAutoCompact(this.hostId, this.agentId).then((settings?: AutoCompactSettings): void => {
+          this.autoCompact = settings ?? null;
+        }).catch((): void => {});
+      }
     }
   }
 
@@ -338,6 +354,141 @@ export struct HostAgentDetailPage {
       return;
     }
     void this.setCompact(value);
+  }
+
+  private isAntigravityAgent(): boolean {
+    const harness = this.agent()?.harnessId;
+    if (harness !== undefined && harness.length > 0) return harness === 'antigravity';
+    return this.agentId === 'antigravity' || this.agentId.startsWith('antigravity~');
+  }
+
+  private hostSettings(): HostSettings | undefined {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    return this.store.hostSettingsByHost[this.hostId];
+  }
+
+  private hostVersion(): string | undefined {
+    const _rev = this.store.hostAdminRevision;
+    void _rev;
+    const detailsVersion = (this.store.hostDetailsByHost[this.hostId]?.version ?? '').trim();
+    if (detailsVersion.length > 0) return detailsVersion;
+    const summaryVersion = (this.store.hostById(this.hostId)?.version ?? '').trim();
+    return summaryVersion.length > 0 ? summaryVersion : undefined;
+  }
+
+  private agyAutoCompactSupported(): boolean {
+    return hostSupportsAgyAutoCompact(this.hostVersion(), this.hostSettings());
+  }
+
+  private agyAutoCompactThreshold(): number | null {
+    return antigravityAutoCompactThreshold(this.hostSettings());
+  }
+
+  private agyAutoCompactValues(): number[] {
+    const steps = compactSteps('percent', AGY_AUTO_COMPACT_MIN_PERCENT, AGY_AUTO_COMPACT_MAX_PERCENT);
+    const current = this.agyAutoCompactThreshold();
+    if (current !== null && !steps.includes(current)) steps.push(current);
+    return steps;
+  }
+
+  private agyAutoCompactLine(): string {
+    const current = this.agyAutoCompactThreshold();
+    const copy = hostAdminStrings(this.strings.language);
+    if (current === null) return copy.agentAgyCompactOffLine;
+    return copy.agentAgyCompactAtLine.replace('{percent}', compactLabel('percent', current));
+  }
+
+  private agyAutoCompactUsable(): boolean {
+    return this.online() && !this.busy && this.agyAutoCompactSupported();
+  }
+
+  private async setAgyAutoCompact(value: AutoCompactThresholdPatch): Promise<void> {
+    if (!this.agyAutoCompactSupported()) return;
+    const current = this.agyAutoCompactThreshold();
+    if ((value === false && current === null) || (typeof value === 'number' && current === value)) {
+      this.compactDraft = '';
+      this.compactError = '';
+      return;
+    }
+    const saved = await this.change(async (): Promise<void> => {
+      const entry: HostSettingsAgentPatch = { autoCompactThreshold: value };
+      const agents: Record<string, HostSettingsAgentPatch> = {};
+      agents['antigravity'] = entry;
+      await this.store.updateHostSettingsPatch(this.hostId, { agents });
+    });
+    if (saved) {
+      this.compactDraft = '';
+      this.compactError = '';
+    }
+  }
+
+  private saveAgyCompactDraft(): void {
+    if (!this.agyAutoCompactSupported()) return;
+    const value = parseCompactInput('percent', this.compactDraft);
+    if (value === undefined || !Number.isInteger(value) ||
+      value < AGY_AUTO_COMPACT_MIN_PERCENT || value > AGY_AUTO_COMPACT_MAX_PERCENT) {
+      this.compactError = hostAdminStrings(this.strings.language).agentCompactRange
+        .replace('{min}', compactLabel('percent', AGY_AUTO_COMPACT_MIN_PERCENT))
+        .replace('{max}', compactLabel('percent', AGY_AUTO_COMPACT_MAX_PERCENT));
+      return;
+    }
+    void this.setAgyAutoCompact(value);
+  }
+
+  @Builder
+  private AgyAutoCompactSection() {
+    Column({ space: 8 }) {
+      Text(hostAdminStrings(this.strings.language).agentAutoCompact)
+        .fontSize(scaledFont(14.5, this.store.textSizeIndex)).fontColor(this.palette.ink);
+      Text(this.agyAutoCompactLine())
+        .fontSize(scaledFont(12.5, this.store.textSizeIndex)).fontColor(this.palette.ink2);
+      Text(hostAdminStrings(this.strings.language).agentAgyCompactDesc)
+        .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+      Flex({ wrap: FlexWrap.Wrap }) {
+        AgentChoice({
+          label: hostAdminStrings(this.strings.language).agentCompactOff,
+          chosen: this.agyAutoCompactThreshold() === null,
+          usable: this.agyAutoCompactUsable(), palette: this.palette, textStep: this.store.textSizeIndex,
+          onChoose: (): void => { void this.setAgyAutoCompact(false); },
+        });
+        ForEach(this.agyAutoCompactValues(), (value: number) => {
+          AgentChoice({
+            label: compactLabel('percent', value),
+            chosen: this.agyAutoCompactThreshold() === value,
+            usable: this.agyAutoCompactUsable(), palette: this.palette, textStep: this.store.textSizeIndex,
+            onChoose: (): void => { void this.setAgyAutoCompact(value); },
+          });
+        }, (value: number): string => `${value}`);
+      }.width('100%');
+      Row({ space: 8 }) {
+        TextInput({
+          text: this.compactDraft,
+          placeholder: hostAdminStrings(this.strings.language).agentCompactTypePercent,
+        })
+          .height(40).borderRadius(10).backgroundColor(this.palette.subtle).layoutWeight(1)
+          .fontSize(scaledFont(13.5, this.store.textSizeIndex)).fontColor(this.palette.ink)
+          .enabled(this.agyAutoCompactUsable())
+          .onChange((v: string): void => { this.compactDraft = v; this.compactError = ''; });
+        AgentSaveButton({
+          label: hostAdminStrings(this.strings.language).save,
+          usable: this.compactDraft.trim().length > 0 && this.agyAutoCompactUsable(),
+          palette: this.palette, textStep: this.store.textSizeIndex,
+          onSave: (): void => this.saveAgyCompactDraft(),
+        });
+      }.width('100%');
+      if (this.compactError.length > 0) {
+        Text(this.compactError)
+          .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.dangerStrong);
+      }
+      if (!this.agyAutoCompactSupported()) {
+        Text(hostAdminStrings(this.strings.language).agentCompactOlderHost.replace('{version}', AGY_AUTO_COMPACT_SINCE))
+          .fontSize(scaledFont(12, this.store.textSizeIndex)).fontColor(this.palette.ink3);
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .padding(14).borderRadius(14).backgroundColor(this.palette.card)
+    .border({ width: 0.5, color: this.palette.line }).width('100%');
   }
 
   @Builder
@@ -766,6 +917,8 @@ export struct HostAgentDetailPage {
 
             if (this.autoCompact !== null) {
               this.AutoCompactSection();
+            } else if (this.isAntigravityAgent()) {
+              this.AgyAutoCompactSection();
             }
 
             // Harness Install / Update / Task Log / Uninstall

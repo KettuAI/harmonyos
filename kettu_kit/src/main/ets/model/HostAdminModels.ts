@@ -319,9 +319,35 @@ export interface HostSettingsRemote {
   inbox?: RemoteInboxSettings;
 }
 
+export const IDLE_COMPACT_MIN_PERCENTS: number[] = [30, 40, 50, 60, 70, 80, 90];
+export const DEFAULT_IDLE_COMPACT_MIN_PERCENT: number = 50;
+export const IDLE_COMPACT_LEAD_MINUTES: number[] = [2, 5, 10, 15];
+export const DEFAULT_IDLE_COMPACT_LEAD_MINUTES: number = 5;
+
+export const AGY_AUTO_COMPACT_SINCE: string = '0.1.109';
+export const AGY_AUTO_COMPACT_DEFAULT_PERCENT: number = 85;
+export const AGY_AUTO_COMPACT_MIN_PERCENT: number = 10;
+export const AGY_AUTO_COMPACT_MAX_PERCENT: number = 100;
+
+export type AutoCompactThresholdValue = number | false;
+export type AutoCompactThresholdPatch = number | false | null;
+
+export interface HostSettingsAgent {
+  /** Antigravity post-turn context threshold (%) or `false` to disable; undefined when unset. */
+  autoCompactThreshold?: AutoCompactThresholdValue;
+}
+
 export interface HostSettingsIdleSessions {
   /** `auto`, `custom` or `never`. */
   release: string;
+  /** Whether idle sessions compact context once before prompt cache expires; undefined on older hosts. */
+  compact?: boolean;
+  /** Minimum context-window share (%) before idle compaction runs; undefined on older hosts. */
+  compactMinPercent?: number;
+  /** Minutes before prompt cache expiry when idle compaction triggers; undefined on older hosts. */
+  compactLeadMinutes?: number;
+  /** Whether idle compaction also applies to 5-minute short prompt caches; undefined on older hosts. */
+  compactShortCache?: boolean;
 }
 
 export interface HostSettingsWorkflow {
@@ -346,6 +372,7 @@ export interface HostSettingsDiagnostics {
 export interface HostSettings {
   general: HostSettingsGeneral;
   harness: HostSettingsHarness;
+  agents?: Record<string, HostSettingsAgent>;
   addedAgents: HostAddedAgent[];
   disabledAgents: string[];
   /** The mode new sessions start in, by agent. */
@@ -409,6 +436,10 @@ export interface HostSettingsRemotePatch {
 
 export interface HostSettingsIdleSessionsPatch {
   release?: string;
+  compact?: boolean;
+  compactMinPercent?: number;
+  compactLeadMinutes?: number;
+  compactShortCache?: boolean;
 }
 
 export interface HostSettingsWorkflowPatch {
@@ -423,6 +454,7 @@ export interface HostSettingsDiagnosticsPatch {
 export interface HostSettingsAgentPatch {
   uninstalled?: boolean;
   enabled?: boolean;
+  autoCompactThreshold?: AutoCompactThresholdPatch;
 }
 
 export interface HostSettingsPatch {
@@ -892,6 +924,48 @@ export function compactLabel(unit: string, value: number): string {
   if (value >= 1000000 && value % 100000 === 0) return `${value / 1000000}M`;
   if (value >= 1000 && value < 1000000 && value % 100 === 0) return `${value / 1000}K`;
   return `${value}`;
+}
+
+/**
+ * Context-window share (%) at which Kettu automatically sends `/compact` after a completed
+ * Antigravity turn. Returns `null` when explicitly disabled (`false`), or `85` when omitted.
+ */
+export function antigravityAutoCompactThreshold(settings?: HostSettings): number | null {
+  const agents = settings?.agents;
+  const raw = agents !== undefined ? agents['antigravity']?.autoCompactThreshold : undefined;
+  if (raw === false) return null;
+  if (typeof raw === 'number' && Number.isInteger(raw) &&
+    raw >= AGY_AUTO_COMPACT_MIN_PERCENT && raw <= AGY_AUTO_COMPACT_MAX_PERCENT) {
+    return raw;
+  }
+  return AGY_AUTO_COMPACT_DEFAULT_PERCENT;
+}
+
+/**
+ * Whether a host supports configuring Antigravity's post-turn auto-compact threshold:
+ * true when `settings.agents['antigravity']?.autoCompactThreshold` is present, when the host
+ * reports `0.0.0` (dev build) or an unknown/non-semver version, or when semver >= `0.1.109`.
+ */
+export function hostSupportsAgyAutoCompact(
+  hostVersion: string | undefined,
+  settings?: HostSettings,
+): boolean {
+  const agents = settings?.agents;
+  if (agents !== undefined && agents['antigravity']?.autoCompactThreshold !== undefined) {
+    return true;
+  }
+  const trimmed = (hostVersion ?? '').trim().replace(/^[vV]/, '');
+  if (trimmed.length === 0) return true;
+  if (trimmed === '0.0.0' || trimmed.startsWith('0.0.0-')) return true;
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(trimmed);
+  if (match === null) return true;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (major !== 0) return major > 0;
+  if (minor !== 1) return minor > 1;
+  if (patch !== 109) return patch > 109;
+  return (match[4] ?? '').length === 0;
 }
 
 // ---------------------------------------------------------------------------
