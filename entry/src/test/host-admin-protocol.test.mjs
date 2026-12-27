@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripTypeScriptTypes } from 'node:module';
 import { LiveSessions } from '../main/ets/state/LiveSessions.ts';
 import { agentsTurnedOff, harnessesToAddTo, parseRichAgentStatus, runHostHarnessUninstall, takesStartMode } from '../main/ets/state/HostAgentsProtocol.ts';
-import { encodeHostSettingsPatch, parseHostSettings, parseIdleReleaseState, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
+import { encodeHostSettingsPatch, hostSupportsAgyAutoCompact, parseHostSettings, parseIdleReleaseState, parseInstalledPlugin, parseRelayRegionSamples } from '../main/ets/state/HostAdminProtocol.ts';
 import { parsePluginSetting } from '../main/ets/state/BotProtocol.ts';
 import { parsePluginSettingsList } from '../main/ets/state/MarketplaceProtocol.ts';
+import * as kit from '../../../kettu_kit/src/main/ets/index.ts';
 import {
   AGENT_DOT_COLORS,
   isRawOfficialEndpoint,
@@ -713,4 +715,140 @@ test('harness uninstall encodes agents patch, respects install state, and writes
   assert.match(fnBody, /uninstalled:\s*true/);
   const page = read('pages/HostAgentDetailPage.ets');
   assert.match(page, /this\.change\([\s\S]*?uninstallHostAgent/);
+});
+
+test('idleSessions.compact* and agents.antigravity.autoCompactThreshold parse and encode cleanly', () => {
+  // Older host omits compact* fields and agents.antigravity.autoCompactThreshold: keep undefined so UI gates hide them.
+  const older = parseHostSettings({
+    idleSessions: { release: 'auto', outOfView: 5, inView: 30, limit: null },
+    agents: { antigravity: { name: 'Agy' } },
+  });
+  assert.equal(older.idleSessions.release, 'auto');
+  assert.equal(older.idleSessions.compact, undefined);
+  assert.equal(older.idleSessions.compactMinPercent, undefined);
+  assert.equal(older.idleSessions.compactLeadMinutes, undefined);
+  assert.equal(older.idleSessions.compactShortCache, undefined);
+  assert.equal(older.agents, undefined);
+  assert.equal(hostSupportsAgyAutoCompact('0.1.108', older), false);
+
+  // Newer host sends idle compact policy fields and Antigravity numeric threshold.
+  const newer = parseHostSettings({
+    idleSessions: {
+      release: 'auto',
+      compact: true,
+      compactMinPercent: 60,
+      compactLeadMinutes: 10,
+      compactShortCache: true,
+    },
+    agents: {
+      antigravity: { autoCompactThreshold: 75 },
+      codex: { autoCompactThreshold: 5 }, // out of range ignored
+    },
+  });
+  assert.deepEqual(newer.idleSessions, {
+    release: 'auto',
+    compact: true,
+    compactMinPercent: 60,
+    compactLeadMinutes: 10,
+    compactShortCache: true,
+  });
+  assert.deepEqual(newer.agents, { antigravity: { autoCompactThreshold: 75 } });
+  assert.equal(hostSupportsAgyAutoCompact('0.1.108', newer), true);
+
+  // Explicit false disables Antigravity threshold compaction and still signals field presence.
+  const disabledAgy = parseHostSettings({
+    agents: { antigravity: { autoCompactThreshold: false } },
+  });
+  assert.deepEqual(disabledAgy.agents, { antigravity: { autoCompactThreshold: false } });
+  assert.equal(hostSupportsAgyAutoCompact('0.1.108', disabledAgy), true);
+
+  // Partial idleSessions patches omit undefined keys so older hosts never reject unknown fields.
+  assert.deepEqual(encodeHostSettingsPatch({ idleSessions: { compact: true } }), { idleSessions: { compact: true } });
+  assert.deepEqual(
+    encodeHostSettingsPatch({ idleSessions: { compactMinPercent: 70, compactLeadMinutes: 5, compactShortCache: false } }),
+    { idleSessions: { compactMinPercent: 70, compactLeadMinutes: 5, compactShortCache: false } },
+  );
+  assert.deepEqual(
+    encodeHostSettingsPatch({ agents: { antigravity: { autoCompactThreshold: false } } }),
+    { agents: { antigravity: { autoCompactThreshold: false } } },
+  );
+  assert.deepEqual(
+    encodeHostSettingsPatch({ agents: { antigravity: { autoCompactThreshold: 80 } } }),
+    { agents: { antigravity: { autoCompactThreshold: 80 } } },
+  );
+  assert.deepEqual(
+    encodeHostSettingsPatch({ agents: { antigravity: { autoCompactThreshold: null } } }),
+    { agents: { antigravity: { autoCompactThreshold: null } } },
+  );
+  assert.deepEqual(
+    encodeHostSettingsPatch({ agents: { antigravity: { enabled: true } } }),
+    { agents: { antigravity: { enabled: true } } },
+  );
+});
+
+test('LiveSessions parses compaction entry status & trigger and SessionStrings formats bilingual labels', () => {
+  const wire = new LiveSessions('h1', 'Mac');
+  const [, openReq] = wire.openSession('s1');
+  const opened = wire.receive({
+    type: 'response',
+    id: openReq.id,
+    result: {
+      session: { id: 's1', agentId: 'antigravity', status: 'ready', projectPath: '/repo' },
+      seq: 4,
+      entries: [
+        { id: 'c1', kind: 'compaction', at: 1000, status: 'in_progress', summary: '', trigger: 'threshold' },
+        { id: 'c2', kind: 'compaction', at: 2000, status: 'completed', summary: 'Kept key state', trigger: 'idle' },
+        { id: 'c3', kind: 'compaction', at: 3000, status: 'completed', summary: '', trigger: 'user' },
+        { id: 'c4', kind: 'compaction', at: 4000, status: 'failed', summary: '' },
+      ],
+    },
+  });
+  const [c1, c2, c3, c4] = opened.thread.entries;
+  assert.deepEqual(c1.compaction, { status: 'in_progress', trigger: 'threshold' });
+  assert.equal(c1.streaming, true);
+  assert.deepEqual(c2.compaction, { status: 'completed', trigger: 'idle' });
+  assert.equal(c2.streaming, false);
+  assert.equal(c2.text, 'Kept key state');
+  assert.deepEqual(c3.compaction, { status: 'completed', trigger: 'user' });
+  assert.deepEqual(c4.compaction, { status: 'failed' });
+
+  // Live entry.update transitions compaction status while preserving trigger.
+  const patched = wire.receive({
+    type: 'event',
+    event: {
+      type: 'session.patches',
+      batch: {
+        sessionId: 's1',
+        seq: 5,
+        patches: [
+          { op: 'entry.update', id: 'c1', changes: { status: 'completed', summary: 'Done' } },
+        ],
+      },
+    },
+  });
+  const updated = patched.thread.entries.find((e) => e.id === 'c1');
+  assert.deepEqual(updated.compaction, { status: 'completed', trigger: 'threshold' });
+  assert.equal(updated.streaming, false);
+  assert.equal(updated.text, 'Done');
+
+  // Verify bilingual compactionLabel copy in SessionStrings.ets across triggers and statuses.
+  const stringsSource = stripTypeScriptTypes(
+    readFileSync(new URL('../main/ets/theme/SessionStrings.ets', import.meta.url), 'utf8'),
+  ).replace(/^import[\s\S]*?;\r?\n/gm, '').replace(/^export /gm, '');
+  const compactionLabel = new Function(...Object.keys(kit), `${stringsSource}\nreturn compactionLabel;`)(...Object.values(kit));
+
+  assert.equal(compactionLabel('in_progress', 'idle', 'en'), 'Compacting context automatically while idle…');
+  assert.equal(compactionLabel('completed', 'idle', 'zh-CN'), '空闲时已自动压缩上下文');
+  assert.equal(compactionLabel('failed', 'idle', 'en'), "Couldn't compact the context automatically while idle");
+  assert.equal(compactionLabel('cancelled', 'idle', 'zh-CN'), '已取消空闲时的自动压缩');
+  assert.equal(compactionLabel('in_progress', 'threshold', 'en'), 'Context reached threshold, compacting automatically…');
+  assert.equal(compactionLabel('completed', 'threshold', 'zh-CN'), '上下文已达阈值，已自动压缩');
+  assert.equal(compactionLabel('failed', 'threshold', 'en'), "Couldn't compact the context automatically at threshold");
+  assert.equal(compactionLabel('cancelled', 'threshold', 'zh-CN'), '已取消达阈值自动压缩');
+  assert.equal(compactionLabel('completed', 'user', 'en'), 'Context compacted at your request');
+  assert.equal(compactionLabel('completed', 'user', 'zh-CN'), '已按你的要求压缩上下文');
+  assert.equal(compactionLabel('completed', undefined, 'en'), 'Context compacted');
+  assert.equal(compactionLabel('completed', 'unknown_future', 'zh-CN'), '上下文已压缩');
+  assert.equal(compactionLabel('failed', undefined, 'en'), "Couldn't compact the context");
+  assert.equal(compactionLabel('cancelled', undefined, 'zh-CN'), '已取消压缩');
 });
