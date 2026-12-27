@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { ReplyCard } from '../main/ets/model/ReplyCard.ts';
 import { parseCodeFence } from '../main/ets/model/MarkdownLinks.ts';
 import { parseMarkdown } from '../main/ets/model/Markdown.ts';
+import { extractMediaReferencesFromMarkdown } from '../main/ets/model/MediaReferences.ts';
 import { ConversationRows } from '../main/ets/model/Conversation.ts';
 import {
   buildConversationExportJson,
@@ -287,4 +288,215 @@ test('copy, export, find, and previews strip ui fences and settings', () => {
   const lastMsg = extractLastAgentMessage([{ id: 'a2', kind: 'assistant', createdAt: 4, text: cardOnly }]);
   assert.ok(lastMsg.includes('Requests per day'));
   assert.ok(!lastMsg.includes('```ui'));
+});
+
+test('ReplyCard.galleryItems extracts paths, captions, and details only for gallery cards', () => {
+  const gallery = ReplyCard.parse('gallery', [
+    'title: Sidebar comparison',
+    '| File | Caption | Width | Theme |',
+    '|---|---|---|---|',
+    '| `/Users/alice/shots/sidebar-12797-light.png` | Light mode | 272px | Light |',
+    '| ![Dark shot](<shots/my dark shot.png>) | Dark mode |  | Dark |',
+    '| [Tablet](shots/tablet.png "Tablet shot") | Tablet view | 834 wide | |',
+    '| `![Wrapped](shots/wrapped.png)` | Wrapped | | |',
+    '| https://example.com/live.png | External preview | | |',
+    '|   | Empty path skipped | | |',
+    '| `` | Backtick-only skipped | | |',
+    '| ![]( ) | Empty image dest skipped | | |',
+    '| ![alt](<>) | Empty angle dest skipped | | |',
+    '| C:\\shots\\win.png | Windows path | | |',
+    'note: Captured on macOS',
+  ].join('\n'), true);
+
+  assert.deepEqual(gallery.galleryItems(), [
+    { path: '/Users/alice/shots/sidebar-12797-light.png', caption: 'Light mode', detail: '272px · Light' },
+    { path: 'shots/my dark shot.png', caption: 'Dark mode', detail: 'Dark' },
+    { path: 'shots/tablet.png', caption: 'Tablet view', detail: '834 wide' },
+    { path: 'shots/wrapped.png', caption: 'Wrapped', detail: '' },
+    { path: 'https://example.com/live.png', caption: 'External preview', detail: '' },
+    { path: 'C:\\shots\\win.png', caption: 'Windows path', detail: '' },
+  ]);
+
+  // Non-gallery cards always return an empty array
+  const filesCard = ReplyCard.parse('files', '| File | Note |\n|---|---|\n| shots/a.png | A |', true);
+  assert.deepEqual(filesCard.galleryItems(), []);
+  const chartCard = ReplyCard.parse('chart', '| Day | Count |\n|---|---|\n| Mon | 10 |', true);
+  assert.deepEqual(chartCard.galleryItems(), []);
+
+  // Streaming omits the trailing partial row
+  const streamingGallery = ReplyCard.parse('gallery', [
+    'title: Streaming shots',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/one.png | First |',
+    '| shots/two.pn',
+  ].join('\n'), false);
+  assert.deepEqual(streamingGallery.galleryItems(), [
+    { path: 'shots/one.png', caption: 'First', detail: '' },
+  ]);
+});
+
+test('parseMarkdown emits card_gallery blocks for ui gallery and keeps empty done fallback', () => {
+  const fullMd = [
+    'Before.',
+    '',
+    '```ui gallery',
+    'title: Home screens',
+    '| File | Caption | Size |',
+    '|---|---|---|',
+    '| shots/desktop.png | Computer | 1280 wide |',
+    '| `shots/phone.png` | Phone | 390 wide |',
+    'note: Measured at 1x',
+    '```',
+    '',
+    'After.',
+  ].join('\n');
+
+  const blocks = parseMarkdown(fullMd);
+  assert.deepEqual(blocks.map((b) => b.kind), ['paragraph', 'card_gallery', 'paragraph']);
+  const gallery = blocks[1];
+  assert.equal(gallery.galleryTitle, 'Home screens');
+  assert.equal(gallery.galleryNote, 'Measured at 1x');
+  assert.equal(gallery.galleryDone, true);
+  assert.deepEqual(gallery.galleryItems, [
+    { path: 'shots/desktop.png', caption: 'Computer', detail: '1280 wide' },
+    { path: 'shots/phone.png', caption: 'Phone', detail: '390 wide' },
+  ]);
+  assert.ok(gallery.renderKey && gallery.renderKey.includes(':card_gallery:'));
+
+  // Streaming gallery with 0 complete rows still emits card_gallery with galleryDone=false
+  const streamingEmpty = parseMarkdown([
+    '```ui gallery',
+    'title: Loading shots',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/in-progre',
+  ].join('\n'), { streaming: true });
+  assert.equal(streamingEmpty.length, 1);
+  assert.equal(streamingEmpty[0].kind, 'card_gallery');
+  assert.equal(streamingEmpty[0].galleryTitle, 'Loading shots');
+  assert.deepEqual(streamingEmpty[0].galleryItems, []);
+  assert.equal(streamingEmpty[0].galleryDone, false);
+
+  // Streaming gallery settles via ConversationRows when streaming ends
+  const partialGallery = [
+    '```ui gallery',
+    'title: Shots',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/a.png | A |',
+    '| shots/b.png | B |',
+  ].join('\n');
+  const conv = new ConversationRows();
+  const baseEntry = { id: 'g1', kind: 'assistant', createdAt: 1, text: partialGallery, streaming: true };
+  const liveRows = conv.build([baseEntry], 'running');
+  assert.equal(liveRows[0].markdown?.[0].kind, 'card_gallery');
+  assert.equal(liveRows[0].markdown?.[0].galleryItems?.length, 1);
+  assert.equal(liveRows[0].markdown?.[0].galleryDone, false);
+  const liveKey = liveRows[0].markdown?.[0].renderKey;
+
+  const settledRows = conv.build([{ ...baseEntry, streaming: false }], 'idle');
+  assert.equal(settledRows[0].markdown?.[0].kind, 'card_gallery');
+  assert.equal(settledRows[0].markdown?.[0].galleryItems?.length, 2);
+  assert.equal(settledRows[0].markdown?.[0].galleryDone, true);
+  assert.notEqual(settledRows[0].markdown?.[0].renderKey, liveKey);
+
+  // Finished gallery with zero valid items falls back to plain markdown
+  const emptyDone = parseMarkdown([
+    '```ui gallery',
+    'title: No images yet',
+    'Nothing captured on this run.',
+    '```',
+  ].join('\n'));
+  assert.deepEqual(emptyDone.map((b) => b.kind), ['paragraph', 'paragraph']);
+  assert.equal(emptyDone[0].spans[0].text, 'No images yet');
+
+  // Gallery inside a list item preserves listDepth
+  const inList = parseMarkdown([
+    '- Review screenshots:',
+    '',
+    '  ```ui gallery',
+    '  | File | Caption |',
+    '  |---|---|',
+    '  | shots/item.png | Inside list |',
+    '  ```',
+  ].join('\n'));
+  const listGallery = inList.find((b) => b.kind === 'card_gallery');
+  assert.ok(listGallery);
+  assert.equal(listGallery.listDepth, 1);
+
+  // Nested ui gallery inside an outer code fence stays a code block
+  const nested = parseMarkdown([
+    '````markdown',
+    '```ui gallery',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/nested.png | Nested |',
+    '```',
+    '````',
+  ].join('\n'));
+  assert.deepEqual(nested.map((b) => b.kind), ['code']);
+});
+
+test('extractMediaReferencesFromMarkdown includes ui gallery local media in order and skips ordinary/nested fences', () => {
+  const md = [
+    'First mention `shots/second.png` in text.',
+    '',
+    '![Zero](shots/zero.png)',
+    '',
+    '```ts',
+    '// ordinary fence must stay skipped',
+    'const ignored = "![x](shots/ignored-code.png)";',
+    '```',
+    '',
+    '````markdown',
+    '```ui gallery',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/nested-ignored.png | Nested inside markdown fence |',
+    '```',
+    '````',
+    '',
+    '```ui gallery',
+    'title: Captured',
+    '| File | Caption |',
+    '|---|---|',
+    '| `/Users/alice/shots/first.png` | First |',
+    '| shots/second.png | Upgrades earlier text mention |',
+    '| ![Three](<shots/third pic.webp>) | Spaced path |',
+    '| https://example.com/remote.png | Ignored http |',
+    '| http://example.com/remote2.jpg | Ignored http |',
+    '```',
+    '',
+    '~~~ui gallery',
+    '| File | Caption |',
+    '|---|---|',
+    '| [Fourth](file:///Users/alice/shots/fourth%20shot.png) | Tilde gallery |',
+    '~~~',
+    '',
+    '![Last](shots/last.png)',
+  ].join('\n');
+
+  const refs = extractMediaReferencesFromMarkdown(md, '/Users/alice');
+  assert.deepEqual(
+    refs.map((r) => ({ path: r.path, origin: r.origin, mediaKind: r.mediaKind })),
+    [
+      { path: 'shots/second.png', origin: 'image', mediaKind: 'image' },
+      { path: 'shots/zero.png', origin: 'image', mediaKind: 'image' },
+      { path: '/Users/alice/shots/first.png', origin: 'image', mediaKind: 'image' },
+      { path: 'shots/third pic.webp', origin: 'image', mediaKind: 'image' },
+      { path: 'file:///Users/alice/shots/fourth%20shot.png', origin: 'image', mediaKind: 'image' },
+      { path: 'shots/last.png', origin: 'image', mediaKind: 'image' },
+    ],
+  );
+
+  // Unclosed ui gallery at EOF also extracts its completed rows
+  const unclosed = [
+    '```ui gallery',
+    '| File | Caption |',
+    '|---|---|',
+    '| shots/eof.png | EOF shot |',
+  ].join('\n');
+  const eofRefs = extractMediaReferencesFromMarkdown(unclosed);
+  assert.deepEqual(eofRefs, [{ path: 'shots/eof.png', origin: 'image', mediaKind: 'image' }]);
 });

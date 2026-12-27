@@ -4,6 +4,12 @@
 
 export const REPLY_CARD_LANGUAGE = 'ui';
 
+export interface ReplyGalleryItem {
+  path: string;
+  caption: string;
+  detail: string;
+}
+
 interface CardAlias {
   type: string;
   kind?: string;
@@ -152,6 +158,108 @@ function formatTableRow(cells: string[]): string {
   return '| ' + cells.map((cell: string): string => escapeBarePipes(cell)).join(' | ') + ' |';
 }
 
+function stripOuterBackticks(value: string): string {
+  return value.trim().replace(/^`+|`+$/g, '').trim();
+}
+
+function unescapeAsciiPunctInDest(text: string): string {
+  if (!text.includes('\\')) return text;
+  let out = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length) {
+      const code = text.charCodeAt(i + 1);
+      const isAsciiPunct = (code >= 33 && code <= 47) ||
+        (code >= 58 && code <= 64) ||
+        (code >= 91 && code <= 96) ||
+        (code >= 123 && code <= 126);
+      if (isAsciiPunct) {
+        out += text[i + 1];
+        i++;
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function unwrapMarkdownLinkDestination(text: string): string | null {
+  let openBracket = -1;
+  if (text.startsWith('![')) {
+    openBracket = 1;
+  } else if (text.startsWith('[')) {
+    openBracket = 0;
+  } else {
+    return null;
+  }
+  let depth = 0;
+  let closeBracket = -1;
+  let i = openBracket;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '\\' && i + 1 < text.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === '[') {
+      depth++;
+    } else if (ch === ']') {
+      depth--;
+      if (depth === 0) {
+        closeBracket = i;
+        break;
+      }
+    }
+    i++;
+  }
+  if (closeBracket < 0) return null;
+  const openParen = closeBracket + 1;
+  if (openParen >= text.length || text[openParen] !== '(' || !text.endsWith(')')) {
+    return null;
+  }
+  const inner = text.slice(openParen + 1, text.length - 1).trim();
+  if (inner.length === 0) return '';
+  if (inner.startsWith('<')) {
+    let j = 1;
+    while (j < inner.length) {
+      if (inner[j] === '\\' && j + 1 < inner.length) {
+        j += 2;
+        continue;
+      }
+      if (inner[j] === '>') {
+        return unescapeAsciiPunctInDest(inner.slice(1, j));
+      }
+      j++;
+    }
+    return null;
+  }
+  const last = inner[inner.length - 1];
+  if (last === '"' || last === "'") {
+    let j = inner.length - 2;
+    while (j >= 0) {
+      if (inner[j] === last && (j === 0 || inner[j - 1] !== '\\')) {
+        if (j > 0 && (inner[j - 1] === ' ' || inner[j - 1] === '\t')) {
+          return unescapeAsciiPunctInDest(inner.slice(0, j).trim());
+        }
+        break;
+      }
+      j--;
+    }
+  }
+  return unescapeAsciiPunctInDest(inner);
+}
+
+function extractGalleryPath(cell: string): string {
+  let value = stripOuterBackticks(cell);
+  if (value.length === 0) return '';
+  const unwrapped = unwrapMarkdownLinkDestination(value);
+  if (unwrapped !== null) {
+    value = stripOuterBackticks(unwrapped);
+  }
+  return value.trim();
+}
+
 function closesFence(line: string, sign: string, count: number): boolean {
   let spaces = 0;
   while (spaces < line.length && line[spaces] === ' ') spaces++;
@@ -235,6 +343,25 @@ export class ReplyCard {
   get note(): string | null {
     const value = this.settings.get('note');
     return value !== undefined && value.length > 0 ? value : null;
+  }
+
+  /** Structured gallery entries when `this.type === 'gallery'`; empty for other card types. */
+  galleryItems(): ReplyGalleryItem[] {
+    if (this.type !== 'gallery' || this.rows.length === 0) return [];
+    const items: ReplyGalleryItem[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      const row = this.rows[i];
+      const path = extractGalleryPath(row[0] ?? '');
+      if (path.length === 0) continue;
+      const caption = (row[1] ?? '').trim();
+      const detail = row
+        .slice(2)
+        .map((cell: string): string => cell.trim())
+        .filter((cell: string): boolean => cell.length > 0)
+        .join(' · ');
+      items.push({ path, caption, detail });
+    }
+    return items;
   }
 
   /**

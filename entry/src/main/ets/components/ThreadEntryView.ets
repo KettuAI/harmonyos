@@ -42,6 +42,7 @@ import type {
   WorkflowSuggestionReply,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
+import type { ReplyGalleryLoader } from '../state/ReplyGalleryCache';
 import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
@@ -135,6 +136,8 @@ export struct ThreadEntryView {
   onForkFromEntry: (entryId: string) => void = () => {};
   onEnsureBlob: (hash: string) => void = () => {};
   onOpenLocalLink?: (rawTarget: string) => void;
+  onOpenGalleryImage?: (path: string) => void;
+  galleryLoader?: ReplyGalleryLoader;
   threadRefs?: ThreadRefDirectory;
   onOpenMedia?: (item: MediaItem) => void;
   onOpenSession?: (fullSessionId: string) => void;
@@ -260,7 +263,10 @@ export struct ThreadEntryView {
             language: this.strings.language,
             textSizeIndex: this.textSizeIndex,
             isDark: this.isDark,
+            galleryOnline: this.online,
             onOpenLocalLink: this.onOpenLocalLink,
+            onOpenGalleryImage: this.onOpenGalleryImage,
+            galleryLoader: this.galleryLoader,
           });
           this.Images();
         }.alignItems(HorizontalAlign.Start).onAreaChange((_old: Area, next: Area): void => {
@@ -341,8 +347,11 @@ export struct ThreadEntryView {
           language: this.strings.language,
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
+          galleryOnline: this.online,
           onOpenSession: this.onOpenSession,
           onOpenLocalLink: this.onOpenLocalLink,
+          onOpenGalleryImage: this.onOpenGalleryImage,
+          galleryLoader: this.galleryLoader,
           threadRefs: this.threadRefs,
         });
       } else if (this.row.entries[0].kind === 'user') {
@@ -365,7 +374,10 @@ export struct ThreadEntryView {
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
           streaming: this.row.entries[0].streaming === true,
+          galleryOnline: this.online,
           onOpenLocalLink: this.onOpenLocalLink,
+          onOpenGalleryImage: this.onOpenGalleryImage,
+          galleryLoader: this.galleryLoader,
           threadRefs: this.threadRefs,
         });
         if (this.row.id === this.row.entries[0].id) this.Images();
