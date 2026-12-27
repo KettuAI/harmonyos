@@ -471,6 +471,8 @@ import {
   parseMediaReadResult,
   readMediaWithFallback,
 } from './MediaProtocol';
+import { ReplyGalleryCache } from './ReplyGalleryCache';
+import type { LoadedGalleryImage, ReplyGalleryLoader } from './ReplyGalleryCache';
 import {
   buildFilesCopyParams,
   buildFilesCreateParams,
@@ -1039,6 +1041,7 @@ export class AppStore {
   private gitPanelWatches: Map<string, number> = new Map();
   private hostEventListeners: Set<HostEventListener> = new Set();
   private mediaAvailability: MediaAvailabilityCache | null = null;
+  private replyGalleryCache: ReplyGalleryCache | null = null;
 
   onHostEvent(listener: HostEventListener): HostEventUnsubscribe {
     this.hostEventListeners.add(listener);
@@ -12066,6 +12069,32 @@ export class AppStore {
       offset,
       length,
     );
+  }
+
+  private ensureReplyGalleryCache(): ReplyGalleryCache {
+    if (this.replyGalleryCache === null) {
+      this.replyGalleryCache = new ReplyGalleryCache(
+        (hostId: string, projectPath: string, path: string, sessionId?: string): Promise<MediaReadResult> =>
+          this.readMediaFile(hostId, projectPath, path, sessionId),
+        (svgText: string): Promise<string> => svgToPngDataUrl(svgText),
+      );
+    }
+    return this.replyGalleryCache;
+  }
+
+  galleryLoaderFor(hostId: string, projectPath: string, sessionId?: string): ReplyGalleryLoader | undefined {
+    if (hostId.length === 0) return undefined;
+    return this.ensureReplyGalleryCache().loaderFor(hostId, projectPath, sessionId);
+  }
+
+  peekGalleryImage(
+    hostId: string,
+    projectPath: string,
+    path: string,
+    sessionId?: string,
+  ): LoadedGalleryImage | undefined {
+    if (this.replyGalleryCache === null || hostId.length === 0) return undefined;
+    return this.replyGalleryCache.peek(hostId, projectPath, path, sessionId);
   }
 
   async probeMediaAvailability(

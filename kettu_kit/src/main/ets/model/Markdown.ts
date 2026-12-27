@@ -24,6 +24,7 @@ import {
 import type { MarkdownAlertKind, MathFenceMarker, MediaReference } from './MediaReferences';
 import { sanitizeSessionText } from './SessionSanitizer';
 import { ReplyCard } from './ReplyCard';
+import type { ReplyGalleryItem } from './ReplyCard';
 import type { ThreadRefPart } from './ThreadRefs';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
@@ -47,7 +48,7 @@ export interface MarkdownSpan {
 }
 
 export interface MarkdownBlock {
-  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule' | 'card_note' | 'card_on_computer';
+  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule' | 'card_note' | 'card_on_computer' | 'card_gallery';
   spans: MarkdownSpan[];
   marker?: string;
   level?: number;
@@ -64,6 +65,10 @@ export interface MarkdownBlock {
   unclosed?: boolean;
   mediaOnly?: boolean;
   mediaRefs?: MediaReference[];
+  galleryTitle?: string;
+  galleryItems?: ReplyGalleryItem[];
+  galleryNote?: string;
+  galleryDone?: boolean;
   renderKey?: string;
 }
 
@@ -1035,6 +1040,18 @@ function computeBlockKey(block: MarkdownBlock, index: number): string {
       }
     }
   }
+  if (block.galleryTitle !== undefined) h = hashAppend(h, `gt:${block.galleryTitle}`);
+  if (block.galleryNote !== undefined) h = hashAppend(h, `gn:${block.galleryNote}`);
+  if (block.galleryDone !== undefined) h = hashAppend(h, block.galleryDone ? 'gd1' : 'gd0');
+  if (block.galleryItems !== undefined) {
+    for (let g = 0; g < block.galleryItems.length; g++) {
+      const item = block.galleryItems[g];
+      h = hashAppend(h, `gi${g}`);
+      h = hashAppend(h, item.path);
+      h = hashAppend(h, item.caption);
+      h = hashAppend(h, item.detail);
+    }
+  }
   return `${index}:${block.kind}:${h.toString(36)}`;
 }
 
@@ -1133,8 +1150,31 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
       if (allowReplyCards && fenceInfo.card !== undefined) {
         const done = fenceClosed || !streaming;
         const card = ReplyCard.parse(fenceInfo.card, body.join('\n'), done);
-        const cardMd = card.markdown(false);
         const cardListDepth = fenceInList && activeList !== undefined ? activeList.level + 1 : undefined;
+        if (card.type === 'gallery') {
+          const items = card.galleryItems();
+          if (items.length > 0 || !done) {
+            const galleryBlock: MarkdownBlock = {
+              kind: 'card_gallery',
+              spans: [],
+              galleryItems: items,
+              galleryDone: done,
+            };
+            const galleryTitle = card.settings.get('title');
+            if (galleryTitle !== undefined && galleryTitle.length > 0) {
+              galleryBlock.galleryTitle = galleryTitle;
+            }
+            if (card.note !== null) {
+              galleryBlock.galleryNote = card.note;
+            }
+            if (cardListDepth !== undefined) {
+              galleryBlock.listDepth = cardListDepth;
+            }
+            blocks.push(galleryBlock);
+            continue;
+          }
+        }
+        const cardMd = card.markdown(false);
         if (cardMd.length > 0) {
           const inner = parseMarkdown(cardMd, {
             streaming: !done,
