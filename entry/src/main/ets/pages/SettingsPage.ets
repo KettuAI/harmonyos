@@ -117,6 +117,16 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.30',
+    date: '2026-12',
+    itemsEn: [
+      'Bot deliveries being triaged by a Bot chat stay in progress instead of entering Waiting for you, and the redundant Push & PR action is hidden once a pull request is open (#420).',
+    ],
+    itemsZh: [
+      '正在由 Bot 对话自动分诊的交付不再误标为等待处理，且已有 PR 时隐藏重复的推送并提 PR 按钮（#420）。',
+    ],
+  },
+  {
     version: '0.1.29',
     date: '2026-12',
     itemsEn: [
