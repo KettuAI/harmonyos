@@ -117,19 +117,21 @@ export struct BotSpaceView {
       if (uris.length === 0) return;
       const uri = uris[0];
       const name = attachmentName(uri);
+      const hostId: string = this.hostId;
+      const botId: string = this.bot.id;
       this.uploading = true;
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       let bytes = new Uint8Array(0);
       try {
-        const stat = fileIo.statSync(file.fd);
+        const stat: fileIo.Stat = await fileIo.stat(file.fd);
         const cap = Math.min(stat.size, 8 * 1024 * 1024);
         const buf = new ArrayBuffer(cap);
-        const readLen = fileIo.readSync(file.fd, buf);
+        const readLen: number = await fileIo.read(file.fd, buf);
         bytes = new Uint8Array(buf, 0, readLen);
       } finally {
-        fileIo.closeSync(file);
+        await fileIo.close(file);
       }
-      await this.store.botSpaceAdd(this.hostId, this.bot.id, name, bytes);
+      await this.store.botSpaceAdd(hostId, botId, name, bytes);
       this.store.showToast(botV2Strings(this.lang).uploadedFileToast.replace('{name}', name), '', undefined, 'upload');
       await this.reloadSpace();
     } catch (error) {

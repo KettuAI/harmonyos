@@ -1034,6 +1034,7 @@ export struct InstalledThemesSection {
   @State private importJsonText: string = '';
   @State private importZipBase64: string = '';
   @State private importZipBytes: number = 0;
+  @State private pickingFile: boolean = false;
   @State private importBusy: boolean = false;
   @State private importError: string = '';
 
@@ -1287,6 +1288,8 @@ export struct InstalledThemesSection {
   }
 
   private async pickThemeFile(): Promise<void> {
+    if (this.pickingFile || this.importBusy) return;
+    this.pickingFile = true;
     this.importError = '';
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
@@ -1295,16 +1298,17 @@ export struct InstalledThemesSection {
       const uri = uris[0];
       const name = attachmentName(uri);
       const lower = name.toLowerCase();
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
-        const stat = fileIo.statSync(file.fd);
+        const stat: fileIo.Stat = await fileIo.stat(file.fd);
         if (lower.endsWith('.zip')) {
           if (stat.size > THEME_PACKAGE_MAX_BYTES) {
             this.importError = 'Theme package exceeds the 20 MB limit.';
             return;
           }
           const buf = new ArrayBuffer(stat.size);
-          const len = fileIo.readSync(file.fd, buf);
+          const len: number = await fileIo.read(file.fd, buf);
+          if (!this.importSheetOpen) return;
           const bytes = new Uint8Array(buf, 0, len);
           this.importFileName = name;
           this.importZipBase64 = encodeBase64(bytes);
@@ -1316,7 +1320,8 @@ export struct InstalledThemesSection {
             return;
           }
           const buf = new ArrayBuffer(stat.size);
-          const len = fileIo.readSync(file.fd, buf);
+          const len: number = await fileIo.read(file.fd, buf);
+          if (!this.importSheetOpen) return;
           const decoder = util.TextDecoder.create('utf-8');
           const text = decoder.decodeToString(new Uint8Array(buf, 0, len));
           this.importFileName = name.length > 0 ? name : 'custom-theme.json';
@@ -1325,15 +1330,17 @@ export struct InstalledThemesSection {
           this.importZipBytes = 0;
         }
       } finally {
-        fileIo.closeSync(file);
+        await fileIo.close(file);
       }
     } catch (err) {
       this.importError = err instanceof Error ? err.message : String(err);
+    } finally {
+      this.pickingFile = false;
     }
   }
 
   private async submitImport(): Promise<void> {
-    if (this.importBusy) return;
+    if (this.pickingFile || this.importBusy) return;
     this.importError = '';
     this.importBusy = true;
     try {
@@ -1658,6 +1665,7 @@ export struct InstalledThemesSection {
       .height(42)
       .borderRadius(12)
       .backgroundColor(this.palette.controlTint)
+      .enabled(!this.pickingFile && !this.importBusy)
       .onClick((): void => { void this.pickThemeFile(); });
 
       if (this.importZipBase64.length > 0) {
@@ -1681,6 +1689,7 @@ export struct InstalledThemesSection {
         })
           .width('100%')
           .height(150)
+          .enabled(!this.pickingFile)
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontFamily(MONO_FONT_FAMILY)
           .fontColor(this.palette.ink)
@@ -1717,7 +1726,8 @@ export struct InstalledThemesSection {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.onFill)
           .backgroundColor(this.palette.control)
-          .enabled(!this.importBusy && (this.importZipBase64.length > 0 || this.importJsonText.trim().length > 0))
+          .enabled(!this.pickingFile && !this.importBusy &&
+            (this.importZipBase64.length > 0 || this.importJsonText.trim().length > 0))
           .onClick((): void => { void this.submitImport(); });
       }
       .width('100%');
@@ -2162,6 +2172,7 @@ export struct InstalledThemesSection {
           .borderRadius(14)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
+          .enabled(!this.pickingFile)
           .onClick((): void => {
             this.importError = '';
             this.importZipBase64 = '';
