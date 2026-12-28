@@ -6,10 +6,10 @@
 
 ## 如何开始
 
-1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（较大功能或架构改动请先开 Issue 讨论确认）。
+1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（改动超过 50 行且没有对应 Issue 时，请先开 Issue 并等待 `ready` 标签）。
 2. 在对应 Issue 下留言认领，避免重复开发。
 3. Fork 本仓库，从 **`dev`** 分支切出开发分支，完成后向 **`dev`** 提交 Pull Request（请勿直接提向 `main`），PR 标题遵循英文 Conventional Commits 1.0.0。
-4. **签署 CLA**：首次提 PR 时请按 PR 下的机器人指引签署 [KettuAI 贡献者许可协议（CLA）](https://github.com/KettuAI/.github/blob/main/CLA.md)。
+4. **签署 CLA**：PR 的每位作者都必须先签署 [KettuAI 贡献者许可协议（CLA）](https://github.com/KettuAI/.github/blob/main/CLA.md) 才能合并。阅读后，在你的 PR 下评论这句完整的英文即可：`I have read the CLA Document and I hereby sign the CLA`。每个仓库签一次，协议更新版本后需要重签。
 5. **维护者审核**：所有 PR 均须通过检查并获得 `@Amigoer` Review 批准后以 Squash Merge 合入 `dev`。
 6. 请遵守 [KettuAI 行为准则](https://github.com/KettuAI/.github/blob/main/CODE_OF_CONDUCT.md)，安全漏洞请按 [SECURITY.md](./SECURITY.md) 私下报告。
 
@@ -19,6 +19,18 @@
 
 1. **涉及 UI 改动：必须附上修改前后的对比截图（或短录屏）**（如适用，需包含浅色与深色主题）。未提供前后对比视觉材料的 UI PR 无法进行评审。
 2. **涉及逻辑或行为改动：必须写清楚具体是怎么做的**——说明问题根因或需求背景、**核心实现思路**、影响范围以及**端到端实际验证结果**。
+
+### PR 如何评审
+
+1. **自动检查**：CLA、目标分支与标题、PR 描述、关联的 Issue，以及 CI。来自 Fork 的运行需要维护者先放行。
+2. **初审**：自动评审会在 PR 下留言，请逐条修改或回复；它不决定 PR 能否合并。
+3. **批准**：需要维护者（`@Amigoer`）的一个批准。欢迎其他社区成员参与评审，意见会作为参考，但不计入批准。涉及工作流、依赖、签名与更新、权限、远程访问和许可证的改动，始终由维护者批准。
+
+CLA 已签署、检查全部通过、评审对话全部解决并获得批准后，PR 才会合并。
+
+- **每人在本仓库最多同时开放 5 个 PR**，请先完成或关闭已有的再提新的。
+- **评审意见 14 天没有回应**，PR 会被关闭；准备好继续时可以重新打开。
+- **成为评审者**：合并约 10 个高质量 PR 后，可能会受邀协助分拣 Issue 和参与评审；长期可靠的成员可能获得批准权限。
 
 ## 对照参考仓库
 
