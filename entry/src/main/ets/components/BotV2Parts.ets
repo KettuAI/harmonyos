@@ -8,6 +8,7 @@ import { fileIo, picker } from '@kit.CoreFileKit';
 import {
   botDeliveryAwaitsChoice,
   botDeliveryCanHold,
+  botDeliveryHasPr,
   botDeliveryIsUnfinished,
   decodeBase64Url,
 } from '@kettu/kit';
@@ -440,16 +441,18 @@ export struct BotDeliveryDetailBlock {
             .width('100%');
         }
         Row({ space: 8 }) {
-          Button(this.s().pushAndPr)
-            .layoutWeight(1)
-            .height(36)
-            .fontSize(scaledFont(13, this.textSizeIndex))
-            .fontWeight(FontWeight.Medium)
-            .fontColor(this.palette.primaryInk)
-            .backgroundColor(this.palette.primaryBg)
-            .borderRadius(10)
-            .enabled(!this.busy && !this.disabledState)
-            .onClick((): void => this.onAction('push_pr'));
+          if (!botDeliveryHasPr(this.delivery)) {
+            Button(this.s().pushAndPr)
+              .layoutWeight(1)
+              .height(36)
+              .fontSize(scaledFont(13, this.textSizeIndex))
+              .fontWeight(FontWeight.Medium)
+              .fontColor(this.palette.primaryInk)
+              .backgroundColor(this.palette.primaryBg)
+              .borderRadius(10)
+              .enabled(!this.busy && !this.disabledState)
+              .onClick((): void => this.onAction('push_pr'));
+          }
           Button(this.s().merge)
             .layoutWeight(1)
             .height(36)
