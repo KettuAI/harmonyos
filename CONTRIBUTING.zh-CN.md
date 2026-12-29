@@ -6,19 +6,34 @@
 
 ## 如何开始
 
-1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（较大功能或架构改动请先开 Issue 讨论确认）。
+1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（改动超过 50 行且没有对应 Issue 时，请先开 Issue 并等待 `ready` 标签）。
 2. 在对应 Issue 下留言认领，避免重复开发。
 3. Fork 本仓库，从 **`dev`** 分支切出开发分支，完成后向 **`dev`** 提交 Pull Request（请勿直接提向 `main`），PR 标题遵循英文 Conventional Commits 1.0.0。
-4. **签署 CLA**：首次提 PR 时请按 PR 下的机器人指引签署 [KettuAI 贡献者许可协议（CLA）](https://github.com/KettuAI/.github/blob/main/CLA.md)。
-5. **维护者审核**：所有 PR 均须通过检查并获得 `@Amigoer` Review 批准后以 Squash Merge 合入 `dev`。
+4. **签署 CLA**：PR 的每位作者都必须先签署 [KettuAI 贡献者许可协议（CLA）](https://github.com/KettuAI/.github/blob/main/CLA.md) 才能合并。阅读后，在你的 PR 下评论这句完整的英文即可：`I have read the CLA Document and I hereby sign the CLA`。每个仓库签一次，协议更新版本后需要重签。
+5. **评审与合并**：来自 Fork 的 CI 需要维护者先放行。按[下文](#pr-如何评审)评审通过后，以 Squash Merge 合入 `dev`；之后推送的新提交会重新评审。
 6. 请遵守 [KettuAI 行为准则](https://github.com/KettuAI/.github/blob/main/CODE_OF_CONDUCT.md)，安全漏洞请按 [SECURITY.md](./SECURITY.md) 私下报告。
 
 ### PR 评审硬性要求（社区 PR 必填）
 
-所有社区及外部 PR 在合并到 `dev` 或 `main` 之前，均须经过维护者（`@Amigoer`）评审同意。为方便直接按端到端效果高效评审，提交 PR 时必须满足以下两点：
+为方便直接按端到端效果高效评审，提交 PR 时必须满足以下两点：
 
-1. **涉及 UI 改动：必须附上修改前后的对比截图（或短录屏）**（如适用，需包含浅色与深色主题）。未提供前后对比视觉材料的 UI PR 无法进行评审。
+1. **涉及 UI 改动：必须附上修改前后的对比截图（或短录屏）**（如适用，需包含浅色与深色主题）。PR Guard 会检查是否有两张图片或一段录屏。如果改了界面代码，但用户看不到任何变化，请改写一行 `No visual change: <原因>`，评审时会核对。
 2. **涉及逻辑或行为改动：必须写清楚具体是怎么做的**——说明问题根因或需求背景、**核心实现思路**、影响范围以及**端到端实际验证结果**。
+
+### PR 如何评审
+
+1. **自动检查**：CLA、目标分支与标题、PR 描述、关联的 Issue、界面前后对比图，以及 CI。
+2. **两份评审都同意**：每份评审都会通读整个改动，只有一个人批准不能合并。目前两份都由项目的自动评审完成，社区评审者加入后逐步由他们接手。请逐条修改或回复评审意见。
+3. **由谁决定合并**：
+   - **涉及界面的改动**：还需要维护者（`@Amigoer`）对照前后对比图亲自审核。
+   - **涉及工作流、依赖、签名与更新、权限、远程访问和许可证的改动**：还需要维护者批准。
+   - **其他改动**，例如用户看不到界面变化的 Bug 修复或已批准的功能：两份评审都同意且 CI 通过后即可合并。
+
+CLA 已签署、检查全部通过、评审对话全部解决后，PR 才会合并。PR 只合入 `dev`；合入 `main` 和发版只由维护者操作。
+
+- **每人在本仓库最多同时开放 5 个 PR**，请先完成或关闭已有的再提新的。
+- **评审意见 14 天没有回应**，PR 会被关闭；准备好继续时可以重新打开。
+- **成为评审者**：合并约 10 个高质量 PR 后，维护者可能会邀请你。评审者的批准算作两份评审中的一份（自己的 PR 除外）；推送新提交后需要重新批准。
 
 ## 对照参考仓库
 

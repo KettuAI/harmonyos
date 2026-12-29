@@ -117,6 +117,16 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.31',
+    date: '2026-12',
+    itemsEn: [
+      'Legacy persisted background-ended notices are hidden from conversation threads instead of rendering as notice boxes (#480).',
+    ],
+    itemsZh: [
+      '历史对话中旧版后台结束通知行不再渲染为通知卡片（#480）。',
+    ],
+  },
+  {
     version: '0.1.30',
     date: '2026-12',
     itemsEn: [

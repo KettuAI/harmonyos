@@ -1995,8 +1995,15 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     return { id, kind: 'plan', createdAt, planSteps: planSteps(raw.items) };
   }
   if (raw.kind === 'notice') {
-    return { id, kind: 'notice', createdAt, text: [text(raw.title), text(raw.description)].filter(Boolean).join('\n'),
-      severity: raw.severity === 'warning' || raw.severity === 'error' ? raw.severity : 'info' };
+    const entry: ThreadEntry = {
+      id,
+      kind: 'notice',
+      createdAt,
+      text: [text(raw.title), text(raw.description)].filter(Boolean).join('\n'),
+      severity: raw.severity === 'warning' || raw.severity === 'error' ? raw.severity : 'info',
+    };
+    if (raw.backgroundEnded === true) entry.backgroundEnded = true;
+    return entry;
   }
   if (raw.kind === 'compaction') {
     const rawStatus = text(raw.status);
