@@ -773,6 +773,7 @@ export interface ThreadEntry {
   durationMs?: number;
   turnUsed?: number;
   severity?: 'info' | 'warning' | 'error';
+  backgroundEnded?: boolean;
   images?: string[];
   imageBlobs?: ImageBlobRef[];
   attachments?: AttachmentRecord[];

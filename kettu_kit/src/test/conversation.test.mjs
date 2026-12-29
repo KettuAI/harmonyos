@@ -147,3 +147,14 @@ test('single-choice questions keep custom text exclusive and multi-choice questi
   assert.deepEqual(writeQuestionText({ question: 0, choices: [1] }, 'Custom answer', true),
     { question: 0, choices: [1], text: 'Custom answer' });
 });
+
+test('legacy background-ended notices stay hidden while keeping surrounding work separated', () => {
+  const rows = new ConversationRows();
+  const result = rows.build([
+    { id: 't1', kind: 'tool', tool: { category: 'execute', status: 'done' } },
+    { id: 'bg', kind: 'notice', severity: 'info', text: 'Background task ended', backgroundEnded: true },
+    { id: 't2', kind: 'tool', tool: { category: 'execute', status: 'done' } },
+    { id: 'n1', kind: 'notice', severity: 'warning', text: 'Keep visible' },
+  ]);
+  assert.deepEqual(result.map(row => row.id), ['work:t1', 'work:t2', 'n1']);
+});
