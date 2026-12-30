@@ -41,7 +41,7 @@ import {
   AGENT_DOT_COLORS,
   buildAgentInboxAnswerParams, buildAgentInboxArchiveReportsParams, buildAgentInboxIdParams,
   buildAgentInboxLaterParams, buildAgentInboxListParams, buildAgentInboxMarkReadParams, commandOfInput,
-  DEFAULT_WORKTREE_BRANCH_TEMPLATE, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
+  DEFAULT_WORKTREE_BRANCH_TEMPLATE, effectiveContextLimit, effectiveContextSize, emptyReplies, encodeProjectIcon, parseAgentInboxChangedEvent, parseAgentInboxCountResult,
   parseAgentInboxItemResult, parseAgentInboxListResult, parseBotGroupsState, parseContainerPinScope,
   parseHostAttentionEvent, parsePermissionRisk, parseProjectIcon, parseSessionPinScope,
   permissionCommandOf,
@@ -751,6 +751,11 @@ function mapSessionUsage(value: unknown): SessionUsage | undefined {
   if (raw === undefined) return undefined;
   const used = Math.max(0, Math.round(number(raw.used)));
   const size = Math.max(0, Math.round(number(raw.size)));
+  const rawCompact = optionalNumber(raw.autoCompactWindow);
+  const roundedCompact = rawCompact !== undefined && rawCompact > 0 ? Math.round(rawCompact) : undefined;
+  const autoCompactWindow = roundedCompact !== undefined && (size === 0 || roundedCompact < size)
+    ? roundedCompact
+    : undefined;
   const pending = raw.pending === true ? true : undefined;
   const rawCost = optionalObject(raw.cost);
   let cost: SessionCost | undefined;
@@ -761,8 +766,11 @@ function mapSessionUsage(value: unknown): SessionUsage | undefined {
   }
   const tokens = mapTokenTotals(raw.tokens);
   const cache = mapPromptCache(raw.cache);
-  if (size <= 0 && pending !== true && tokens === undefined && cache === undefined && cost === undefined) return undefined;
+  if (size <= 0 && autoCompactWindow === undefined && pending !== true && tokens === undefined && cache === undefined && cost === undefined) {
+    return undefined;
+  }
   const result: SessionUsage = { used, size };
+  if (autoCompactWindow !== undefined) result.autoCompactWindow = autoCompactWindow;
   if (pending === true) result.pending = true;
   if (cost !== undefined) result.cost = cost;
   if (tokens !== undefined) result.tokens = tokens;
@@ -5572,7 +5580,7 @@ export class LiveSessions {
     const config = configOptions(raw.session.config);
     const sessionUsage = mapSessionUsage(raw.session.usage);
     const used = sessionUsage?.used ?? 0;
-    const size = sessionUsage?.size ?? 0;
+    const limit = effectiveContextSize(sessionUsage);
     const turnStartUsed = raw.session.turnStartUsed;
     const rawOrigin = text(raw.session.origin);
     const origin: SessionOrigin | undefined =
@@ -5608,7 +5616,7 @@ export class LiveSessions {
       origin, parentId, subagentCanCancel, subagentDescription, subagentModel, subagentEffort, subagentSwarmModel,
       startedAt: number(raw.session.turnStartedAt) || undefined, planOwnTurn: planIsOfLatestTurn(raw.entries),
       tokensUsed: typeof turnStartUsed === 'number' && used >= turnStartUsed ? used - turnStartUsed : undefined,
-      contextPercent: size > 0 ? Math.min(100, Math.max(0, used * 100 / size)) : undefined,
+      contextPercent: limit > 0 ? Math.min(100, Math.max(0, used * 100 / limit)) : undefined,
       usage: sessionUsage,
       speed: mapOutputSpeed(raw.session.speed),
       lastRequest: mapLastRequest(raw.session.lastRequest),
@@ -5752,7 +5760,7 @@ export class LiveSessions {
         ? status : undefined;
     const needsYou = pendingRequestCount > 0 || raw.attention === 'permission' || status === 'awaiting_permission' || status === 'auth_required';
     const usage = raw.usage === undefined || raw.usage === null ? {} : object(raw.usage);
-    const limit = number(usage.size);
+    const limit = effectiveContextLimit(number(usage.size), optionalNumber(usage.autoCompactWindow));
     const cache = mapPromptCache(raw.cache ?? usage.cache);
     const rawOrigin = text(raw.origin);
     const origin: SessionOrigin | undefined =
