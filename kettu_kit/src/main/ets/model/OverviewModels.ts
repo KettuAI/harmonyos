@@ -5,7 +5,7 @@
 import type { PlanStep, SessionSummary } from './DomainModels';
 import type { HomeChild, HomeNode } from './HomeTree';
 import { summarizeSessionReply } from './SessionSanitizer';
-import { workflowLocaleName, workflowStepName } from './WorkflowModels';
+import { actionableTaskNeeds, workflowLocaleName, workflowStepName } from './WorkflowModels';
 import type { StepState, TaskSummary, TaskViewSummary } from './WorkflowModels';
 
 export interface SessionOutputArtifact {
@@ -84,6 +84,7 @@ export function classifyOverviewNode(node: HomeNode): OverviewState | undefined 
   if (node.kind === 'task' && node.task !== undefined) {
     const task = node.task;
     if (task.archivedAt !== undefined) return undefined;
+    if (task.status === 'cancelled') return undefined;
     if (task.status !== 'running') return task.unread ? 'ready' : undefined;
     if (task.error) return 'stopped';
     if (node.needsYou) return 'you';
@@ -233,7 +234,7 @@ export function buildOverviewFacts(input: OverviewFactsInput): OverviewFacts {
       steps.push({
         id: step.id,
         name: workflowStepName(view, step, input.locale),
-        look: stepLookFromStepState(step.state),
+        look: stepLookFromStepState(step.heldByUser !== undefined ? 'waiting' : step.state),
         agentId: step.agentId,
         startedAt: step.startedAt,
         endedAt: step.endedAt,
@@ -261,14 +262,15 @@ export function buildOverviewFacts(input: OverviewFactsInput): OverviewFacts {
       const found = steps.find((s: OverviewStep): boolean => s.id === id);
       return found !== undefined ? found.name : id;
     };
+    const actionable = view !== undefined ? actionableTaskNeeds(view) : [];
     let now = front?.name ?? (zh ? '运行中' : 'Working');
     let waitsOn: string | undefined = undefined;
     if (task.status !== 'running') {
       now = task.status === 'done'
         ? (zh ? '已完成' : 'Done')
-        : (task.status === 'dropped' ? (zh ? '不值得做' : 'Not worth doing') : (zh ? '已取消' : 'Cancelled'));
+        : (task.status === 'dropped' ? (zh ? '不值得做' : 'Not worth doing') : (zh ? '已停止' : 'Stopped'));
     } else if (row.state === 'you') {
-      const lastNeed = view !== undefined && view.needs.length > 0 ? view.needs[view.needs.length - 1] : undefined;
+      const lastNeed = actionable.length > 0 ? actionable[actionable.length - 1] : undefined;
       if (lastNeed?.kind === 'review') {
         const sn = stepNameFor(lastNeed.stepId);
         now = zh ? `${sn} 正在等你审阅` : `${sn} is waiting for your review`;
@@ -288,7 +290,7 @@ export function buildOverviewFacts(input: OverviewFactsInput): OverviewFacts {
         now = zh ? '等待你处理' : 'Waiting for you';
       }
     } else if (row.state === 'stopped') {
-      const lastNeed = view !== undefined && view.needs.length > 0 ? view.needs[view.needs.length - 1] : undefined;
+      const lastNeed = actionable.length > 0 ? actionable[actionable.length - 1] : undefined;
       if (lastNeed?.kind === 'stuck') {
         const sn = stepNameFor(lastNeed.stepId);
         now = zh ? `${sn} 卡住了` : `${sn} is stuck`;

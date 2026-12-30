@@ -51,6 +51,7 @@ import type {
   SessionStatus,
   SessionSummary,
   SessionThread,
+  StepHoldBarKind,
   SuggestionHoldToken,
 } from '@kettu/kit';
 import type { ActiveDraft } from '../state/AppStore';
@@ -78,6 +79,7 @@ import type { ProjectIcon } from '@kettu/kit';
 import { ModelNameLine, OnlineMark } from './ComposerParts';
 import { ProjectIconMark } from './ProjectIconMark';
 import { ComposerQueue } from './ComposerQueue';
+import { StepHoldRow } from './StepHoldRow';
 import { ConnectionMark } from './ConnectionMark';
 import { ContextPie, LimitRing } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
@@ -148,6 +150,10 @@ export struct ComposerBar {
   @Prop officialDisabled: boolean = false;
   @Prop hasUsableProvider: boolean = false;
   @Prop reduceMotion: boolean = false;
+  @Prop stepHoldKind: StepHoldBarKind | '' = '';
+  @Prop stepHoldStepName: string = '';
+  @Prop stepHoldCanReturn: boolean = false;
+  @Prop stepHoldBusy: boolean = false;
   @State submitting: boolean = false;
   @State editorFocused: boolean = false;
   @State suggestionRevision: number = 0;
@@ -177,6 +183,9 @@ export struct ComposerBar {
   onResume: () => Promise<void> = async () => {};
   onCardToggle: (kind: ComposerCardKind) => void = () => {};
   onOpenInfo: () => void = () => {};
+  onStepKeepGoing: () => void = () => {};
+  onStepStopWorkflow: () => void = () => {};
+  onStepReturnToOrigin: () => void = () => {};
   @Prop suppressLimitTab: boolean = false;
   @State private summarizeBeforeColdSend: boolean = false;
   onCompactBeforeSend: () => Promise<void> = async () => {};
@@ -904,13 +913,34 @@ export struct ComposerBar {
           this.SwitchAgentTab();
         }
         .width('100%')
-        .padding({ left: 16, right: 16 });
+        .padding({ left: 16, right: 16, bottom: this.stepHoldKind !== '' ? 6 : 0 });
       } else if (this.limitReached && !this.running() && this.online && !this.suppressLimitTab) {
         Column() {
           this.LimitSwitchTab();
         }
         .width('100%')
-        .padding({ left: 16, right: 16 });
+        .padding({ left: 16, right: 16, bottom: this.stepHoldKind !== '' ? 6 : 0 });
+      }
+
+      // Workflow step hold / stopped row tucked directly above the composer tray
+      if (this.stepHoldKind !== '') {
+        Column() {
+          StepHoldRow({
+            kind: this.stepHoldKind as StepHoldBarKind,
+            stepName: this.stepHoldStepName,
+            canReturnToOrigin: this.stepHoldCanReturn,
+            busy: this.stepHoldBusy,
+            online: this.online,
+            palette: this.palette,
+            lang: this.strings.language,
+            textSizeIndex: this.textSizeIndex,
+            onKeepGoing: (): void => this.onStepKeepGoing(),
+            onStopWorkflow: (): void => this.onStepStopWorkflow(),
+            onReturnToOrigin: (): void => this.onStepReturnToOrigin(),
+          });
+        }
+        .width('100%')
+        .zIndex(0);
       }
 
       // Composer tray + card
@@ -1286,6 +1316,7 @@ export struct ComposerBar {
       .padding({ left: TRAY_PADDING_VP, right: TRAY_PADDING_VP, bottom: 2 })
       .borderRadius(30)
       .backgroundColor(this.palette.tray)
+      .zIndex(1)
       .onAreaChange((_old: Area, next: Area): void => {
         this.composerY = Number(next.globalPosition.y);
         this.measure();

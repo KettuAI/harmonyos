@@ -11,6 +11,7 @@ import {
   rawSessionIdOf,
   resumeCommandOf,
   startedTaskSteps,
+  taskRingStatesKey,
   waitingOnBackgroundText,
   workflowLocaleName,
   workflowStepName,
@@ -32,6 +33,7 @@ import { BackgroundWait } from './BackgroundWait';
 import type { ThemePalette } from '../theme/Palette';
 import { needsYouWords, projectStrings } from '../theme/ProjectStrings';
 import type { AppLanguage, KettuStrings } from '../theme/Strings';
+import { workflowCopy } from '../theme/WorkflowStrings';
 import { KettuType, MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { AgentBubble } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
@@ -122,11 +124,7 @@ function prColor(pr: PullRequestRef, palette: ThemePalette): string {
 }
 
 function stepStatesKey(steps: TaskStepSummary[]): string {
-  const parts: string[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    parts.push(steps[i].state);
-  }
-  return parts.join(',');
+  return taskRingStatesKey(steps);
 }
 
 /** Compact fingerprint of a HomeNode so ForEach refreshes when host data updates while keeping fold state stable. */
@@ -134,7 +132,7 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
   const childParts: string[] = [];
   for (let i = 0; i < node.children.length; i++) {
     const c = node.children[i];
-    const stepState = c.step !== undefined ? `${c.step.state}:${c.step.rounds}:${c.step.endedAt ?? 0}` : '';
+    const stepState = c.step !== undefined ? `${c.step.state}:${c.step.heldByUser ?? ''}:${c.step.rounds}:${c.step.endedAt ?? 0}` : '';
     const sessState = c.session !== undefined ? `${c.session.phase}:${c.session.updatedAt}:${c.session.pendingRequestCount}` : '';
     childParts.push(`${c.id}=${stepState}/${sessState}/${c.placeLast ? 1 : 0}`);
   }
@@ -150,7 +148,7 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
 }
 
 interface ChildRenderState {
-  kind: 'asks' | 'running' | 'background' | 'done' | 'failed' | 'waiting' | 'needs_you';
+  kind: 'asks' | 'running' | 'background' | 'done' | 'failed' | 'waiting' | 'needs_you' | 'stopped';
   since?: number;
   tookMs?: number;
   needLabel?: string;
@@ -181,6 +179,15 @@ function resolveChildState(
   }
   if (child.kind === 'step' && child.step !== undefined) {
     const step = child.step;
+    if (node.task?.status === 'cancelled') {
+      if (step.state === 'done') {
+        return { kind: 'done', tookMs: computeStepDurationMs(step, view) };
+      }
+      return { kind: 'stopped' };
+    }
+    if (step.heldByUser !== undefined) {
+      return { kind: 'waiting' };
+    }
     const latest = latestStepRound(step.id, view);
     if ((child.session !== undefined && (child.session.phase === 'needs_you' || child.session.pendingRequestCount > 0)) ||
       latest?.asking === true) {
@@ -481,6 +488,12 @@ export struct HomeTreeChildRow {
           .fontSize(scaledFont(13, this.store.textSizeIndex))
           .fontColor(this.palette.warning)
           .maxLines(1);
+      } else if (resolveChildState(this.child, this.node, this.taskView(), this.strings).kind === 'stopped') {
+        KettuIcon({ icon: 'stop-circle', iconSize: 13, tint: this.palette.faint });
+        Text(workflowCopy(this.strings.language).statusCancelled)
+          .fontSize(scaledFont(13, this.store.textSizeIndex))
+          .fontColor(this.palette.ink3)
+          .maxLines(1);
       } else {
         KettuIcon({ icon: 'timer', iconSize: 13, tint: this.palette.faint });
         Text(this.strings.taskWaiting)
@@ -524,9 +537,11 @@ export struct HomeTaskNodeCard {
   }
 
   private childAsks(): boolean {
+    const cancelled = this.task().status === 'cancelled';
     for (let i = 0; i < this.node.children.length; i++) {
       const c = this.node.children[i];
-      if (c.kind === 'step' && c.step !== undefined && c.step.state === 'needs_you') return true;
+      if (cancelled && c.kind === 'step') continue;
+      if (c.kind === 'step' && c.step !== undefined && c.step.state === 'needs_you' && c.step.heldByUser === undefined) return true;
       if (c.waits) return true;
     }
     return false;
@@ -802,7 +817,7 @@ export struct HomeTaskNodeCard {
               nowMs: this.nowMs,
               onSelectSession: this.onSelectSession,
             });
-          }, (child: HomeChild) => `${child.id}:${child.step?.state ?? ''}:${child.step?.rounds ?? 0}:${child.step?.endedAt ?? 0}:${child.session?.phase ?? ''}:${child.session?.updatedAt ?? 0}:${child.placeLast ? 1 : 0}`);
+          }, (child: HomeChild) => `${child.id}:${child.step?.state ?? ''}:${child.step?.heldByUser ?? ''}:${child.step?.rounds ?? 0}:${child.step?.endedAt ?? 0}:${child.session?.phase ?? ''}:${child.session?.updatedAt ?? 0}:${child.placeLast ? 1 : 0}`);
         }
         .width('100%')
         .padding({ bottom: 6 });

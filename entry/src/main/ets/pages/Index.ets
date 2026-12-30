@@ -77,6 +77,23 @@ import {
   PIN_DEMO_MAC_ID,
   PIN_DEMO_RELEASE_SESSION_ID,
 } from '../state/DemoHostResponder';
+import {
+  WF_DEMO_ORIGIN_DELIVERY_ONLY,
+  WF_DEMO_ORIGIN_HELD,
+  WF_DEMO_ORIGIN_RUNNING,
+  WF_DEMO_ORIGIN_STOPPED,
+  WF_DEMO_ORIGIN_STOPPED_EMPTY,
+  WF_DEMO_ORIGIN_TALKING,
+  WF_DEMO_STEP_HELD_BUSY,
+  WF_DEMO_STEP_HELD_QUEUED,
+  WF_DEMO_STEP_HELD_STOPPED,
+  WF_DEMO_STEP_HELD_TALKING,
+  WF_DEMO_STEP_STOPPED,
+  WF_DEMO_STEP_STOPPED_NO_ORIGIN,
+  WF_DEMO_STEP_STUCK,
+  WF_DEMO_TASK_HELD_STOPPED,
+  WF_DEMO_TASK_STUCK,
+} from '../state/WorkflowStopDemoFixtures';
 import { AppStore, resolveLanguage } from '../state/AppStore';
 import type { AppTurnCompletedEvent, HostEventUnsubscribe } from '../state/AppStore';
 import { deviceCache } from '../state/DeviceCacheStore';
@@ -1203,6 +1220,42 @@ struct Index {
     }
   }
 
+  /** Returns from a workflow step session to its originating conversation: pops back when present on stack, otherwise opens it. */
+  private returnToOriginSession(fullOriginSessionId: string): void {
+    if (fullOriginSessionId.length === 0) return;
+    this.activeBotHostId = '';
+    this.activeBotId = '';
+    this.sidebarOpenCompact = false;
+    this.phoneWorkbenchOpen = false;
+    if (this.isSplitLayout()) {
+      this.navStack = [];
+      this.currentTab = 0;
+      backSteps.tab = 0;
+      void this.store.openSession(fullOriginSessionId);
+      return;
+    }
+    for (let i = this.navStack.length - 1; i >= 0; i--) {
+      const r = this.navStack[i];
+      if (r.kind === 'session' && r.sessionId === fullOriginSessionId) {
+        this.navStack = this.navStack.slice(0, i + 1);
+        void this.store.openSession(fullOriginSessionId);
+        return;
+      }
+    }
+    this.openSessionInStack(fullOriginSessionId);
+  }
+
+  /** Opens a session and opens its Changes workbench panel (for stopped workflow View changes). */
+  private openSessionChanges(fullSessionId: string): void {
+    if (fullSessionId.length === 0) return;
+    if (this.store.activeSessionId !== fullSessionId) {
+      this.openSessionInStack(fullSessionId);
+    }
+    setTimeout((): void => {
+      this.openSessionWorkbench('changes');
+    }, 120);
+  }
+
   private currentExternalTab(): ExternalNavTab {
     if (this.currentTab === 1) return 'artifacts';
     if (this.currentTab === 2) return 'routines';
@@ -1874,6 +1927,76 @@ struct Index {
       setTimeout((): void => this.openSessionWorkbenchTarget({ kind: 'board' }), 260);
       return;
     }
+    if (route === 'wf_step_stopped') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_HELD, WF_DEMO_STEP_HELD_STOPPED);
+      return;
+    }
+    if (route === 'wf_step_stopped_queued') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_HELD, WF_DEMO_STEP_HELD_QUEUED);
+      return;
+    }
+    if (route === 'wf_step_talking') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_TALKING, WF_DEMO_STEP_HELD_TALKING);
+      return;
+    }
+    if (route === 'wf_step_running_held') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_HELD, WF_DEMO_STEP_HELD_BUSY);
+      return;
+    }
+    if (route === 'wf_step_workflow_stopped') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_STOPPED, WF_DEMO_STEP_STOPPED);
+      return;
+    }
+    if (route === 'wf_step_workflow_stopped_no_origin') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_STEP_STOPPED_NO_ORIGIN}`);
+      return;
+    }
+    if (route === 'wf_step_stuck') {
+      this.openStepDemoRoute(WF_DEMO_ORIGIN_RUNNING, WF_DEMO_STEP_STUCK);
+      return;
+    }
+    if (route === 'wf_origin_running') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_ORIGIN_RUNNING}`);
+      return;
+    }
+    if (route === 'wf_origin_held') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_ORIGIN_HELD}`);
+      return;
+    }
+    if (route === 'wf_origin_stopped') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_ORIGIN_STOPPED}`);
+      return;
+    }
+    if (route === 'wf_origin_stopped_empty') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_ORIGIN_STOPPED_EMPTY}`);
+      return;
+    }
+    if (route === 'wf_origin_delivery_only') {
+      this.openSessionInStack(`${DEMO_MAC_HOST_ID}/${WF_DEMO_ORIGIN_DELIVERY_ONLY}`);
+      return;
+    }
+    if (route === 'wf_task_held') {
+      this.openTask(DEMO_MAC_HOST_ID, WF_DEMO_TASK_HELD_STOPPED);
+      return;
+    }
+    if (route === 'wf_task_stuck') {
+      this.openTask(DEMO_MAC_HOST_ID, WF_DEMO_TASK_STUCK);
+      return;
+    }
+  }
+
+  private openStepDemoRoute(originRawId: string, stepRawId: string): void {
+    const originFull = `${DEMO_MAC_HOST_ID}/${originRawId}`;
+    const stepFull = `${DEMO_MAC_HOST_ID}/${stepRawId}`;
+    if (this.isSplitLayout()) {
+      this.openSessionInStack(stepFull);
+      return;
+    }
+    this.replaceRoutes([
+      { id: this.nextRouteId(), kind: 'session', sessionId: originFull },
+      { id: this.nextRouteId(), kind: 'session', sessionId: stepFull },
+    ]);
+    void this.store.openSession(stepFull);
   }
 
   consumePairingLink(): void {
@@ -2978,6 +3101,8 @@ struct Index {
         onOpenSwarmApproval: (approval: SwarmPendingApproval): void => this.openSwarmWithApproval(approval),
         onOpenComputerPanel: (): void => this.openSessionWorkbenchTarget({ kind: 'computer' }),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+        onReturnToOrigin: (fullOriginSessionId: string): void => this.returnToOriginSession(fullOriginSessionId),
+        onOpenSessionChanges: (fullSessionId: string): void => this.openSessionChanges(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
         onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
           this.openBotChat(hId, bId, cId, quote ?? ''),
@@ -3817,6 +3942,8 @@ struct Index {
         onOpenSwarmApproval: (approval: SwarmPendingApproval): void => this.openSwarmWithApproval(approval),
         onOpenComputerPanel: (): void => this.openSessionWorkbenchTarget({ kind: 'computer' }),
         onOpenSession: (fullSessionId: string): void => this.openSessionInStack(fullSessionId),
+        onReturnToOrigin: (fullOriginSessionId: string): void => this.returnToOriginSession(fullOriginSessionId),
+        onOpenSessionChanges: (fullSessionId: string): void => this.openSessionChanges(fullSessionId),
         onOpenBot: (hId: string, bId: string): void => this.openBot(hId, bId),
         onOpenBotChat: (hId: string, bId: string, cId: string, quote?: string): void =>
           this.openBotChat(hId, bId, cId, quote ?? ''),

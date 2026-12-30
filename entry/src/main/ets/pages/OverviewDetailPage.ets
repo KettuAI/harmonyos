@@ -11,6 +11,7 @@
 // - Sticky bottom unified action dock + Undo toast
 
 import {
+  actionableTaskNeeds,
   AnswerNotShown,
   AnswerPause,
   DrawnItem,
@@ -210,7 +211,8 @@ export struct OverviewDetailPage {
     if (need?.request !== undefined) return askedRequestOf(need.sessionId ?? need.id, need.request);
     if (need?.task !== undefined) {
       const view = this.store.taskViewFor(need.hostId, need.task.id);
-      const stepNeed = view !== undefined && view.needs.length > 0 ? view.needs[0] : undefined;
+      const actionable = view !== undefined ? actionableTaskNeeds(view) : [];
+      const stepNeed = actionable.length > 0 ? actionable[0] : undefined;
       if (stepNeed !== undefined) {
         return { key: `${need.id}\n${taskNeedKey(stepNeed)}`, answers: [], loading: false };
       }

@@ -4,6 +4,7 @@
 // Ported 1:1 from Kettu for iOS TaskScreen.swift & TaskPanel.swift.
 
 import {
+  actionableTaskNeeds,
   DockPlace,
   effectiveSessionPinScope,
   workflowLocaleName,
@@ -26,6 +27,7 @@ import type { AppLanguage } from '../theme/Strings';
 import {
   taskStatusLabel,
   workflowCopy,
+  workflowStopPromptFromTask,
 } from '../theme/WorkflowStrings';
 import { pinStrings } from '../theme/PinStrings';
 import { countedWords, worktreeStrings } from '../theme/WorktreeStrings';
@@ -41,6 +43,7 @@ import { TurnDots } from '../components/TurnDots';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
+import { showStopWorkflowConfirm } from '../components/WorkflowStopDialog';
 
 type TaskViewTab = 'flowchart' | 'timeline';
 
@@ -88,7 +91,7 @@ export struct TaskScreen {
 
   syncDockPlace(): void {
     const view = this.taskView();
-    const shown = view !== undefined && view.needs.length > 0;
+    const shown = view !== undefined && actionableTaskNeeds(view).length > 0;
     this.dockPlace.update(shown, view !== undefined, this.writing);
   }
 
@@ -131,11 +134,17 @@ export struct TaskScreen {
     return workflowLocaleName(this.taskView(), sum, this.lang);
   }
 
+  private hasActionableNeeds(): boolean {
+    const view = this.taskView();
+    if (view !== undefined) return actionableTaskNeeds(view).length > 0;
+    return this.summary()?.needsYou === true;
+  }
+
   private taskSubtitle(): string {
     const sum = this.summary();
     if (sum === undefined) return '';
     const wf = workflowLocaleName(this.taskView(), sum, this.lang);
-    const st = sum.needsYou ? workflowCopy(this.lang).statusWaiting : taskStatusLabel(sum.status, this.lang);
+    const st = this.hasActionableNeeds() ? workflowCopy(this.lang).statusWaiting : taskStatusLabel(sum.status, this.lang);
     return wf.length > 0 ? `${wf} · ${st}` : st;
   }
 
@@ -217,6 +226,18 @@ export struct TaskScreen {
     return this.isTaskActive() ? 0 : (this.taskView()?.keptWorktrees?.length ?? 0);
   }
 
+  private confirmStopWorkflow(): void {
+    const view = this.taskView();
+    const sum = view?.summary ?? this.summary();
+    if (sum === undefined) return;
+    const prompt = workflowStopPromptFromTask(sum, view, this.lang);
+    showStopWorkflowConfirm(this.getUIContext(), prompt, this.palette, this.lang, (): void => {
+      void this.runAction(async (): Promise<void> => {
+        await this.store.cancelTask(this.hostId, this.taskId);
+      });
+    });
+  }
+
   private askRemoveWorktree(kept: TaskKeptWorktree): void {
     const question = taskWorktreeQuestion(this.store, this.hostId, this.taskId, kept,
       this.summary()?.branch ?? '', this.lang);
@@ -242,19 +263,21 @@ export struct TaskScreen {
 
           Column({ space: 1 }) {
             Row({ space: 6 }) {
-              if (this.summary()?.needsYou === true) {
+              if (this.hasActionableNeeds()) {
                 Column()
                   .width(8)
                   .height(8)
                   .borderRadius(4)
                   .backgroundColor(this.palette.fox);
-              } else if (this.summary()?.status === 'running') {
+              } else if (this.summary()?.status === 'running' && this.summary()?.running === true) {
                 TurnDots({
                   phase: 'chase',
                   color: this.palette.fox,
                   dotGridSize: 12,
                   reduceMotion: this.store.reduceMotion,
                 });
+              } else if (this.summary()?.status === 'running') {
+                KettuIcon({ icon: 'pause-circle', iconSize: 14, tint: this.palette.ink2 });
               } else if (this.summary()?.status === 'done') {
                 KettuIcon({ icon: 'check-circle', iconSize: 14, tint: this.palette.ok });
               }
@@ -425,7 +448,7 @@ export struct TaskScreen {
       }
 
       // Bottom TaskDock or Note composer
-      if (this.taskView() !== undefined && this.taskView()!.needs.length > 0) {
+      if (this.taskView() !== undefined && actionableTaskNeeds(this.taskView()!).length > 0) {
         Column() {
           TaskDock({
             taskView: this.taskView()!,
@@ -435,6 +458,7 @@ export struct TaskScreen {
             palette: this.palette,
             lang: this.lang,
             isDark: this.isDark,
+            textSizeIndex: this.store.textSizeIndex,
             arrival: this.dockPlace.entry,
             onReview: (roundId: string, approve: boolean, note?: string): void => {
               void this.runAction(async (): Promise<void> => {
@@ -451,7 +475,7 @@ export struct TaskScreen {
                 await this.store.retryTaskStep(this.hostId, this.taskId, stepId, note);
               });
             },
-            onCancelTask: (): void => { this.confirmAction = 'cancel'; },
+            onCancelTask: (): void => { this.confirmStopWorkflow(); },
             onOpenSession: (sid: string): void => this.onOpenSession(sid),
             onOpenDocument: (artifactId: string, version: number, title: string, reviewRoundId?: string): void => {
               this.onOpenDocument(this.hostId, this.taskId, artifactId, version, title, reviewRoundId ?? '');
@@ -525,7 +549,7 @@ export struct TaskScreen {
   }
 
   private bottomAreaClearance(): number {
-    if (this.taskView() !== undefined && this.taskView()!.needs.length > 0) {
+    if (this.taskView() !== undefined && actionableTaskNeeds(this.taskView()!).length > 0) {
       return this.bottomInset + 185;
     }
     if (this.isTaskActive() && this.hostOnline()) {
@@ -630,9 +654,9 @@ export struct TaskScreen {
             });
           });
         if (this.isTaskActive() && this.hostOnline()) {
-          MenuItem({ content: workflowCopy(this.lang).cancelTask })
-            .contentFontColor(this.palette.warning)
-            .onClick((): void => { this.confirmAction = 'cancel'; });
+          MenuItem({ content: workflowCopy(this.lang).stopWorkflowMenu })
+            .contentFontColor(this.palette.dangerStrong)
+            .onClick((): void => { this.confirmStopWorkflow(); });
         }
         if (!this.isTaskActive() && this.hostOnline()) {
           MenuItem({ content: workflowCopy(this.lang).deleteTask })

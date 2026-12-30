@@ -131,14 +131,14 @@ export struct TaskDeliveryBlock {
 
   private statusTint(): string {
     if (this.entry.status === 'done') return this.palette.ok;
-    if (this.entry.status === 'cancelled') return this.palette.warning;
+    if (this.entry.status === 'cancelled') return this.palette.ink3;
     return this.palette.ink3;
   }
 
   private statusTitle(): string {
     const c = workflowCopy(this.lang);
     if (this.entry.status === 'done') return c.deliveryCompleted;
-    if (this.entry.status === 'cancelled') return c.deliveryCancelled;
+    if (this.entry.status === 'cancelled') return c.originWorkflowStoppedTitle;
     return c.deliveryDropped;
   }
 
@@ -164,9 +164,13 @@ export struct TaskDeliveryBlock {
             .fontColor(this.palette.ink)
             .maxLines(2)
             .textOverflow({ overflow: TextOverflow.Ellipsis });
-          Text(this.metaLine().length > 0 ? `${this.statusTitle()} · ${this.metaLine()}` : this.statusTitle())
-            .fontSize(12)
-            .fontColor(this.palette.ink3);
+          if (this.entry.title.length > 0 || this.metaLine().length > 0) {
+            Text(this.entry.title.length > 0
+              ? (this.metaLine().length > 0 ? `${this.statusTitle()} · ${this.metaLine()}` : this.statusTitle())
+              : this.metaLine())
+              .fontSize(12)
+              .fontColor(this.palette.ink3);
+          }
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1);
@@ -230,7 +234,8 @@ export struct TaskDeliveryBlock {
     .padding(14)
     .borderRadius(14)
     .backgroundColor(this.palette.card)
-    .border({ width: 0.75, color: this.palette.line })
+    .border({ width: 0.75, color: this.palette.line, radius: 14 })
+    .borderRadius(14)
     .alignItems(HorizontalAlign.Start);
   }
 }
