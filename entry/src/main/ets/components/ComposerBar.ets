@@ -16,6 +16,7 @@ import {
   activeSpeed,
   canDisplaySuggestion,
   composerControls,
+  effectiveContextSize,
   extractComposerLinkChips,
   filterSlashCommands,
   hasOpenTurn,
@@ -611,7 +612,7 @@ export struct ComposerBar {
 
   private hasContext(): boolean {
     const usage = this.thread.usage;
-    if (usage !== undefined && (usage.size > 0 || usage.pending === true)) return true;
+    if (usage !== undefined && (effectiveContextSize(usage) > 0 || usage.pending === true)) return true;
     return (this.thread.contextPercent ?? this.session.contextPercent) > 0;
   }
 
@@ -622,8 +623,9 @@ export struct ComposerBar {
   private contextShare(): number {
     if (this.contextPending()) return 0;
     const usage = this.thread.usage;
-    if (usage !== undefined && usage.size > 0) {
-      return Math.min(1, Math.max(0, usage.used / usage.size));
+    const cap = effectiveContextSize(usage);
+    if (usage !== undefined && cap > 0) {
+      return Math.min(1, Math.max(0, usage.used / cap));
     }
     const percent = this.thread.contextPercent ?? this.session.contextPercent;
     return Math.min(1, Math.max(0, percent / 100));

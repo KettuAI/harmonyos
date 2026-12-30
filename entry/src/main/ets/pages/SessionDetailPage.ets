@@ -1656,7 +1656,7 @@ export struct SessionDetailPage {
     const usage = this.store.activeThread.usage;
     const running = this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission';
     const mcpChanged = (this.store.activeThread.mcpChanged ?? []).join(',');
-    return `${this.sessionId}:${usage?.used ?? 0}/${usage?.size ?? 0}/${usage?.pending === true}/${running}/${mcpChanged}`;
+    return `${this.sessionId}:${usage?.used ?? 0}/${usage?.size ?? 0}/${usage?.autoCompactWindow ?? 0}/${usage?.pending === true}/${running}/${mcpChanged}`;
   }
 
   private compactNow(): void {
