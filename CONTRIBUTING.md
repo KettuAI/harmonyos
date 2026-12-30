@@ -6,7 +6,7 @@ Thank you for helping bring Kettu to **HarmonyOS NEXT**! This repository is **co
 
 ## How to Get Started
 
-1. Browse open issues tagged [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) or [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) (for anything over 50 changed lines without such an issue, open one first and wait for the `ready` label).
+1. Browse open issues tagged [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) or [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) (for anything over 100 non-test changed lines without such an issue, open one first and wait for the `ready` label).
 2. Leave a short comment on the issue to claim it so work does not duplicate.
 3. Fork the repository, branch from **`dev`** (never `main`), and open a Pull Request targeting **`dev`** with an English Conventional Commits 1.0.0 title.
 4. **Sign the CLA**: every author of the pull request must sign the [KettuAI Contributor License Agreement (CLA)](https://github.com/KettuAI/.github/blob/main/CLA.md) before it can merge. Read it, then post this exact sentence as a comment on your pull request: `I have read the CLA Document and I hereby sign the CLA`. Once per repository is enough until a new version of the CLA is published.

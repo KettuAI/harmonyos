@@ -6,7 +6,7 @@
 
 ## 如何开始
 
-1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（改动超过 50 行且没有对应 Issue 时，请先开 Issue 并等待 `ready` 标签）。
+1. 前往 [Issues](https://github.com/KettuAI/harmonyos/issues)，查看带有 [`good first issue`](https://github.com/KettuAI/harmonyos/labels/good%20first%20issue) 或 [`help wanted`](https://github.com/KettuAI/harmonyos/labels/help%20wanted) 标签的任务（非测试代码改动超过 100 行且没有对应 Issue 时，请先开 Issue 并等待 `ready` 标签）。
 2. 在对应 Issue 下留言认领，避免重复开发。
 3. Fork 本仓库，从 **`dev`** 分支切出开发分支，完成后向 **`dev`** 提交 Pull Request（请勿直接提向 `main`），PR 标题遵循英文 Conventional Commits 1.0.0。
 4. **签署 CLA**：PR 的每位作者都必须先签署 [KettuAI 贡献者许可协议（CLA）](https://github.com/KettuAI/.github/blob/main/CLA.md) 才能合并。阅读后，在你的 PR 下评论这句完整的英文即可：`I have read the CLA Document and I hereby sign the CLA`。每个仓库签一次，协议更新版本后需要重签。
