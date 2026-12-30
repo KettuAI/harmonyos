@@ -553,8 +553,8 @@ export struct StoreThreadEntryView {
   }
 
   private workflowTaskSig(card: WorkflowSuggestionItem): string {
-    const task = this.workflowTaskForCard(card);
     const view = this.workflowTaskViewForCard(card);
+    const task = view?.summary ?? this.workflowTaskForCard(card);
     if (task === undefined) return '';
     const stepParts: string[] = [];
     for (let i = 0; i < task.steps.length; i++) {

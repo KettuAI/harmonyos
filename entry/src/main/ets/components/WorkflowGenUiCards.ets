@@ -247,13 +247,64 @@ export struct WorkflowSuggestionCard {
     }
   }
 
+  private currentOriginStatesKey(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? taskRingStatesKey(task.steps) : '';
+  }
+
+  private isCurrentOriginEnded(): boolean {
+    const task = this.liveStartedTask();
+    return task !== undefined && (task.status === 'cancelled' || task.status === 'dropped');
+  }
+
+  private currentOriginTitle(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originTitleText(task) : '';
+  }
+
+  private currentOriginDetail(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originDetailText(task) : '';
+  }
+
+  private currentOriginTrailingAction(): OriginWorkflowTrailingAction | null {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originTrailingAction(task) : null;
+  }
+
+  private currentOriginTrailingLabel(): string {
+    return this.currentOriginTrailingAction()?.label ?? '';
+  }
+
+  private isCurrentOriginTrailingDisabled(): boolean {
+    return this.currentOriginTrailingAction()?.disabled ?? true;
+  }
+
+  private shouldStackCurrentOriginTrailing(): boolean {
+    const action = this.currentOriginTrailingAction();
+    return action !== null && this.stackOriginTrailing(action);
+  }
+
+  private handleCurrentOriginBodyTap(): void {
+    const task = this.liveStartedTask();
+    if (task !== undefined) this.handleOriginBodyTap(task);
+  }
+
+  private runCurrentOriginTrailing(): void {
+    const task = this.liveStartedTask();
+    const action = task !== undefined ? this.originTrailingAction(task) : null;
+    if (task !== undefined && action !== null) {
+      this.runOriginTrailing(task, action);
+    }
+  }
+
   @Builder
-  private OriginWorkflowMain(task: TaskSummary) {
+  private OriginWorkflowMain() {
     Row({ space: 9 }) {
       Column() {
         TaskRing({
-          statesKey: taskRingStatesKey(task.steps),
-          ended: task.status === 'cancelled' || task.status === 'dropped',
+          statesKey: this.currentOriginStatesKey(),
+          ended: this.isCurrentOriginEnded(),
           ringSize: 16,
           strokeWidth: 2.4,
           okColor: this.palette.ok,
@@ -269,12 +320,12 @@ export struct WorkflowSuggestionCard {
       .accessibilityLevel('no');
 
       Column({ space: 1 }) {
-        Text(this.originTitleText(task))
+        Text(this.currentOriginTitle())
           .fontSize(scaledFont(14.5, this.textSizeIndex))
           .lineHeight(scaledFont(20.5, this.textSizeIndex))
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.threadInk);
-        Text(this.originDetailText(task))
+        Text(this.currentOriginDetail())
           .fontSize(scaledFont(14.5, this.textSizeIndex))
           .lineHeight(scaledFont(20.5, this.textSizeIndex))
           .fontColor(this.palette.threadText);
@@ -283,13 +334,13 @@ export struct WorkflowSuggestionCard {
       .layoutWeight(1);
     }
     .alignItems(VerticalAlign.Top)
-    .onClick((): void => this.handleOriginBodyTap(task));
+    .onClick((): void => this.handleCurrentOriginBodyTap());
   }
 
   @Builder
-  private OriginWorkflowButton(task: TaskSummary, action: OriginWorkflowTrailingAction, stacked: boolean) {
+  private OriginWorkflowButton(stacked: boolean) {
     Button({ type: ButtonType.Normal }) {
-      Text(action.label)
+      Text(this.currentOriginTrailingLabel())
         .fontSize(scaledFont(14.5, this.textSizeIndex))
         .fontWeight(FontWeight.Medium)
         .fontColor(this.palette.primaryInk)
@@ -298,20 +349,20 @@ export struct WorkflowSuggestionCard {
     .constraintSize({ minHeight: 44 })
     .padding(stacked ? { left: 0, right: 8 } : { left: 8, right: 4 })
     .backgroundColor(Color.Transparent)
-    .enabled(!action.disabled)
-    .opacity(action.disabled ? 0.45 : 1)
-    .accessibilityText(action.label)
-    .onClick((): void => this.runOriginTrailing(task, action));
+    .enabled(!this.isCurrentOriginTrailingDisabled())
+    .opacity(this.isCurrentOriginTrailingDisabled() ? 0.45 : 1)
+    .accessibilityText(this.currentOriginTrailingLabel())
+    .onClick((): void => this.runCurrentOriginTrailing());
   }
 
   @Builder
-  private StartedLiveWorkflowRow(task: TaskSummary) {
+  private StartedLiveWorkflowRow() {
     Column() {
-      if (this.originTrailingAction(task) !== null && this.stackOriginTrailing(this.originTrailingAction(task)!)) {
+      if (this.shouldStackCurrentOriginTrailing()) {
         Column({ space: 2 }) {
-          this.OriginWorkflowMain(task);
+          this.OriginWorkflowMain();
           Row() {
-            this.OriginWorkflowButton(task, this.originTrailingAction(task)!, true);
+            this.OriginWorkflowButton(true);
           }
           .padding({ left: 25 });
         }
@@ -320,12 +371,12 @@ export struct WorkflowSuggestionCard {
       } else {
         Row({ space: 8 }) {
           Row() {
-            this.OriginWorkflowMain(task);
+            this.OriginWorkflowMain();
           }
           .layoutWeight(1);
 
-          if (this.originTrailingAction(task) !== null) {
-            this.OriginWorkflowButton(task, this.originTrailingAction(task)!, false);
+          if (this.currentOriginTrailingAction() !== null) {
+            this.OriginWorkflowButton(false);
           }
         }
         .width('100%')
@@ -342,7 +393,7 @@ export struct WorkflowSuggestionCard {
   build() {
     if (!isWorkflowSuggestionWaiting(this.card)) {
       if (this.liveStartedTask() !== undefined) {
-        this.StartedLiveWorkflowRow(this.liveStartedTask()!);
+        this.StartedLiveWorkflowRow();
       } else {
         Row() {
           RequestDoneLine({
