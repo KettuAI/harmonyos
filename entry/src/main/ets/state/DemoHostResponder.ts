@@ -1,6 +1,8 @@
 // Debug-only in-memory fixture host responder for emulator walkthroughs and UI verification.
 // Gated strictly behind `BuildProfile.DEBUG && want.parameters['kettu_demo'] === true` in EntryAbility.
 
+import { WF_DEMO_PROJECT, WorkflowStopDemoState } from './WorkflowStopDemoFixtures';
+
 export const DEMO_MAC_HOST_ID: string = 'demo-mac-studio';
 export const DEMO_LINUX_HOST_ID: string = 'demo-hk-build';
 export const DEMO_PROJECT_MAIN: string = '/Users/amigoer/DevProjects/KettuAI';
@@ -189,11 +191,13 @@ export class DemoHostResponder {
   private fileTexts: Record<string, string> = {};
   private providers: JsonObj[] = [];
   private agentProviders: Record<string, JsonObj> = {};
+  private readonly workflowDemo: WorkflowStopDemoState;
 
   constructor(hostId: string) {
     this.hostId = hostId;
     this.isMac = hostId === DEMO_MAC_HOST_ID;
     this.baseNow = Date.now();
+    this.workflowDemo = new WorkflowStopDemoState(this.baseNow);
     this.syncLastAt = this.baseNow - 120000;
     this.fileTexts['entry/src/main/ets/components/BottomNavDock.ets'] = DEMO_SOURCE_FILE_BOTTOM_DOCK;
     this.installedThemes = this.buildInitialThemes();
@@ -419,10 +423,23 @@ export class DemoHostResponder {
         return this.updateRoutine(params);
       case 'workflows.list':
         return this.workflowsList();
-      case 'workflows.suggestions':
+      case 'workflows.suggestions': {
+        if (this.isMac) {
+          const demoSuggestions = this.workflowDemo.suggestionsForSession(String(params['sessionId'] ?? ''));
+          if (demoSuggestions !== null) return demoSuggestions;
+        }
         return [];
+      }
       case 'tasks.list':
         return this.tasksList();
+      case 'tasks.get':
+        return this.isMac ? (this.workflowDemo.taskView(String(params['taskId'] ?? '')) ?? {}) : {};
+      case 'tasks.sessions':
+        return this.isMac ? (this.workflowDemo.taskSessions(String(params['taskId'] ?? '')) ?? []) : [];
+      case 'tasks.cancel':
+        return this.isMac ? (this.workflowDemo.cancelTask(String(params['taskId'] ?? '')) ?? {}) : {};
+      case 'tasks.retry':
+        return this.isMac ? (this.workflowDemo.retryTask(String(params['taskId'] ?? '')) ?? {}) : {};
       case 'usage.summary':
         return this.usageSummary(params);
       case 'usage.total':
@@ -1056,6 +1073,15 @@ export class DemoHostResponder {
           order: 2,
           icon: { kind: 'icon', value: 'globe', color: 'purple' },
         },
+        {
+          name: 'shop-web',
+          path: WF_DEMO_PROJECT,
+          folders: [WF_DEMO_PROJECT],
+          isRepository: true,
+          lastOpenedAt: now - 20000,
+          order: 3,
+          icon: { kind: 'icon', value: 'code', color: 'teal' },
+        },
       ];
     }
     return [
@@ -1084,8 +1110,12 @@ export class DemoHostResponder {
   private sessionsList(): JsonObj[] {
     const now = this.baseNow;
     if (this.isMac) {
-      // Showcase sessions for sub-agents, plus existing Mac Studio sessions
-      return this.subagentShowcaseParentSessions().concat(this.subagentShowcaseSubSessions()).concat([
+      // Showcase sessions for sub-agents, workflow-stop demos, plus existing Mac Studio sessions
+      return this.workflowDemo.originSessions()
+        .concat(this.workflowDemo.allStepSessions())
+        .concat(this.subagentShowcaseParentSessions())
+        .concat(this.subagentShowcaseSubSessions())
+        .concat([
         {
           id: DEMO_HERO_SESSION_RAW_ID,
           title: 'Refactor ACP stream parser',
@@ -2290,6 +2320,8 @@ export class DemoHostResponder {
 
   private sessionSnapshot(rawSessionId: string): JsonObj {
     if (this.isMac) {
+      const wfSnap = this.workflowDemo.sessionSnapshot(rawSessionId);
+      if (wfSnap !== null) return wfSnap;
       const showcase = this.subagentShowcaseSnapshot(rawSessionId);
       if (showcase !== null) return showcase;
     }
@@ -3492,7 +3524,7 @@ export class DemoHostResponder {
   private tasksList(): JsonObj[] {
     if (!this.isMac) return [];
     const now = this.baseNow;
-    return [
+    return this.workflowDemo.taskSummaries().concat([
       {
         id: 'task-hifi-ship',
         title: 'Ship HarmonyOS NEXT Hi-Fi Sync',
@@ -3505,7 +3537,7 @@ export class DemoHostResponder {
         createdAt: now - 7200000,
         updatedAt: now - 120000,
       },
-    ];
+    ]);
   }
 
   private usageSummary(params: JsonObj): JsonObj {

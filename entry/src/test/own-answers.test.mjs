@@ -194,7 +194,7 @@ test('a request that takes the place of the composer waits before it can be answ
   assert.match(session, /this\.dockPlace\.ask\(\);\s*this\.suppressedDockSignature = '';/);
   assert.match(bot, /@Watch\('syncDockPlace'\) store/);
   assert.match(task, /@Watch\('syncDockPlace'\) store/);
-  assert.equal(count(session, /arrival: this\.dockPlace\.entry/g), 1);
+  assert.equal(count(session, /arrival: this\.dockPlace\.entry/g), 2, 'step sessions also show TaskDock when stuck');
   assert.equal(count(bot, /arrival: this\.dockPlace\.entry/g), 2, 'an empty chat has an approval dock of its own');
   assert.equal(count(task, /arrival: this\.dockPlace\.entry/g), 1);
   assert.match(read('components/ComposerBar.ets'), /this\.editorFocused = true;\s*this\.onWriting\(true\);/);

@@ -13,6 +13,7 @@ import type {
   HostSummary,
   OverviewDecisionCounts,
   Routine,
+  TaskSummary,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { formatAppActionFailure } from '../state/ActionFeedback';
@@ -23,7 +24,9 @@ import { usageLimitsPoolSubject, usageLimitsUsedUpText } from '../state/UsageLim
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { fmtOverviewCount, fmtShortCountdown, overviewStrings } from '../theme/OverviewStrings';
+import { buildWorkflowStopPrompt, workflowStopPromptFromTask } from '../theme/WorkflowStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { showStopWorkflowConfirm } from './WorkflowStopDialog';
 import { AgentBubble } from './AgentMark';
 import { BotAvatarView } from './BotAvatarView';
 import { KettuIcon } from './KettuIcon';
@@ -211,6 +214,22 @@ export struct OverviewPanoramaView {
     }
     out.sort((a: UpcomingRoutineRow, b: UpcomingRoutineRow): number => a.nextAt - b.nextAt);
     return out.length > 5 ? out.slice(0, 5) : out;
+  }
+
+  private requestStopJob(job: PanoramaLiveJob): void {
+    if (job.kind === 'workflow' && job.taskId !== undefined) {
+      const task = this.store.tasks.find((t: TaskSummary): boolean =>
+        t.hostId === job.hostId && t.id === job.taskId);
+      const view = this.store.taskViewFor(job.hostId, job.taskId);
+      const prompt = task !== undefined
+        ? workflowStopPromptFromTask(task, view, this.lang)
+        : buildWorkflowStopPrompt(job.title, job.stepText, this.lang);
+      showStopWorkflowConfirm(this.getUIContext(), prompt, this.palette, this.lang, (): void => {
+        void this.stopJob(job);
+      });
+      return;
+    }
+    void this.stopJob(job);
   }
 
   private async stopJob(job: PanoramaLiveJob): Promise<void> {
@@ -896,7 +915,7 @@ export struct OverviewPanoramaView {
         .borderRadius(15)
         .backgroundColor(this.palette.subtle)
         .opacity(this.stoppingJobId === job.id ? 0.5 : 1)
-        .onClick((): void => { void this.stopJob(job); });
+        .onClick((): void => { this.requestStopJob(job); });
       }
     }
     .width('100%')

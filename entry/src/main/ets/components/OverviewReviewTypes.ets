@@ -251,6 +251,11 @@ export function buildUnifiedReviewItems(
   for (let i = 0; i < openMessages.length; i++) {
     const scoped = openMessages[i];
     const msg = scoped.item;
+    if (msg.taskId !== undefined && msg.taskId.length > 0) {
+      const linkedTask = store.tasks.find((t: TaskSummary): boolean =>
+        t.hostId === scoped.hostId && t.id === msg.taskId);
+      if (linkedTask?.status === 'cancelled') continue;
+    }
     out.push({
       key: inboxMessageReviewKey(scoped.hostId, msg.id),
       kind: 'message',
@@ -536,10 +541,12 @@ export function buildPanoramaLiveJobs(
     if (task.archivedAt !== undefined || task.status !== 'running') continue;
     if (!allowHost(task.hostId)) continue;
     let done = 0;
+    let hasHeld = false;
     let frontName = '';
     let frontSessionId: string | undefined;
     for (let j = 0; j < task.steps.length; j++) {
       const st = task.steps[j];
+      if (st.heldByUser !== undefined) hasHeld = true;
       if (st.sessionId !== undefined && st.sessionId.length > 0) {
         const fullSid = st.sessionId.includes('/') ? st.sessionId : `${task.hostId}/${st.sessionId}`;
         seenSessionIds.add(fullSid);
@@ -553,7 +560,7 @@ export function buildPanoramaLiveJobs(
         }
       }
     }
-    const state: PanoramaLiveJobState = task.error ? 'paused' : (task.needsYou ? 'needs-you' : 'running');
+    const state: PanoramaLiveJobState = (task.error || hasHeld) ? 'paused' : (task.needsYou ? 'needs-you' : 'running');
     const stepText = frontName.length > 0
       ? frontName
       : (state === 'needs-you' ? s.liveStatusWaiting : (state === 'paused' ? s.liveStatusPaused : s.liveStatusRunning));
@@ -576,7 +583,7 @@ export function buildPanoramaLiveJobs(
       updatedAt: task.updatedAt,
       sessionId: frontSessionId,
       taskId: task.id,
-      canStop: state === 'running',
+      canStop: task.status === 'running',
     });
   }
 

@@ -42,6 +42,7 @@ import type { ThemePalette } from '../theme/Palette';
 import { pinPlaceLabel, pinStrings, pinUpdateFirstLabel } from '../theme/PinStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { workflowCopy } from '../theme/WorkflowStrings';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
 import { KettuIcon } from './KettuIcon';
@@ -168,6 +169,7 @@ export struct SessionBarMenuLayer {
   @Prop supportsBranches: boolean = false;
   @Prop supportsSidebarPins: boolean = false;
   @Prop showComputerPinPlace: boolean = false;
+  @Prop canStopWorkflow: boolean = false;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
@@ -196,6 +198,7 @@ export struct SessionBarMenuLayer {
   onCopySessionId: (id: string) => void = () => {};
   onRemoveWorktree: () => void = () => {};
   onArchive: () => void = () => {};
+  onStopWorkflow: () => void = () => {};
   onDelete: () => void = () => {};
   onOpenBotChat: (botId: string) => void = () => {};
   onDetachBotSession: () => void = () => {};
@@ -916,7 +919,20 @@ export struct SessionBarMenuLayer {
                 this.onCopySessionId(rawId);
               },
             });
-            if (!this.isStep()) {
+            if (this.isStep()) {
+              if (this.canStopWorkflow) {
+                GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+                GlassMenuRow({
+                  icon: 'stop-circle',
+                  label: workflowCopy(this.strings.language).stopWorkflowMenu,
+                  tint: this.palette.dangerStrong,
+                  isDark: this.isDark,
+                  palette: this.palette,
+                  textSizeIndex: this.textSizeIndex,
+                  onPress: (): void => { this.onClose(); this.onStopWorkflow(); },
+                });
+              }
+            } else {
               if (!this.hasParent() && canRemoveWorktree(this.summary?.worktree)) {
                 GlassMenuRow({
                   icon: 'folder-remove',
@@ -935,6 +951,17 @@ export struct SessionBarMenuLayer {
                   palette: this.palette,
                   textSizeIndex: this.textSizeIndex,
                   onPress: (): void => { this.onClose(); this.onArchive(); },
+                });
+              }
+              if (this.canStopWorkflow) {
+                GlassMenuRow({
+                  icon: 'stop-circle',
+                  label: workflowCopy(this.strings.language).stopWorkflowMenu,
+                  tint: this.palette.dangerStrong,
+                  isDark: this.isDark,
+                  palette: this.palette,
+                  textSizeIndex: this.textSizeIndex,
+                  onPress: (): void => { this.onClose(); this.onStopWorkflow(); },
                 });
               }
               GlassMenuRow({
