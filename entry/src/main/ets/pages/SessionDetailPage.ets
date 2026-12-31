@@ -570,9 +570,13 @@ export struct SessionDetailPage {
     return this.justSkippedTask() !== undefined ? 'skipped' : this.stepHoldBarState()?.kind ?? '';
   }
 
+  private runsOwnWorkflow(): boolean {
+    return this.originStartedTask()?.status === 'running';
+  }
+
   /** The agent that started a running workflow can tell about it and change it. */
   private composerHint(): string {
-    if (this.isStepSession() || this.leaveOutView() === undefined) return '';
+    if (!this.runsOwnWorkflow() || !this.store.hostSupportsWorkflowLeaveOut(this.resolvedHostId())) return '';
     return workflowRunCopy(this.strings.language).changeablePlaceholder;
   }
 
@@ -593,6 +597,7 @@ export struct SessionDetailPage {
     return !this.hideComposer && this.isStepSession() && !this.stepDockFolded && this.stepActionableNeeds().length > 0;
   }
 
+  /** The workflow this conversation started: the one that runs, else the latest. */
   private originStartedTask(): TaskSummary | undefined {
     if (this.isStepSession()) return undefined;
     const hostId = this.resolvedHostId();
@@ -602,7 +607,10 @@ export struct SessionDetailPage {
     const consider = (task: TaskSummary | undefined): void => {
       if (task === undefined || seen.has(task.id)) return;
       seen.add(task.id);
-      if (best === undefined || task.createdAt > best.createdAt) best = task;
+      const runs = task.status === 'running';
+      const better = best === undefined ||
+        (runs === (best.status === 'running') ? task.createdAt > best.createdAt : runs);
+      if (better) best = task;
     };
     const cards = this.store.workflowSuggestionsFor(this.sessionId);
     for (let i = 0; i < cards.length; i++) {
@@ -627,7 +635,7 @@ export struct SessionDetailPage {
       const status = this.stepTaskView()?.summary.status ?? this.stepTaskSummary()?.status;
       return status === 'running';
     }
-    return this.originStartedTask()?.status === 'running';
+    return this.runsOwnWorkflow();
   }
 
   private ensureRelevantTaskViewLoaded(): void {
@@ -3137,6 +3145,7 @@ export struct SessionDetailPage {
           ComposerBar({
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
             hint: this.composerHint(),
+            runsWorkflow: this.runsOwnWorkflow(),
             stepHoldKind: this.stepRowKind(),
             stepHoldStepName: this.stepDisplayName(),
             stepHoldCanSkip: this.skippableStepId().length > 0,

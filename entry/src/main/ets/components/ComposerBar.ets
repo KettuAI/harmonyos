@@ -152,6 +152,8 @@ export struct ComposerBar {
   @Prop reduceMotion: boolean = false;
   /** What an empty field says instead of its own words, while the agent can do more than reply. */
   @Prop hint: string = '';
+  /** A workflow this conversation started runs: no next message is suggested meanwhile. */
+  @Prop runsWorkflow: boolean = false;
   @Prop stepHoldKind: StepRowKind | '' = '';
   @Prop stepHoldStepName: string = '';
   @Prop stepHoldCanReturn: boolean = false;
@@ -281,6 +283,7 @@ export struct ComposerBar {
       hasLimitReached: this.limitReached,
       isSwitchingAgent: this.switchingToAgentId.length > 0,
       isRewound: this.thread.rewound !== undefined,
+      hasRunningTask: this.runsWorkflow,
       hasDraftText: this.draft.text.length > 0,
       hasAttachments: this.items.length > 0 || this.draft.refs.length > 0,
       isPickerOpen: this.openCard !== 'none',
