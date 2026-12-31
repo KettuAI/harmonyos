@@ -15,7 +15,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { friendlyErrorWords } from '../state/ErrorWords';
-import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
+import { attachmentName, pickAttachments, readFileBytes } from '../state/AttachmentPicker';
 import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -48,6 +48,7 @@ export struct BotSpaceView {
   @State uploading: boolean = false;
   @State cleaning: boolean = false;
   private pickingFile: boolean = false;
+  private alive: boolean = true;
   @State searchQuery: string = '';
   @State activeFilter: SpaceFilterKind = 'all';
 
@@ -59,7 +60,12 @@ export struct BotSpaceView {
   @State previewSourceMode: boolean = false;
 
   aboutToAppear(): void {
+    this.alive = true;
     void this.reloadSpace();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
   }
 
   onExternalUploadTrigger(): void {
@@ -110,38 +116,18 @@ export struct BotSpaceView {
     }
   }
 
-  private async readFileBytes(fd: number, maxBytes: number): Promise<Uint8Array> {
-    if (maxBytes <= 0) {
-      return new Uint8Array(0);
-    }
-    const out = new Uint8Array(maxBytes);
-    const chunkSize = Math.min(maxBytes, 256 * 1024);
-    const chunkBuf = new ArrayBuffer(chunkSize);
-    const chunkView = new Uint8Array(chunkBuf);
-    let total = 0;
-    while (total < maxBytes) {
-      const remaining = maxBytes - total;
-      const n: number = await fileIo.read(fd, chunkBuf, { length: Math.min(chunkSize, remaining) });
-      if (n <= 0) {
-        break;
-      }
-      out.set(chunkView.subarray(0, n), total);
-      total += n;
-    }
-    return total === maxBytes ? out : out.subarray(0, total);
-  }
-
   private async uploadFile(): Promise<void> {
     if (!this.hostOnline() || this.pickingFile || this.uploading) return;
     const hostId: string = this.hostId;
     const botId: string = this.bot.id;
+    const maxBytes = 8 * 1024 * 1024;
     this.pickingFile = true;
     let startedUpload = false;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const uris = await pickAttachments('files', 1, ctx);
       this.pickingFile = false;
-      if (uris.length === 0) return;
+      if (uris.length === 0 || !this.alive) return;
       const uri = uris[0];
       const name = attachmentName(uri);
       this.uploading = true;
@@ -150,8 +136,12 @@ export struct BotSpaceView {
       let bytes = new Uint8Array(0);
       try {
         const stat: fileIo.Stat = await fileIo.stat(file.fd);
-        const cap = Math.min(Math.max(0, stat.size), 8 * 1024 * 1024);
-        bytes = await this.readFileBytes(file.fd, cap);
+        const cap = Math.min(stat.size, maxBytes);
+        const read = await readFileBytes(file.fd, cap, maxBytes, {
+          checkEof: stat.size < maxBytes,
+        });
+        if (read === null) return;
+        bytes = read;
       } finally {
         try {
           await fileIo.close(file);
@@ -159,14 +149,14 @@ export struct BotSpaceView {
       }
       await this.store.botSpaceAdd(hostId, botId, name, bytes);
       this.store.showToast(botV2Strings(this.lang).uploadedFileToast.replace('{name}', name), '', undefined, 'upload');
-      if (this.hostId === hostId && this.bot.id === botId) {
+      if (this.alive && this.hostId === hostId && this.bot.id === botId) {
         await this.reloadSpace();
       }
     } catch (error) {
       this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
       this.pickingFile = false;
-      if (startedUpload) {
+      if (startedUpload && this.alive) {
         this.uploading = false;
       }
     }

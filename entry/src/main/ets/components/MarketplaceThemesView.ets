@@ -46,7 +46,7 @@ import type {
   ThemeToggleOption,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
+import { attachmentName, pickAttachments, readFileBytes } from '../state/AttachmentPicker';
 import { formatBytes } from '../state/DeviceCache';
 import {
   BrokenThemeNotice,
@@ -1293,33 +1293,6 @@ export struct InstalledThemesSection {
     }
   }
 
-  private async readFileBytes(fd: number, maxBytes: number): Promise<Uint8Array | null> {
-    if (maxBytes <= 0) {
-      return new Uint8Array(0);
-    }
-    const out = new Uint8Array(maxBytes);
-    const chunkSize = Math.min(maxBytes, 256 * 1024);
-    const chunkBuf = new ArrayBuffer(chunkSize);
-    const chunkView = new Uint8Array(chunkBuf);
-    let total = 0;
-    while (total < maxBytes) {
-      if (!this.alive || !this.importSheetOpen) {
-        return null;
-      }
-      const remaining = maxBytes - total;
-      const n: number = await fileIo.read(fd, chunkBuf, { length: Math.min(chunkSize, remaining) });
-      if (n <= 0) {
-        break;
-      }
-      out.set(chunkView.subarray(0, n), total);
-      total += n;
-    }
-    if (!this.alive || !this.importSheetOpen) {
-      return null;
-    }
-    return total === maxBytes ? out : out.subarray(0, total);
-  }
-
   private async pickThemeFile(): Promise<void> {
     if (this.pickingFile || this.importBusy) return;
     this.pickingFile = true;
@@ -1333,26 +1306,28 @@ export struct InstalledThemesSection {
       const lower = name.toLowerCase();
       const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
+        if (!this.alive || !this.importSheetOpen) return;
         const stat: fileIo.Stat = await fileIo.stat(file.fd);
         if (!this.alive || !this.importSheetOpen) return;
+        const stillOpen = (): boolean => this.alive && this.importSheetOpen;
         if (lower.endsWith('.zip')) {
-          if (stat.size > THEME_PACKAGE_MAX_BYTES) {
-            this.importError = 'Theme package exceeds the 20 MB limit.';
-            return;
-          }
-          const bytes = await this.readFileBytes(file.fd, Math.max(0, stat.size));
-          if (bytes === null || !this.alive || !this.importSheetOpen) return;
+          const bytes = await readFileBytes(file.fd, stat.size, THEME_PACKAGE_MAX_BYTES, {
+            limitMessage: 'Theme package exceeds the 20 MB limit.',
+            checkEof: true,
+            shouldContinue: stillOpen,
+          });
+          if (bytes === null || !stillOpen()) return;
           this.importFileName = name;
           this.importZipBase64 = encodeBase64(bytes);
           this.importZipBytes = bytes.byteLength;
           this.importJsonText = '';
         } else {
-          if (stat.size > KETTU_THEME_MAX_BYTES) {
-            this.importError = 'Theme JSON file exceeds the 128 KB limit.';
-            return;
-          }
-          const bytes = await this.readFileBytes(file.fd, Math.max(0, stat.size));
-          if (bytes === null || !this.alive || !this.importSheetOpen) return;
+          const bytes = await readFileBytes(file.fd, stat.size, KETTU_THEME_MAX_BYTES, {
+            limitMessage: 'Theme JSON file exceeds the 128 KB limit.',
+            checkEof: true,
+            shouldContinue: stillOpen,
+          });
+          if (bytes === null || !stillOpen()) return;
           const decoder = util.TextDecoder.create('utf-8');
           const text = decoder.decodeToString(bytes);
           this.importFileName = name.length > 0 ? name : 'custom-theme.json';
@@ -1370,7 +1345,9 @@ export struct InstalledThemesSection {
         this.importError = err instanceof Error ? err.message : String(err);
       }
     } finally {
-      this.pickingFile = false;
+      if (this.alive) {
+        this.pickingFile = false;
+      }
     }
   }
 

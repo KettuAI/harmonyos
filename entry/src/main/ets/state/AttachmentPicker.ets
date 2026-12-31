@@ -117,26 +117,62 @@ export async function prepareAttachment(uri: string, source: AttachmentSource): 
   }
 }
 
-async function readBytes(fd: number, size: number, limit: number): Promise<Uint8Array> {
-  if (size > limit) {
-    throw new Error('This file is too large to send.');
-  }
-  const bytes = new Uint8Array(size);
-  const chunk = new ArrayBuffer(Math.min(size, 64 * 1024));
-  let offset = 0;
-  // Reads can be short, including when a picker URI is backed by a cloud provider.
-  while (offset < size) {
-    const length = await fileIo.read(fd, chunk, { length: Math.min(chunk.byteLength, size - offset) });
-    if (length === 0) {
-      throw new Error('The file changed while it was being read. Select it again.');
-    }
-    bytes.set(new Uint8Array(chunk, 0, length), offset);
-    offset += length;
-  }
-  if (await fileIo.read(fd, new ArrayBuffer(1)) !== 0) {
+export interface ReadFileBytesOptions {
+  limitMessage?: string;
+  checkEof?: boolean;
+  shouldContinue?: () => boolean;
+}
+
+export async function readFileBytes(
+  fd: number,
+  size: number,
+  limit: number,
+  options?: ReadFileBytesOptions,
+): Promise<Uint8Array | null> {
+  if (size < 0) {
     throw new Error('The file changed while it was being read. Select it again.');
   }
+  if (size > limit) {
+    throw new Error(options?.limitMessage ?? 'This file is too large to send.');
+  }
+  const shouldContinue = options?.shouldContinue;
+  if (shouldContinue !== undefined && !shouldContinue()) {
+    return null;
+  }
+  const bytes = new Uint8Array(size);
+  if (size > 0) {
+    const chunk = new ArrayBuffer(Math.min(size, 64 * 1024));
+    let offset = 0;
+    // Reads can be short, including when a picker URI is backed by a cloud provider.
+    while (offset < size) {
+      if (shouldContinue !== undefined && !shouldContinue()) {
+        return null;
+      }
+      const length = await fileIo.read(fd, chunk, { length: Math.min(chunk.byteLength, size - offset) });
+      if (length <= 0) {
+        throw new Error('The file changed while it was being read. Select it again.');
+      }
+      bytes.set(new Uint8Array(chunk, 0, length), offset);
+      offset += length;
+    }
+  }
+  if (shouldContinue !== undefined && !shouldContinue()) {
+    return null;
+  }
+  if (options?.checkEof !== false) {
+    if (await fileIo.read(fd, new ArrayBuffer(1)) !== 0) {
+      throw new Error('The file changed while it was being read. Select it again.');
+    }
+  }
+  if (shouldContinue !== undefined && !shouldContinue()) {
+    return null;
+  }
   return bytes;
+}
+
+async function readBytes(fd: number, size: number, limit: number): Promise<Uint8Array> {
+  const bytes = await readFileBytes(fd, size, limit);
+  return bytes ?? new Uint8Array(0);
 }
 
 function fileMimeType(bytes: Uint8Array, named: string): string {
