@@ -47,6 +47,7 @@ export struct BotSpaceView {
   @State loadError: string = '';
   @State uploading: boolean = false;
   @State cleaning: boolean = false;
+  private pickingFile: boolean = false;
   @State searchQuery: string = '';
   @State activeFilter: SpaceFilterKind = 'all';
 
@@ -109,35 +110,65 @@ export struct BotSpaceView {
     }
   }
 
+  private async readFileBytes(fd: number, maxBytes: number): Promise<Uint8Array> {
+    if (maxBytes <= 0) {
+      return new Uint8Array(0);
+    }
+    const out = new Uint8Array(maxBytes);
+    const chunkSize = Math.min(maxBytes, 256 * 1024);
+    const chunkBuf = new ArrayBuffer(chunkSize);
+    const chunkView = new Uint8Array(chunkBuf);
+    let total = 0;
+    while (total < maxBytes) {
+      const remaining = maxBytes - total;
+      const n: number = await fileIo.read(fd, chunkBuf, { length: Math.min(chunkSize, remaining) });
+      if (n <= 0) {
+        break;
+      }
+      out.set(chunkView.subarray(0, n), total);
+      total += n;
+    }
+    return total === maxBytes ? out : out.subarray(0, total);
+  }
+
   private async uploadFile(): Promise<void> {
-    if (!this.hostOnline() || this.uploading) return;
+    if (!this.hostOnline() || this.pickingFile || this.uploading) return;
+    const hostId: string = this.hostId;
+    const botId: string = this.bot.id;
+    this.pickingFile = true;
+    let startedUpload = false;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const uris = await pickAttachments('files', 1, ctx);
+      this.pickingFile = false;
       if (uris.length === 0) return;
       const uri = uris[0];
       const name = attachmentName(uri);
-      const hostId: string = this.hostId;
-      const botId: string = this.bot.id;
       this.uploading = true;
+      startedUpload = true;
       const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       let bytes = new Uint8Array(0);
       try {
         const stat: fileIo.Stat = await fileIo.stat(file.fd);
-        const cap = Math.min(stat.size, 8 * 1024 * 1024);
-        const buf = new ArrayBuffer(cap);
-        const readLen: number = await fileIo.read(file.fd, buf);
-        bytes = new Uint8Array(buf, 0, readLen);
+        const cap = Math.min(Math.max(0, stat.size), 8 * 1024 * 1024);
+        bytes = await this.readFileBytes(file.fd, cap);
       } finally {
-        await fileIo.close(file);
+        try {
+          await fileIo.close(file);
+        } catch {}
       }
       await this.store.botSpaceAdd(hostId, botId, name, bytes);
       this.store.showToast(botV2Strings(this.lang).uploadedFileToast.replace('{name}', name), '', undefined, 'upload');
-      await this.reloadSpace();
+      if (this.hostId === hostId && this.bot.id === botId) {
+        await this.reloadSpace();
+      }
     } catch (error) {
       this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
-      this.uploading = false;
+      this.pickingFile = false;
+      if (startedUpload) {
+        this.uploading = false;
+      }
     }
   }
 

@@ -1047,10 +1047,16 @@ export struct InstalledThemesSection {
   // Remove confirmation sheet (protected surface)
   @State private removeTarget: InstalledTheme | null = null;
   @State private removeSheetOpen: boolean = false;
+  private alive: boolean = true;
 
   aboutToAppear(): void {
+    this.alive = true;
     themeStore.initialize();
     this.syncMirror();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
   }
 
   private syncMirror(): void {
@@ -1287,6 +1293,33 @@ export struct InstalledThemesSection {
     }
   }
 
+  private async readFileBytes(fd: number, maxBytes: number): Promise<Uint8Array | null> {
+    if (maxBytes <= 0) {
+      return new Uint8Array(0);
+    }
+    const out = new Uint8Array(maxBytes);
+    const chunkSize = Math.min(maxBytes, 256 * 1024);
+    const chunkBuf = new ArrayBuffer(chunkSize);
+    const chunkView = new Uint8Array(chunkBuf);
+    let total = 0;
+    while (total < maxBytes) {
+      if (!this.alive || !this.importSheetOpen) {
+        return null;
+      }
+      const remaining = maxBytes - total;
+      const n: number = await fileIo.read(fd, chunkBuf, { length: Math.min(chunkSize, remaining) });
+      if (n <= 0) {
+        break;
+      }
+      out.set(chunkView.subarray(0, n), total);
+      total += n;
+    }
+    if (!this.alive || !this.importSheetOpen) {
+      return null;
+    }
+    return total === maxBytes ? out : out.subarray(0, total);
+  }
+
   private async pickThemeFile(): Promise<void> {
     if (this.pickingFile || this.importBusy) return;
     this.pickingFile = true;
@@ -1294,46 +1327,48 @@ export struct InstalledThemesSection {
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const uris = await pickAttachments('files', 1, ctx);
-      if (uris.length === 0) return;
+      if (uris.length === 0 || !this.alive || !this.importSheetOpen) return;
       const uri = uris[0];
       const name = attachmentName(uri);
       const lower = name.toLowerCase();
       const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
         const stat: fileIo.Stat = await fileIo.stat(file.fd);
+        if (!this.alive || !this.importSheetOpen) return;
         if (lower.endsWith('.zip')) {
           if (stat.size > THEME_PACKAGE_MAX_BYTES) {
             this.importError = 'Theme package exceeds the 20 MB limit.';
             return;
           }
-          const buf = new ArrayBuffer(stat.size);
-          const len: number = await fileIo.read(file.fd, buf);
-          if (!this.importSheetOpen) return;
-          const bytes = new Uint8Array(buf, 0, len);
+          const bytes = await this.readFileBytes(file.fd, Math.max(0, stat.size));
+          if (bytes === null || !this.alive || !this.importSheetOpen) return;
           this.importFileName = name;
           this.importZipBase64 = encodeBase64(bytes);
-          this.importZipBytes = len;
+          this.importZipBytes = bytes.byteLength;
           this.importJsonText = '';
         } else {
           if (stat.size > KETTU_THEME_MAX_BYTES) {
             this.importError = 'Theme JSON file exceeds the 128 KB limit.';
             return;
           }
-          const buf = new ArrayBuffer(stat.size);
-          const len: number = await fileIo.read(file.fd, buf);
-          if (!this.importSheetOpen) return;
+          const bytes = await this.readFileBytes(file.fd, Math.max(0, stat.size));
+          if (bytes === null || !this.alive || !this.importSheetOpen) return;
           const decoder = util.TextDecoder.create('utf-8');
-          const text = decoder.decodeToString(new Uint8Array(buf, 0, len));
+          const text = decoder.decodeToString(bytes);
           this.importFileName = name.length > 0 ? name : 'custom-theme.json';
           this.importJsonText = text;
           this.importZipBase64 = '';
           this.importZipBytes = 0;
         }
       } finally {
-        await fileIo.close(file);
+        try {
+          await fileIo.close(file);
+        } catch {}
       }
     } catch (err) {
-      this.importError = err instanceof Error ? err.message : String(err);
+      if (this.alive && this.importSheetOpen) {
+        this.importError = err instanceof Error ? err.message : String(err);
+      }
     } finally {
       this.pickingFile = false;
     }
@@ -1689,7 +1724,7 @@ export struct InstalledThemesSection {
         })
           .width('100%')
           .height(150)
-          .enabled(!this.pickingFile)
+          .enabled(!this.pickingFile && !this.importBusy)
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontFamily(MONO_FONT_FAMILY)
           .fontColor(this.palette.ink)
@@ -2172,7 +2207,7 @@ export struct InstalledThemesSection {
           .borderRadius(14)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
-          .enabled(!this.pickingFile)
+          .enabled(!this.pickingFile && !this.importBusy)
           .onClick((): void => {
             this.importError = '';
             this.importZipBase64 = '';
