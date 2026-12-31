@@ -75,6 +75,8 @@ export struct RunClock {
   @Prop color: string = '#6E6E6E';
   @Prop lang: AppLanguage = 'en';
   @Prop lines: number = 1;
+  /** The width there is, in vp, or 0 for any: the time goes below the words where both do not fit. */
+  @Prop room: number = 0;
   @State private now: number = Date.now();
   private timer: number = -1;
 
@@ -99,7 +101,15 @@ export struct RunClock {
     const ran = this.since > 0 ? this.now - this.since : 0;
     if (ran < MINUTE_MS) return this.words;
     const time = runningFor(ran, this.lang);
-    return this.words.length > 0 ? `${this.words} · ${time}` : time;
+    if (this.words.length === 0) return time;
+    const line = `${this.words} · ${time}`;
+    return this.room > 0 && this.widthOf(line) > this.room ? `${this.words}\n${time}` : line;
+  }
+
+  private widthOf(line: string): number {
+    const ui = this.getUIContext();
+    const measured = ui.getMeasureUtils().measureTextSize({ textContent: line, fontSize: this.fontPx, maxLines: 1 });
+    return ui.px2vp(Number(measured.width));
   }
 
   build() {

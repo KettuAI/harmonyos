@@ -39,6 +39,7 @@ import type {
 } from '@kettu/kit';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import { AppStore } from '../state/AppStore';
+import { HostCallError } from '../state/HostSessions';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { scaledFont } from '../theme/Typography';
@@ -72,6 +73,8 @@ import type { RunButtonLook } from './WorkflowRunParts';
 
 const FOLD_MS: number = 280;
 const CHEVRON_VP: number = 32;
+const HEAD_END_VP: number = 6;
+const SUB_FONT: number = 13.5;
 /** A title narrower than this gives its line to the buttons, which then go below it. */
 const TITLE_MIN_VP: number = 128;
 
@@ -172,7 +175,7 @@ export struct WorkflowRunCard {
   @Prop below: boolean = false;
   @Prop past: boolean = false;
   @Prop folder: string = '';
-  @Prop online: boolean = true;
+  @Prop @Watch('readChanges') online: boolean = true;
   @Prop stopping: boolean = false;
   @Prop anchorId: string = '';
   @Prop palette: ThemePalette;
@@ -252,7 +255,10 @@ export struct WorkflowRunCard {
     return (task?.worktreePath ?? '').length > 0 || !this.past;
   }
 
-  /** Reads which files are not committed once the result shows, and again when their count changes. */
+  /**
+   * Reads which files are not committed once the result shows, and again when their count changes. A
+   * read the connection cut off is made again once it is back; what the computer refuses stays so.
+   */
   private readChanges(): void {
     if (!this.isOpen() || this.stepsOnly() || !this.online) return;
     const task = this.task();
@@ -263,8 +269,10 @@ export struct WorkflowRunCard {
     this.changedOf = asked;
     this.store.gitChangesDetailed(this.hostId, folder).then((files: GitChangedFileItem[]): void => {
       if (asked === this.changedOf) this.changed = files;
-    }, (): void => {
-      if (asked === this.changedOf) this.changed = undefined;
+    }, (error: Error): void => {
+      if (asked !== this.changedOf) return;
+      this.changed = undefined;
+      if (!(error instanceof HostCallError)) this.changedOf = '';
     });
   }
 
@@ -637,6 +645,14 @@ export struct WorkflowRunCard {
     return Math.ceil(ui.px2vp(Number(measured.width)));
   }
 
+  private linesOf(text: string, size: number, room: number): number {
+    const measure = this.getUIContext().getMeasureUtils();
+    const fontSize = scaledFont(size, this.textSizeIndex);
+    const all = measure.measureTextSize({ textContent: text, fontSize, constraintWidth: room });
+    const one = measure.measureTextSize({ textContent: text, fontSize, maxLines: 1 });
+    return Math.round(Number(all.height) / Math.max(1, Number(one.height)));
+  }
+
   private widthOfActions(actions: RunAction[]): number {
     let width = 0;
     for (let i = 0; i < actions.length; i++) {
@@ -645,14 +661,21 @@ export struct WorkflowRunCard {
     return width;
   }
 
+  /** The width the title has beside these buttons. */
+  private titleRoom(actions: RunAction[]): number {
+    return this.cardWidth - RUN_CARD_INSET_VP - RUN_ICON_COLUMN_VP - RUN_ICON_GAP_VP - CHEVRON_VP - HEAD_END_VP -
+      this.widthOfActions(actions);
+  }
+
   /** Whether the buttons leave the title enough of its line; the system's text size counts too. */
   private headFits(): boolean {
     const actions = this.headActions();
     if (actions.length === 0) return true;
     if (this.cardWidth <= 0 || this.systemFontScale <= 0) return true;
-    const room = this.cardWidth - RUN_CARD_INSET_VP - RUN_ICON_COLUMN_VP - RUN_ICON_GAP_VP - CHEVRON_VP - 12 -
-      this.widthOfActions(actions);
-    return room >= Math.min(TITLE_MIN_VP, this.widthOf(this.card().title, 16, 600));
+    const room = this.titleRoom(actions);
+    if (room < Math.min(TITLE_MIN_VP, this.widthOf(this.card().title, 16, 600))) return false;
+    // The line below the title is never cut while the card is open; a time takes the second one.
+    return !this.isOpen() || this.linesOf(this.card().sub, SUB_FONT, room) <= (this.card().subSince > 0 ? 1 : 2);
   }
 
   private footFits(): boolean {
@@ -760,20 +783,34 @@ export struct WorkflowRunCard {
   // MARK: Layout
 
   @Builder
+  private ActionButtons(foot: boolean) {
+    ForEach(foot ? this.footActions() : this.headActions(), (action: RunAction) => {
+      RunButton({
+        label: action.label,
+        look: action.look,
+        usable: action.usable,
+        palette: this.palette,
+        textSizeIndex: this.textSizeIndex,
+        onPress: (): void => this.runAction(action.id),
+      });
+    }, (action: RunAction): string => this.actionKey(action));
+  }
+
+  @Builder
   private Actions(foot: boolean) {
     Row() {
-      ForEach(foot ? this.footActions() : this.headActions(), (action: RunAction) => {
-        RunButton({
-          label: action.label,
-          look: action.look,
-          usable: action.usable,
-          palette: this.palette,
-          textSizeIndex: this.textSizeIndex,
-          onPress: (): void => this.runAction(action.id),
-        });
-      }, (action: RunAction): string => this.actionKey(action));
+      this.ActionButtons(foot);
     }
     .alignItems(VerticalAlign.Center);
+  }
+
+  /** The buttons below what they belong to, on as many lines as large text needs. */
+  @Builder
+  private ActionLines(foot: boolean) {
+    Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.End, alignItems: ItemAlign.Center }) {
+      this.ActionButtons(foot);
+    }
+    .width('100%');
   }
 
   @Builder
@@ -824,10 +861,11 @@ export struct WorkflowRunCard {
             RunClock({
               words: this.isOpen() ? this.card().sub : this.card().brief,
               since: this.isOpen() ? this.card().subSince : 0,
-              fontPx: scaledFont(13.5, this.textSizeIndex),
+              fontPx: scaledFont(SUB_FONT, this.textSizeIndex),
               color: this.isOpen() ? this.palette.ink3 : this.palette.ink2,
               lang: this.lang,
               lines: 2,
+              room: this.cardWidth > 0 ? Math.max(1, this.titleRoom(this.headFits() ? this.headActions() : [])) : 0,
             });
           }
           .layoutWeight(1)
@@ -858,16 +896,15 @@ export struct WorkflowRunCard {
       .alignItems(VerticalAlign.Center);
 
       if (!this.headFits()) {
-        Row() {
-          this.Actions(false);
+        Column() {
+          this.ActionLines(false);
         }
         .width('100%')
-        .justifyContent(FlexAlign.End)
         .padding({ right: 8, bottom: 4 });
       }
     }
     .width('100%')
-    .padding({ left: RUN_CARD_INSET_VP, right: 6 });
+    .padding({ left: RUN_CARD_INSET_VP, right: HEAD_END_VP });
   }
 
   @Builder
@@ -1062,11 +1099,7 @@ export struct WorkflowRunCard {
       .width('100%')
       .alignItems(VerticalAlign.Center);
       if (!this.footFits()) {
-        Row() {
-          this.Actions(true);
-        }
-        .width('100%')
-        .justifyContent(FlexAlign.End);
+        this.ActionLines(true);
       }
     }
     .width('100%')
