@@ -3,7 +3,13 @@
 // card with pace badge, round cards with outcomes & documents, user notes, and
 // deliverables summary.
 
-import { isKeptWorktreeUnchecked, actionableTaskNeeds, workflowStepDisplayName } from '@kettu/kit';
+import {
+  isKeptWorktreeUnchecked,
+  actionableTaskNeeds,
+  skippedStepIds,
+  workflowStepDisplayName,
+  workflowStepIndex,
+} from '@kettu/kit';
 import type {
   RoundView,
   TaskKeptWorktree,
@@ -21,11 +27,18 @@ import {
   taskStatusLabel,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { MONO_FONT_FAMILY } from '../theme/Typography';
 import { countedWords, worktreeHoldWords, worktreeStrings } from '../theme/WorktreeStrings';
 import { KettuIcon } from './KettuIcon';
 import { TaskDeliverablesList } from './TaskDeliverables';
 import { TurnDots } from './TurnDots';
+
+/** A round, or a step that was left out before it had one. */
+interface TimelineItem {
+  round?: RoundView;
+  leftOut: string;
+}
 
 @Component
 export struct TaskTimeline {
@@ -39,6 +52,9 @@ export struct TaskTimeline {
   onOpenDocument?: (artifactId: string, version: number, title: string, reviewRoundId?: string) => void;
   onOpenLink?: (url: string) => void;
   onRemoveWorktree: (kept: TaskKeptWorktree) => void = () => {};
+  /** Whether a step left out can come back. */
+  @Prop canBringBack: boolean = false;
+  onBringBack: (stepId: string) => void = () => {};
 
   @State reqExpanded: boolean = false;
 
@@ -57,12 +73,82 @@ export struct TaskTimeline {
     return stepId;
   }
 
+  /** The rounds in their order, and each step left out before the first round of a later one. */
+  private timeline(): TimelineItem[] {
+    const rounds = this.taskView.fullRounds ?? [];
+    const workflow = this.taskView.fullWorkflow;
+    const out: TimelineItem[] = [];
+    let waiting = skippedStepIds(this.taskView.summary).filter((id: string): boolean =>
+      !rounds.some((round: RoundView): boolean => round.stepId === id));
+    for (let i = 0; i < rounds.length; i++) {
+      if (workflow !== undefined && waiting.length > 0) {
+        const at = workflowStepIndex(workflow, rounds[i].stepId);
+        const passed = waiting.filter((id: string): boolean => workflowStepIndex(workflow, id) < at);
+        for (let j = 0; j < passed.length; j++) out.push({ leftOut: passed[j] });
+        waiting = waiting.filter((id: string): boolean => !passed.includes(id));
+      }
+      out.push({ round: rounds[i], leftOut: '' });
+    }
+    for (let j = 0; j < waiting.length; j++) out.push({ leftOut: waiting[j] });
+    return out;
+  }
+
+  /** A round cut off because its step was left out. */
+  private isRoundLeftOut(r: RoundView): boolean {
+    return r.state !== 'done' && skippedStepIds(this.taskView.summary).includes(r.stepId);
+  }
+
+  /** Whether the step this round was cut off for can come back; its last round says so. */
+  private canRoundComeBack(r: RoundView): boolean {
+    if (!this.canBringBack || !this.isRoundLeftOut(r)) return false;
+    return !(this.taskView.fullRounds ?? []).some((one: RoundView): boolean => one.stepId === r.stepId && one.n > r.n);
+  }
+
+  private roundStateWords(r: RoundView): string {
+    if (this.isRoundLeftOut(r)) return workflowRunCopy(this.lang).leftOut;
+    return r.outcome ?? taskStatusLabel(r.state, this.lang);
+  }
+
+  private timelineKey(item: TimelineItem): string {
+    const r = item.round;
+    if (r === undefined) return `left-out:${item.leftOut}:${this.canBringBack ? 1 : 0}`;
+    return `${r.id}:${r.state}:${r.endedAt ?? 0}:${this.isRoundLeftOut(r) ? 1 : 0}:${this.canRoundComeBack(r) ? 1 : 0}`;
+  }
+
+  @Builder
+  private LeftOutLine(stepId: string) {
+    Row({ space: 8 }) {
+      Text(this.stepTitleOf(stepId))
+        .fontSize(13.5)
+        .fontColor(this.palette.ink3)
+        .decoration({ type: TextDecorationType.LineThrough, color: this.palette.ink3 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .flexShrink(1);
+      Text(workflowRunCopy(this.lang).leftOut)
+        .fontSize(13)
+        .fontColor(this.palette.ink3);
+      if (this.canBringBack) {
+        Blank();
+        KettuIcon({ icon: 'more', iconSize: 15, tint: this.palette.ink3 });
+      }
+    }
+    .width('100%')
+    .constraintSize({ minHeight: 48 })
+    .padding({ left: 13, right: 13 })
+    .borderRadius(14)
+    .border({ width: 1, color: this.palette.line, style: BorderStyle.Dashed })
+    .alignItems(VerticalAlign.Center)
+    .accessibilityGroup(true);
+  }
+
   private isRoundWorking(r: RoundView): boolean {
     if (r.heldByUser !== undefined) return false;
     return r.state === 'working' || r.state === 'picking' || r.state === 'starting' || r.state === 'queued';
   }
 
   private roundStateColor(r: RoundView): string {
+    if (this.isRoundLeftOut(r)) return this.palette.ink3;
     if (this.isRoundWorking(r) || r.state === 'reviewing' || r.state === 'person') return this.palette.fox;
     if (r.state === 'done') return this.palette.ok;
     if (r.state === 'stuck') return this.palette.danger;
@@ -95,6 +181,168 @@ export struct TaskTimeline {
   /** The worktrees an ended task left on disk. */
   private kept(): TaskKeptWorktree[] {
     return this.taskView.summary.status === 'running' ? [] : (this.taskView.keptWorktrees ?? []);
+  }
+
+  private leftOutMenu(stepId: string): MenuElement[] {
+    return [{
+      value: withStep(workflowRunCopy(this.lang).bringBackStep, this.stepTitleOf(stepId)),
+      action: (): void => this.onBringBack(stepId),
+    }];
+  }
+
+  @Builder
+  private RoundCard(round: RoundView) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        if (this.isRoundWorking(round)) {
+          TurnDots({
+            phase: 'chase',
+            color: this.palette.fox,
+            dotGridSize: 13,
+            reduceMotion: this.store.reduceMotion,
+          });
+        } else if (round.state === 'done') {
+          KettuIcon({ icon: 'check-circle', iconSize: 15, tint: this.palette.ok });
+        } else if (round.state === 'stuck') {
+          KettuIcon({ icon: 'x-circle', iconSize: 15, tint: this.palette.danger });
+        } else {
+          Column()
+            .width(9)
+            .height(9)
+            .borderRadius(4.5)
+            .backgroundColor(this.roundStateColor(round));
+        }
+
+        Text(this.stepTitleOf(round.stepId))
+          .fontSize(14.5)
+          .fontWeight(600)
+          .fontColor(this.palette.ink)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .layoutWeight(1);
+
+        if (round.n > 1) {
+          Text(`#${round.n}`)
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink3)
+            .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+            .borderRadius(7)
+            .backgroundColor(this.palette.subtle);
+        }
+
+        Text(this.roundStateWords(round))
+          .fontSize(11.5)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.roundStateColor(round));
+
+        if (this.canRoundComeBack(round)) {
+          Column() {
+            KettuIcon({ icon: 'more', iconSize: 15, tint: this.palette.ink3 });
+          }
+          .width(48)
+          .height(48)
+          .margin({ top: -13, right: -13, bottom: -13 })
+          .justifyContent(FlexAlign.Center)
+          .accessibilityText(withStep(workflowRunCopy(this.lang).bringBackStep, this.stepTitleOf(round.stepId)))
+          .bindMenu(this.leftOutMenu(round.stepId));
+        }
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Center);
+
+      if (this.roundActorLine(round).length > 0) {
+        Text(this.roundActorLine(round))
+          .fontSize(12)
+          .fontColor(this.palette.ink3);
+      }
+
+      if (round.note !== undefined && round.note.length > 0) {
+        Text(round.note)
+          .fontSize(13)
+          .lineHeight(18.5)
+          .fontColor(this.palette.prose)
+          .maxLines(5)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+      }
+
+      if (round.sentBack !== undefined && round.sentBack.note !== undefined && round.sentBack.note.length > 0) {
+        Column({ space: 3 }) {
+          Text(workflowCopy(this.lang).sentBackLabel)
+            .fontSize(11)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink3);
+          Text(`${workflowCopy(this.lang).youPrefix}: ${round.sentBack.note}`)
+            .fontSize(12.5)
+            .lineHeight(18)
+            .fontColor(this.palette.ink2);
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .borderRadius(9)
+        .backgroundColor(this.palette.subtle)
+        .border({ width: 0.5, color: this.palette.lineSubtle })
+        .alignItems(HorizontalAlign.Start);
+      }
+
+      if (round.document !== undefined) {
+        Row({ space: 8 }) {
+          KettuIcon({ icon: 'doc', iconSize: 14, tint: this.palette.control });
+          Text(`${round.document.title} · v${round.document.version}`)
+            .fontSize(12.5)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.control)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .layoutWeight(1);
+          KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
+        }
+        .width('100%')
+        .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+        .borderRadius(9)
+        .backgroundColor(this.palette.controlTint)
+        .onClick((): void => {
+          if (this.onOpenDocument !== undefined && round.document !== undefined) {
+            this.onOpenDocument(
+              round.document.artifactId,
+              round.document.version,
+              round.document.title,
+              this.reviewRoundIdForDoc(round),
+            );
+          }
+        });
+      }
+
+      if (round.sessionId !== undefined && round.sessionId.length > 0) {
+        Row({ space: 5 }) {
+          KettuIcon({ icon: 'sessions', iconSize: 12, tint: this.palette.ink3 });
+          Text(workflowCopy(this.lang).overviewOpenSession)
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.palette.ink2);
+        }
+        .padding({ top: 2 })
+        .onClick((): void => {
+          if (this.onOpenSession !== undefined && round.sessionId !== undefined) {
+            this.onOpenSession(this.fullSessionId(round.sessionId));
+          }
+        });
+      }
+    }
+    .width('100%')
+    .padding(13)
+    .borderRadius(14)
+    .backgroundColor(this.palette.card)
+    .border({
+      width: this.isRoundWorking(round) ? 1 : 0.75,
+      color: this.isRoundWorking(round) ? this.palette.attRing : this.palette.lineSubtle,
+    })
+    .alignItems(HorizontalAlign.Start)
+    .onClick((): void => {
+      if (round.sessionId !== undefined && round.sessionId.length > 0 && this.onOpenSession !== undefined) {
+        this.onOpenSession(this.fullSessionId(round.sessionId));
+      }
+    });
   }
 
   /** A row each: its branch, what keeps it there, where it is, and Delete. */
@@ -235,149 +483,21 @@ export struct TaskTimeline {
 
         // Rounds timeline
         ForEach(
-          this.taskView.fullRounds ?? [],
-          (round: RoundView) => {
-            Column({ space: 8 }) {
-              Row({ space: 8 }) {
-                if (this.isRoundWorking(round)) {
-                  TurnDots({
-                    phase: 'chase',
-                    color: this.palette.fox,
-                    dotGridSize: 13,
-                    reduceMotion: this.store.reduceMotion,
-                  });
-                } else if (round.state === 'done') {
-                  KettuIcon({ icon: 'check-circle', iconSize: 15, tint: this.palette.ok });
-                } else if (round.state === 'stuck') {
-                  KettuIcon({ icon: 'x-circle', iconSize: 15, tint: this.palette.danger });
-                } else {
-                  Column()
-                    .width(9)
-                    .height(9)
-                    .borderRadius(4.5)
-                    .backgroundColor(this.roundStateColor(round));
-                }
-
-                Text(this.stepTitleOf(round.stepId))
-                  .fontSize(14.5)
-                  .fontWeight(600)
-                  .fontColor(this.palette.ink)
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .layoutWeight(1);
-
-                if (round.n > 1) {
-                  Text(`#${round.n}`)
-                    .fontSize(11)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink3)
-                    .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-                    .borderRadius(7)
-                    .backgroundColor(this.palette.subtle);
-                }
-
-                Text(round.outcome ?? taskStatusLabel(round.state, this.lang))
-                  .fontSize(11.5)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(this.roundStateColor(round));
+          this.timeline(),
+          (item: TimelineItem) => {
+            if (item.round !== undefined) {
+              this.RoundCard(item.round);
+            } else if (this.canBringBack) {
+              Column() {
+                this.LeftOutLine(item.leftOut);
               }
               .width('100%')
-              .alignItems(VerticalAlign.Center);
-
-              if (this.roundActorLine(round).length > 0) {
-                Text(this.roundActorLine(round))
-                  .fontSize(12)
-                  .fontColor(this.palette.ink3);
-              }
-
-              if (round.note !== undefined && round.note.length > 0) {
-                Text(round.note)
-                  .fontSize(13)
-                  .lineHeight(18.5)
-                  .fontColor(this.palette.prose)
-                  .maxLines(5)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis });
-              }
-
-              if (round.sentBack !== undefined && round.sentBack.note !== undefined && round.sentBack.note.length > 0) {
-                Column({ space: 3 }) {
-                  Text(workflowCopy(this.lang).sentBackLabel)
-                    .fontSize(11)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink3);
-                  Text(`${workflowCopy(this.lang).youPrefix}: ${round.sentBack.note}`)
-                    .fontSize(12.5)
-                    .lineHeight(18)
-                    .fontColor(this.palette.ink2);
-                }
-                .width('100%')
-                .padding({ left: 10, right: 10, top: 8, bottom: 8 })
-                .borderRadius(9)
-                .backgroundColor(this.palette.subtle)
-                .border({ width: 0.5, color: this.palette.lineSubtle })
-                .alignItems(HorizontalAlign.Start);
-              }
-
-              if (round.document !== undefined) {
-                Row({ space: 8 }) {
-                  KettuIcon({ icon: 'doc', iconSize: 14, tint: this.palette.control });
-                  Text(`${round.document.title} · v${round.document.version}`)
-                    .fontSize(12.5)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.control)
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1);
-                  KettuIcon({ icon: 'chevron-right', iconSize: 13, tint: this.palette.control });
-                }
-                .width('100%')
-                .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-                .borderRadius(9)
-                .backgroundColor(this.palette.controlTint)
-                .onClick((): void => {
-                  if (this.onOpenDocument !== undefined && round.document !== undefined) {
-                    this.onOpenDocument(
-                      round.document.artifactId,
-                      round.document.version,
-                      round.document.title,
-                      this.reviewRoundIdForDoc(round),
-                    );
-                  }
-                });
-              }
-
-              if (round.sessionId !== undefined && round.sessionId.length > 0) {
-                Row({ space: 5 }) {
-                  KettuIcon({ icon: 'sessions', iconSize: 12, tint: this.palette.ink3 });
-                  Text(workflowCopy(this.lang).overviewOpenSession)
-                    .fontSize(12)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(this.palette.ink2);
-                }
-                .padding({ top: 2 })
-                .onClick((): void => {
-                  if (this.onOpenSession !== undefined && round.sessionId !== undefined) {
-                    this.onOpenSession(this.fullSessionId(round.sessionId));
-                  }
-                });
-              }
+              .bindMenu(this.leftOutMenu(item.leftOut));
+            } else {
+              this.LeftOutLine(item.leftOut);
             }
-            .width('100%')
-            .padding(13)
-            .borderRadius(14)
-            .backgroundColor(this.palette.card)
-            .border({
-              width: this.isRoundWorking(round) ? 1 : 0.75,
-              color: this.isRoundWorking(round) ? this.palette.attRing : this.palette.lineSubtle,
-            })
-            .alignItems(HorizontalAlign.Start)
-            .onClick((): void => {
-              if (round.sessionId !== undefined && round.sessionId.length > 0 && this.onOpenSession !== undefined) {
-                this.onOpenSession(this.fullSessionId(round.sessionId));
-              }
-            });
           },
-          (round: RoundView): string => `${round.id}:${round.state}:${round.endedAt ?? 0}`,
+          (item: TimelineItem): string => this.timelineKey(item),
         );
 
         // User notes ("You: ..." without colored left vertical bar)

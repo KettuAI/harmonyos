@@ -31,6 +31,7 @@ import type { ThemePalette } from '../theme/Palette';
 import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
+import { workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { agentMarkMedia } from './AgentMark';
 import { HostIcon } from './HostIcon';
 import { KettuIcon } from './KettuIcon';
@@ -874,6 +875,7 @@ export struct StepCheckCard {
       case 'start': return zh ? `即将开始：${joined}。` : `${joined} starts next.`;
       case 'wait': return zh ? `${joined} 等待其他分支完成。` : `${joined} waits for the other branches.`;
       case 'person': return zh ? `${joined} 等待你处理。` : `${joined} waits for you.`;
+      case 'user': return workflowRunCopy(this.lang).replyHere;
       case 'end':
         return next.end === 'dropped'
           ? (zh ? '任务结束（不再继续）。' : 'The task ends as not worth doing.')

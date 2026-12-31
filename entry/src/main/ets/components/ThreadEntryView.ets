@@ -63,7 +63,6 @@ import {
 } from './AccessRequestCards';
 import { ApprovalCard } from './ApprovalCard';
 import { RoutineChangeCard } from './RoutineChangeCards';
-import { TaskDeliveryBlock } from './TaskDeliverables';
 import { BotChangeCard, BotDispatchCard, BotHandoffRow } from './BotThreadCards';
 import {
   BotChannelReplyCard,
@@ -111,6 +110,7 @@ import {
 import { showAppToast } from './ToastOverlay';
 import { TurnDots } from './TurnDots';
 import { GenUiCard, WorkflowSuggestionCard } from './WorkflowGenUiCards';
+import { WorkflowRunCard } from './WorkflowRunCard';
 
 @Component
 export struct ThreadEntryView {
@@ -509,11 +509,19 @@ export struct StoreThreadEntryView {
   onOpenBotTasks: (hostId: string, botId: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
   onOpenRoutine?: (hostId: string, routineId: string) => void;
-  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenTask?: (hostId: string, taskId: string, stepId?: string) => void;
   onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
   onStopWorkflow?: (task: TaskSummary, view: TaskViewSummary | undefined) => void;
   onOpenWorkflowChanges?: (task: TaskSummary) => void;
+  onOpenWebLink?: (url: string) => void;
+  onOpenFile?: (path: string) => void;
+  /** A workflow's card grew or shrank: where its lower edge was in the window, and by how much. */
+  onWorkflowResized: (bottomBefore: number, grew: number) => void = () => {};
   @Prop stoppingWorkflow: boolean = false;
+  /** Where the workflow this row started stands in the conversation; see the kit's `placeWorkflows`. */
+  @Prop workflowEnd: string = '';
+  @Prop workflowBelow: boolean = false;
+  @Prop workflowPast: boolean = false;
   onOpenArtifact?: (artifact: ArtifactSummary) => void;
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
@@ -534,34 +542,31 @@ export struct StoreThreadEntryView {
     return undefined;
   }
 
-  private workflowTaskForCard(card: WorkflowSuggestionItem): TaskSummary | undefined {
-    if (card.answer.kind !== 'started' || card.answer.taskId === undefined || card.answer.taskId.length === 0) {
-      return undefined;
-    }
-    for (let i = 0; i < this.store.tasks.length; i++) {
-      const t = this.store.tasks[i];
-      if (t.hostId === this.hostId && t.id === card.answer.taskId) return t;
-    }
-    return undefined;
+  /** The suggestion of this row, once it is known. */
+  private rowSuggestion(): WorkflowSuggestionItem | undefined {
+    const entry = this.row.entries[0];
+    if (entry.kind !== 'tool' || entry.workflowSuggestionId === undefined) return undefined;
+    return this.workflowSuggestionFor(entry.workflowSuggestionId);
   }
 
-  private workflowTaskViewForCard(card: WorkflowSuggestionItem): TaskViewSummary | undefined {
-    if (card.answer.kind !== 'started' || card.answer.taskId === undefined || card.answer.taskId.length === 0) {
-      return undefined;
-    }
-    return this.store.taskViewFor(this.hostId, card.answer.taskId);
+  private startedTaskId(): string {
+    const answer = this.rowSuggestion()?.answer;
+    return answer?.kind === 'started' ? answer.taskId ?? '' : '';
   }
 
-  private workflowTaskSig(card: WorkflowSuggestionItem): string {
-    const view = this.workflowTaskViewForCard(card);
-    const task = view?.summary ?? this.workflowTaskForCard(card);
-    if (task === undefined) return '';
-    const stepParts: string[] = [];
-    for (let i = 0; i < task.steps.length; i++) {
-      const s = task.steps[i];
-      stepParts.push(`${s.id}:${s.state}:${s.heldByUser ?? ''}:${s.rounds}:${s.sessionId ?? ''}`);
-    }
-    return `${task.id}|${task.status}|${task.updatedAt}|${task.at ?? ''}|${task.branch ?? ''}|${task.worktreePath ?? ''}|${view?.rounds.length ?? 0}|${stepParts.join(',')}`;
+  /** Whether the workflow this row started can be told about: a computer drops old tasks from its list. */
+  private showsStartedWorkflow(): boolean {
+    const taskId = this.startedTaskId();
+    if (taskId.length === 0) return false;
+    return this.workflowEnd.length > 0 || this.store.taskViewFor(this.hostId, taskId) !== undefined ||
+      this.store.tasks.some((task: TaskSummary): boolean => task.id === taskId && task.hostId === this.hostId);
+  }
+
+  /** The suggestion a delivered workflow came from. */
+  private deliveredSuggestion(): WorkflowSuggestionItem | undefined {
+    const taskId = this.row.entries[0].taskDelivery?.taskId;
+    return this.store.workflowSuggestionsFor(this.sessionId).find((card: WorkflowSuggestionItem): boolean =>
+      card.answer.kind === 'started' && card.answer.taskId === taskId);
   }
 
   private settledReportForDelegation(delegationId: string): RemoteDelegationEntry | undefined {
@@ -880,13 +885,41 @@ export struct StoreThreadEntryView {
           onFieldFocus: this.onFieldFocus,
           onFieldBlur: this.onFieldBlur,
         });
-      } else if (this.row.entries[0].kind === 'tool' && this.row.entries[0].workflowSuggestionId !== undefined &&
-        this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId) !== undefined) {
+      } else if (this.showsStartedWorkflow()) {
+        WorkflowRunCard({
+          store: this.store,
+          hostId: this.hostId,
+          taskId: this.startedTaskId(),
+          fallbackTitle: this.rowSuggestion()?.title ?? this.rowSuggestion()?.workflowName ?? '',
+          workflow: this.rowSuggestion()?.workflow,
+          written: this.rowSuggestion()?.source.kind === 'draft',
+          endEntryId: this.workflowEnd,
+          below: this.workflowBelow,
+          past: this.workflowPast,
+          folder: this.folder,
+          online: this.online,
+          stopping: this.stoppingWorkflow,
+          anchorId: this.anchorId,
+          palette: this.palette,
+          lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
+          onOpenTask: this.onOpenTask,
+          onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+          onStopWorkflow: this.onStopWorkflow,
+          onViewChanges: this.onOpenWorkflowChanges,
+          onOpenDocument: this.onOpenTaskDocument,
+          onOpenLink: this.onOpenWebLink,
+          onOpenFile: this.onOpenFile,
+          onResized: (bottomBefore: number, grew: number): void => this.onWorkflowResized(bottomBefore, grew),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
+        });
+      } else if (this.rowSuggestion() !== undefined) {
         WorkflowSuggestionCard({
-          card: this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!,
-          task: this.workflowTaskForCard(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
-          taskView: this.workflowTaskViewForCard(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
-          taskSig: this.workflowTaskSig(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
+          card: this.rowSuggestion()!,
+          skips: this.store.suggestionSkips(this.rowSuggestion()!),
+          canLeaveOut: this.store.hostSupportsWorkflowLeaveOut(this.hostId),
           agentName: this.agentName,
           online: this.online,
           answersInDock: this.answersInDock,
@@ -894,15 +927,16 @@ export struct StoreThreadEntryView {
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
-          reduceMotion: this.store.reduceMotion,
-          stoppingTask: this.stoppingWorkflow,
           onAnswer: async (cardId: string, reply: WorkflowSuggestionReply): Promise<void> => {
             await this.store.answerWorkflowSuggestion(this.sessionId, cardId, reply);
           },
-          onOpenTask: this.onOpenTask,
-          onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
-          onStopWorkflow: this.onStopWorkflow,
-          onViewChanges: this.onOpenWorkflowChanges,
+          onSkip: (stepId: string, skip: boolean): void => {
+            const card = this.rowSuggestion();
+            if (card !== undefined) this.store.setSuggestionSkip(card, stepId, skip);
+          },
+          onOpenTask: (taskId: string): void => {
+            if (this.onOpenTask !== undefined) this.onOpenTask(this.hostId, taskId);
+          },
         });
       } else if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
         BotDispatchCard({
@@ -1055,16 +1089,34 @@ export struct StoreThreadEntryView {
           onOpenRoutine: this.onOpenRoutine,
         });
       } else if (this.row.entries[0].kind === 'task_delivery' && this.row.entries[0].taskDelivery !== undefined) {
-        TaskDeliveryBlock({
-          entry: this.row.entries[0].taskDelivery,
+        WorkflowRunCard({
+          store: this.store,
           hostId: this.hostId,
+          taskId: this.row.entries[0].taskDelivery.taskId,
+          fallbackTitle: this.row.entries[0].taskDelivery.title,
+          workflow: this.deliveredSuggestion()?.workflow,
+          written: this.row.entries[0].taskDelivery.written !== undefined || this.deliveredSuggestion()?.source.kind === 'draft',
+          result: true,
+          endEntryId: this.row.entries[0].id,
+          past: this.workflowPast,
+          folder: this.folder,
+          online: this.online,
+          stopping: this.stoppingWorkflow,
+          anchorId: this.anchorId,
           palette: this.palette,
           lang: this.strings.language,
+          textSizeIndex: this.textSizeIndex,
+          isDark: this.isDark,
           onOpenTask: this.onOpenTask,
+          onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+          onStopWorkflow: this.onStopWorkflow,
+          onViewChanges: this.onOpenWorkflowChanges,
           onOpenDocument: this.onOpenTaskDocument,
-          onSaveWorkflow: (hId: string, tId: string): void => {
-            void this.store.saveTaskWorkflow(hId, tId);
-          },
+          onOpenLink: this.onOpenWebLink,
+          onOpenFile: this.onOpenFile,
+          onResized: (bottomBefore: number, grew: number): void => this.onWorkflowResized(bottomBefore, grew),
+          onFieldFocus: this.onFieldFocus,
+          onFieldBlur: this.onFieldBlur,
         });
       } else if (this.row.entries[0].kind === 'artifact' && this.row.entries[0].artifactEntry !== undefined) {
         ThreadArtifactCard({

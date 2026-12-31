@@ -353,6 +353,12 @@ test('LiveSessions builds exact iOS RPC payloads for all request actions', () =>
   assert.deepEqual(client.answerWorkflowSuggestion('wfs-1', 'start', 'claude-code', { model: 'sonnet' }).params, {
     id: 'wfs-1', answer: 'start', agentId: 'claude-code', options: { model: 'sonnet' },
   });
+  assert.deepEqual(client.answerWorkflowSuggestion('wfs-1', 'start', undefined, undefined, ['test']).params, {
+    id: 'wfs-1', answer: 'start', skip: ['test'],
+  });
+  assert.deepEqual(client.answerWorkflowSuggestion('wfs-1', 'decline', undefined, undefined, ['test']).params, {
+    id: 'wfs-1', answer: 'decline',
+  });
   assert.equal(client.genUiSaveState('s1', 'g1', { a: 1 }).method, 'genui.saveState');
   assert.equal(client.genUiSubmit('s1', 'g1', 'ship', { a: 1 }, 'Ship', 'Ready').method, 'genui.submit');
   assert.equal(client.genUiDismiss('s1', 'g1').method, 'genui.dismiss');

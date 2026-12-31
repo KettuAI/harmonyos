@@ -2,6 +2,8 @@
 // mirroring Kettu for iOS (ThreadEntry.swift, ThreadRequests.swift, SessionMcp.swift,
 // WorkflowSuggestion.swift, GenUiTypes.swift).
 
+import type { WorkflowDefinition } from './WorkflowModels';
+
 export interface FromDevice {
   id: string;
   name: string;
@@ -702,6 +704,8 @@ export interface WorkflowSuggestionItem {
   workflowName: string;
   workflowDescription?: string;
   steps: WorkflowSuggestionStepPreview[];
+  /** The workflow in full, which tells the steps that can be left out; absent when unreadable. */
+  workflow?: WorkflowDefinition;
   hash: string;
   approves: boolean;
   task: string;
@@ -1605,6 +1609,7 @@ export interface StepCheckPickItem {
 
 export type StepCheckNextKind =
   | 'review'
+  | 'user'
   | 'pick'
   | 'start'
   | 'wait'

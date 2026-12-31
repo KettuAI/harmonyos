@@ -5,8 +5,14 @@
 
 import {
   actionableTaskNeeds,
+  canFinishTaskEarly,
+  canSkipTaskStep,
   DockPlace,
   effectiveSessionPinScope,
+  stepsAfterSkip,
+  stepToSkip,
+  runFocus,
+  stoppedByBringBack,
   workflowLocaleName,
   workflowStepDisplayName,
 } from '@kettu/kit';
@@ -29,6 +35,7 @@ import {
   workflowCopy,
   workflowStopPromptFromTask,
 } from '../theme/WorkflowStrings';
+import { joinQuotedSteps, withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { pinStrings } from '../theme/PinStrings';
 import { countedWords, worktreeStrings } from '../theme/WorktreeStrings';
 import { KettuIcon } from '../components/KettuIcon';
@@ -43,7 +50,7 @@ import { TurnDots } from '../components/TurnDots';
 import { askWorktreeRemoval } from '../components/WorktreeRemovalSheet';
 import { BackArrow } from '../components/BackStep';
 import { Scrim } from '../components/Scrim';
-import { showStopWorkflowConfirm } from '../components/WorkflowStopDialog';
+import { showBringBackConfirm, showStopWorkflowConfirm } from '../components/WorkflowStopDialog';
 
 type TaskViewTab = 'flowchart' | 'timeline';
 
@@ -60,6 +67,8 @@ export struct TaskScreen {
   @ObjectLink @Watch('syncDockPlace') store: AppStore;
   @Prop hostId: string = '';
   @Prop taskId: string = '';
+  /** The step it was opened for, which waits for the user. */
+  @Prop focusStepId: string = '';
   @Prop topInset: number = 0;
   @Prop bottomInset: number = 0;
   @Prop palette: ThemePalette;
@@ -145,7 +154,11 @@ export struct TaskScreen {
     if (sum === undefined) return '';
     const wf = workflowLocaleName(this.taskView(), sum, this.lang);
     const st = this.hasActionableNeeds() ? workflowCopy(this.lang).statusWaiting : taskStatusLabel(sum.status, this.lang);
-    return wf.length > 0 ? `${wf} · ${st}` : st;
+    const parts = [wf, st];
+    // The step its card in the conversation names.
+    const focus = sum.status === 'running' ? runFocus(sum) : undefined;
+    if (focus !== undefined && focus.total > 0) parts.push(`${focus.at}/${focus.total}`);
+    return parts.filter((part: string): boolean => part.length > 0).join(' · ');
   }
 
   private documentsInTask(): TaskDocRow[] {
@@ -236,6 +249,56 @@ export struct TaskScreen {
         await this.store.cancelTask(this.hostId, this.taskId);
       });
     });
+  }
+
+  // MARK: Leaving steps out
+
+  /** Whether the task's steps can be left out and come back now. */
+  private canLeaveOut(): boolean {
+    return this.isTaskActive() && this.hostOnline() && this.store.hostSupportsWorkflowLeaveOut(this.hostId);
+  }
+
+  private stepNames(stepIds: string[]): string[] {
+    const workflow = this.taskView()?.fullWorkflow;
+    return workflow === undefined ? stepIds
+      : stepIds.map((id: string): string => workflowStepDisplayName(workflow, id, this.lang));
+  }
+
+  /** The step the menu skips; empty while none can be. */
+  private skippableStepId(): string {
+    const view = this.taskView();
+    const step = view !== undefined && this.canLeaveOut() ? stepToSkip(view.summary) : undefined;
+    return step !== undefined && canSkipTaskStep(view, step.id) ? step.id : '';
+  }
+
+  private skipLabel(): string {
+    return withStep(workflowRunCopy(this.lang).skipStep, joinQuotedSteps(this.stepNames([this.skippableStepId()]), this.lang));
+  }
+
+  private skipDetail(): string {
+    const view = this.taskView();
+    const next = view !== undefined ? this.stepNames(stepsAfterSkip(view, this.skippableStepId())) : [];
+    const copy = workflowRunCopy(this.lang);
+    return next.length === 0 ? copy.skipToEnd : copy.skipTo.split('{next}').join(joinQuotedSteps(next, this.lang));
+  }
+
+  private setStepSkipped(stepId: string, skip: boolean): void {
+    void this.runAction(async (): Promise<void> => {
+      await this.store.skipTaskStep(this.hostId, this.taskId, stepId, skip);
+    });
+  }
+
+  /** Brings a step back, asking first when that stops the steps at work after it. */
+  private bringBack(stepId: string): void {
+    const view = this.taskView();
+    if (view === undefined) return;
+    const stopped = this.stepNames(stoppedByBringBack(view, stepId));
+    if (stopped.length === 0) {
+      this.setStepSkipped(stepId, false);
+      return;
+    }
+    showBringBackConfirm(this.getUIContext(), this.stepNames([stepId])[0], stopped, this.palette, this.lang,
+      (): void => this.setStepSkipped(stepId, false));
   }
 
   private askRemoveWorktree(kept: TaskKeptWorktree): void {
@@ -401,6 +464,8 @@ export struct TaskScreen {
               onPickStep: (step: WorkflowStep): void => {
                 this.pickingStep = step;
               },
+              canBringBack: this.canLeaveOut(),
+              onBringBack: (stepId: string): void => this.bringBack(stepId),
             })
             .layoutWeight(1);
           } else {
@@ -417,6 +482,8 @@ export struct TaskScreen {
               },
               onOpenLink: this.onOpenLink,
               onRemoveWorktree: (kept: TaskKeptWorktree): void => this.askRemoveWorktree(kept),
+              canBringBack: this.canLeaveOut(),
+              onBringBack: (stepId: string): void => this.bringBack(stepId),
             })
             .layoutWeight(1);
           }
@@ -460,6 +527,7 @@ export struct TaskScreen {
             isDark: this.isDark,
             textSizeIndex: this.store.textSizeIndex,
             arrival: this.dockPlace.entry,
+            focusStepId: this.focusStepId,
             onReview: (roundId: string, approve: boolean, note?: string): void => {
               void this.runAction(async (): Promise<void> => {
                 await this.store.reviewTaskRound(this.hostId, this.taskId, roundId, approve, note);
@@ -612,6 +680,28 @@ export struct TaskScreen {
     .padding({ left: 14, right: 14, bottom: this.bottomInset + 10 });
   }
 
+  /** A menu item with what it does in small words below. */
+  @Builder
+  private LeaveOutItem(label: string, detail: string) {
+    Column({ space: 1 }) {
+      Text(label)
+        .fontSize(16)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
+      Text(detail)
+        .fontSize(12)
+        .fontColor(this.palette.ink3)
+        .maxLines(2)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
+    }
+    .alignItems(HorizontalAlign.Start)
+    .constraintSize({ minHeight: 48, maxWidth: 260 })
+    .justifyContent(FlexAlign.Center)
+    .padding({ left: 12, right: 12, top: 5, bottom: 5 });
+  }
+
   @Builder
   private TaskOverflowMenu() {
     Menu() {
@@ -653,6 +743,18 @@ export struct TaskScreen {
               }
             });
           });
+        if (this.skippableStepId().length > 0) {
+          MenuItem(this.LeaveOutItem(this.skipLabel(), this.skipDetail()))
+            .onClick((): void => this.setStepSkipped(this.skippableStepId(), true));
+        }
+        if (this.canLeaveOut() && canFinishTaskEarly(this.summary())) {
+          MenuItem(this.LeaveOutItem(workflowRunCopy(this.lang).finishEarly, workflowRunCopy(this.lang).finishEarlyHint))
+            .onClick((): void => {
+              void this.runAction(async (): Promise<void> => {
+                await this.store.finishTaskEarly(this.hostId, this.taskId);
+              });
+            });
+        }
         if (this.isTaskActive() && this.hostOnline()) {
           MenuItem({ content: workflowCopy(this.lang).stopWorkflowMenu })
             .contentFontColor(this.palette.dangerStrong)

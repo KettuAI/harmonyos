@@ -9,8 +9,10 @@ import {
   computeTaskFlowLayout,
   computeTaskStepFacts,
   modelNameOnly,
+  skippedStepIds,
   TASK_FLOW_END_SIZE,
   workflowStepDisplayName,
+  workflowToDraw,
 } from '@kettu/kit';
 import type {
   ArrowView,
@@ -33,6 +35,7 @@ import {
   formatCompactDuration,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { KettuIcon } from './KettuIcon';
 import { TurnDots } from './TurnDots';
 import { ModelNameLine } from './ComposerParts';
@@ -96,6 +99,9 @@ export struct TaskFlowchart {
   @Prop bottomInset: number = 0;
   onOpenSession?: (sessionId: string) => void;
   onPickStep?: (step: WorkflowStep) => void;
+  /** Whether a step left out can come back. */
+  @Prop canBringBack: boolean = false;
+  onBringBack: (stepId: string) => void = () => {};
 
   @State scaleVal: number = 1;
   @State panX: number = 0;
@@ -115,7 +121,7 @@ export struct TaskFlowchart {
   }
 
   private layout(): TaskFlowLayoutResult {
-    const wf = this.taskView.fullWorkflow;
+    const wf = workflowToDraw(this.taskView);
     if (wf === undefined || wf.steps.length === 0) {
       return { width: 280, height: 180, nodes: [], ends: [], edges: [], outs: [] };
     }
@@ -348,7 +354,20 @@ export struct TaskFlowchart {
           ForEach(
             this.layout().nodes,
             (node: TaskFlowNodeBox) => {
-              this.StepCard(node);
+              if (!this.isLeftOut(node.id)) {
+                this.StepCard(node);
+              } else if (this.leftOutMenu(node.id).length > 0) {
+                Column() {
+                  this.LeftOutCard(node);
+                }
+                .position({ x: node.x, y: node.y })
+                .bindMenu(this.leftOutMenu(node.id));
+              } else {
+                Column() {
+                  this.LeftOutCard(node);
+                }
+                .position({ x: node.x, y: node.y });
+              }
             },
             (node: TaskFlowNodeBox): string => `${node.id}:${node.x}:${node.y}:${node.height}`,
           );
@@ -476,6 +495,59 @@ export struct TaskFlowchart {
     .width('100%')
     .height('100%')
     .backgroundColor(this.palette.desk);
+  }
+
+  private isLeftOut(stepId: string): boolean {
+    return skippedStepIds(this.taskView.summary).includes(stepId);
+  }
+
+  /** What a step left out can still do: open the session it had, and come back. */
+  private leftOutMenu(stepId: string): MenuElement[] {
+    const items: MenuElement[] = [];
+    const sessionId = computeTaskStepFacts(this.taskView, stepId)?.round?.sessionId ?? '';
+    if (sessionId.length > 0) {
+      items.push({
+        value: workflowCopy(this.lang).overviewOpenSession,
+        action: (): void => {
+          if (this.onOpenSession !== undefined) {
+            this.onOpenSession(sessionId.includes('/') ? sessionId : `${this.hostId}/${sessionId}`);
+          }
+        },
+      });
+    }
+    if (this.canBringBack) {
+      items.push({
+        value: withStep(workflowRunCopy(this.lang).bringBackStep, this.stepTitleOf(stepId)),
+        action: (): void => this.onBringBack(stepId),
+      });
+    }
+    return items;
+  }
+
+  /** A step left out keeps its place in the chart. */
+  @Builder
+  private LeftOutCard(node: TaskFlowNodeBox) {
+    Column({ space: 4 }) {
+      Text(this.stepTitleOf(node.id))
+        .fontSize(13.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.ink3)
+        .decoration({ type: TextDecorationType.LineThrough, color: this.palette.ink3 })
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis });
+      Text(workflowRunCopy(this.lang).leftOut)
+        .fontSize(11.5)
+        .fontColor(this.palette.ink3);
+    }
+    .width(node.width)
+    .height(node.height)
+    .padding({ left: 11, right: 11, top: 9, bottom: 9 })
+    .borderRadius(13)
+    .backgroundColor(this.palette.desk)
+    .border({ width: 1, color: this.palette.line, radius: 13, style: BorderStyle.Dashed })
+    .justifyContent(FlexAlign.Center)
+    .alignItems(HorizontalAlign.Start)
+    .accessibilityGroup(true);
   }
 
   @Builder

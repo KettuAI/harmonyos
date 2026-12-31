@@ -315,6 +315,8 @@ interface NavRoute {
   routineTemplate?: RoutineExample;
   duplicateRoutine?: Routine;
   taskId?: string;
+  /** The step a task's page opens on. */
+  stepId?: string;
   artifactId?: string;
   docVersion?: number;
   docTitle?: string;
@@ -952,8 +954,8 @@ struct Index {
     });
   }
 
-  private openTask(hostId: string, taskId: string): void {
-    this.pushRoute({ id: this.nextRouteId(), kind: 'task_detail', hostId, taskId });
+  private openTask(hostId: string, taskId: string, stepId?: string): void {
+    this.pushRoute({ id: this.nextRouteId(), kind: 'task_detail', hostId, taskId, stepId });
   }
 
   private openTaskDocument(
@@ -2866,6 +2868,7 @@ struct Index {
         store: this.store,
         hostId: route.hostId ?? '',
         taskId: route.taskId ?? '',
+        focusStepId: route.stepId ?? '',
         topInset: 0,
         bottomInset: this.bottomInset,
         palette: this.palette(),
@@ -3110,7 +3113,7 @@ struct Index {
           this.openBotPanel(hId, bId, 'tasks', reqId),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
-        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenTask: (hId: string, tId: string, stepId?: string): void => this.openTask(hId, tId, stepId),
         onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
           this.openTaskDocument(hId, '', artId, ver, title, ''),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),
@@ -3951,7 +3954,7 @@ struct Index {
           this.openBotPanel(hId, bId, 'tasks', reqId),
         onOpenNewBot: (hId: string, prefill: NewBotPrefill): void => this.openNewBotPage(hId, prefill),
         onOpenRoutine: (hId: string, rId: string): void => this.openRoutine(hId, rId),
-        onOpenTask: (hId: string, tId: string): void => this.openTask(hId, tId),
+        onOpenTask: (hId: string, tId: string, stepId?: string): void => this.openTask(hId, tId, stepId),
         onOpenTaskDocument: (hId: string, artId: string, ver: number, title: string): void =>
           this.openTaskDocument(hId, '', artId, ver, title, ''),
         onOpenUsage: (hId: string): void => this.switchToUsageForHost(hId),

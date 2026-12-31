@@ -5,7 +5,7 @@
 import type { PlanStep, SessionSummary } from './DomainModels';
 import type { HomeChild, HomeNode } from './HomeTree';
 import { summarizeSessionReply } from './SessionSanitizer';
-import { actionableTaskNeeds, workflowLocaleName, workflowStepName } from './WorkflowModels';
+import { actionableTaskNeeds, keptTaskSteps, workflowLocaleName, workflowStepName } from './WorkflowModels';
 import type { StepState, TaskSummary, TaskViewSummary } from './WorkflowModels';
 
 export interface SessionOutputArtifact {
@@ -229,8 +229,9 @@ export function buildOverviewFacts(input: OverviewFactsInput): OverviewFacts {
     const task: TaskSummary = row.node.task;
     const view = input.taskView;
     const steps: OverviewStep[] = [];
-    for (let i = 0; i < task.steps.length; i++) {
-      const step = task.steps[i];
+    const kept = keptTaskSteps(task);
+    for (let i = 0; i < kept.length; i++) {
+      const step = kept[i];
       steps.push({
         id: step.id,
         name: workflowStepName(view, step, input.locale),

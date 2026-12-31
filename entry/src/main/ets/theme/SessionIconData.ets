@@ -303,6 +303,14 @@ export const SESSION_ICON_PATHS: Map<string, IconPathData[]> = new Map<string, I
     { d: 'M8 6H20M8 12H20M8 18H16', strokeWidth: 1.5, filled: false },
     { d: 'M4 6H4.01M4 12H4.01M4 18H4.01', strokeWidth: 2, filled: false },
   ]],
+  ['arrow-right-double', [
+    { d: 'M12.5 18C12.5 18 18.5 13.5811 18.5 12C18.5 10.4188 12.5 6 12.5 6', strokeWidth: 1.5, filled: false },
+    { d: 'M5.50005 18C5.50005 18 11.5 13.5811 11.5 12C11.5 10.4188 5.5 6 5.5 6', strokeWidth: 1.5, filled: false },
+  ]],
+  ['flag', [
+    { d: 'M4 7L4 21', strokeWidth: 1.5, filled: false },
+    { d: 'M11.7576 3.90865C8.45236 2.22497 5.85125 3.21144 4.55426 4.2192C4.32048 4.40085 4.20358 4.49167 4.10179 4.69967C4 4.90767 4 5.10138 4 5.4888V14.7319C4.9697 13.6342 7.87879 11.9328 11.7576 13.9086C15.224 15.6744 18.1741 14.9424 19.5697 14.1795C19.7633 14.0737 19.8601 14.0207 19.9301 13.9028C20 13.7849 20 13.6569 20 13.4009V5.87389C20 5.04538 20 4.63113 19.8027 4.48106C19.6053 4.33099 19.1436 4.459 18.2202 4.71504C16.64 5.15319 14.3423 5.22532 11.7576 3.90865Z', strokeWidth: 1.5, filled: false },
+  ]],
   ['skip', [
     { d: 'M5 5L14 12L5 19V5Z', strokeWidth: 1.5, filled: false },
     { d: 'M18 5V19', strokeWidth: 1.6, filled: false },

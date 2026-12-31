@@ -90,6 +90,8 @@ import {
   findBotWorkRequest,
   hostBotsShowOrigamiSupport,
   hostSupportsOrigamiBotAvatars,
+  hostSupportsWorkflowLeaveOut,
+  keptSkips,
   isInvalidBotAvatarError,
   isUnknownMethodError,
   ManagedSshServer,
@@ -637,10 +639,11 @@ import {
   APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, APPEARANCE_KEY_STAR_RECORD,
   APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
-  loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
+  loadWorkflowCardFolds, MAX_SAVED_FOLDS, loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
   writeAppearancePref,
-  writeHomeFolds, writeStoredStringListPref,
+  writeHomeFolds, writeStoredStringListPref, writeWorkflowCardFolds,
 } from './AppearancePrefs';
+import type { SavedFoldChoice } from './AppearancePrefs';
 import {
   loadPersistedDeviceName,
   persistChosenDeviceName,
@@ -908,6 +911,10 @@ export class AppStore {
   tasks: TaskSummary[] = [];
   taskSessions: SessionSummary[] = [];
   taskViews: Record<string, TaskViewSummary> = {};
+  /** Steps the user picked to leave out of a suggested workflow, by card, shared with the dock's button. */
+  private suggestionSkipsByCard: Record<string, string[]> = {};
+  /** How the user folded each workflow's card on this device, the last choice last. */
+  private workflowCardFolds: SavedFoldChoice[] = [];
   homeFolds: Record<string, boolean> = {};
   private homeFoldOrder: string[] = [];
   private taskViewLoadedAt: Map<string, number> = new Map();
@@ -1496,6 +1503,7 @@ export class AppStore {
     const savedFolds = loadHomeFolds();
     this.homeFolds = savedFolds;
     this.homeFoldOrder = Object.keys(savedFolds);
+    this.workflowCardFolds = loadWorkflowCardFolds();
     const savedHostFilter = loadStoredStringPref(APPEARANCE_KEY_HOST_FILTER, '').trim();
     this.selectedHostId = savedHostFilter.length > 0 ? savedHostFilter : null;
     this.homeBotOrder = loadStoredStringPref(APPEARANCE_KEY_HOME_BOT_ORDER, '');
@@ -2886,6 +2894,9 @@ export class AppStore {
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
       endedAt: t.endedAt,
+      endedEarly: t.endedEarly,
+      result: t.result,
+      needKinds: t.needKinds,
       from: t.from,
     };
     if (pinned && pinnedAt !== undefined) {
@@ -3708,6 +3719,80 @@ export class AppStore {
       return res.taskView;
     }
     throw new Error('Missing task view');
+  }
+
+  /** Leaves a step of a running workflow out, or brings it back. */
+  async skipTaskStep(hostId: string, taskId: string, stepId: string, skip: boolean): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.skipTaskStep(taskId, stepId, skip));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  /** Ends a workflow here, as done: the steps still to come are left out. */
+  async finishTaskEarly(hostId: string, taskId: string): Promise<TaskViewSummary> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const res = await client.call(client.wire.finishTaskEarly(taskId));
+    if (res.taskView !== undefined) {
+      this.upsertTask(res.taskView.summary);
+      this.upsertTaskView(hostId, res.taskView);
+      return res.taskView;
+    }
+    throw new Error('Missing task view');
+  }
+
+  /** Whether the computer can leave steps out of a workflow; one that cannot shows no way to. */
+  hostSupportsWorkflowLeaveOut(hostId: string): boolean {
+    return hostSupportsWorkflowLeaveOut(this.hostById(hostId)?.version);
+  }
+
+  /** The steps picked to be left out of a suggestion, as far as its workflow still allows them. */
+  suggestionSkips(card: WorkflowSuggestionItem): string[] {
+    return keptSkips(card.workflow, this.suggestionSkipsByCard[card.id] ?? []);
+  }
+
+  setSuggestionSkip(card: WorkflowSuggestionItem, stepId: string, skip: boolean): void {
+    const kept = this.suggestionSkips(card).filter((id: string): boolean => id !== stepId);
+    this.suggestionSkipsByCard = recordSet(this.suggestionSkipsByCard, card.id, skip ? kept.concat(stepId) : kept);
+  }
+
+  /** How the user folded a workflow's card; undefined while they never did. */
+  workflowCardOpen(cardKey: string): boolean | undefined {
+    const choice = this.workflowCardFolds.find((fold: SavedFoldChoice): boolean => fold.key === cardKey);
+    return choice?.open;
+  }
+
+  setWorkflowCardOpen(cardKey: string, open: boolean): void {
+    const next = this.workflowCardFolds
+      .filter((fold: SavedFoldChoice): boolean => fold.key !== cardKey)
+      .concat({ key: cardKey, open });
+    this.workflowCardFolds = next.slice(Math.max(0, next.length - MAX_SAVED_FOLDS));
+    if (!this.demoOnly) writeWorkflowCardFolds(this.workflowCardFolds);
+  }
+
+  /**
+   * Answers a step from the conversation its workflow started from: a message of the user's own to
+   * the step's session, which need not be open. An agent that takes a line while it works gets it at
+   * once, any other after its turn.
+   */
+  async answerStepSession(hostId: string, stepSessionId: string, text: string): Promise<void> {
+    const client = this.clients.get(hostId);
+    if (client === undefined || !this.hostOnline(hostId)) throw new Error('Host is offline');
+    const rawId = stepSessionId.startsWith(`${hostId}/`) ? stepSessionId.substring(hostId.length + 1) : stepSessionId;
+    const update = await client.call(client.wire.queueText(rawId, text, [], [], util.generateRandomUUID()));
+    const itemId = update.ack?.itemId ?? '';
+    if (itemId.length === 0) return;
+    try {
+      await client.call(client.wire.queueAction('steer', rawId, itemId));
+    } catch {
+      // The line stays in the queue, and is read once the turn ends.
+    }
   }
 
   async addTaskNote(hostId: string, taskId: string, text: string): Promise<TaskViewSummary> {
@@ -7191,13 +7276,21 @@ export class AppStore {
       if (res.workflowSuggestions !== undefined) {
         this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, sessionId, res.workflowSuggestions);
       }
-    } catch { /* Older hosts throw unknown_method. */ }
+    } catch {
+      // Older hosts throw unknown_method. There is nothing more to wait for either way.
+      if (this.workflowSuggestionsBySession[sessionId] === undefined) {
+        this.workflowSuggestionsBySession = recordSet(this.workflowSuggestionsBySession, sessionId, []);
+      }
+    }
   }
 
+  /** Answers a suggestion card; a start leaves out the steps picked on it, wherever its button is. */
   async answerWorkflowSuggestion(sessionId: string, cardId: string, reply: WorkflowSuggestionReply): Promise<AnswerOutcome> {
     const target = this.target(sessionId);
     if (target === undefined) return { failure: 'Computer is offline', failureCode: 'offline' };
     const options: Record<string, string | boolean> = {};
+    const card = this.workflowSuggestionsFor(sessionId).find((c: WorkflowSuggestionItem): boolean => c.id === cardId);
+    const skip = reply === 'start' && card !== undefined ? this.suggestionSkips(card) : [];
     if (reply === 'start') {
       const config = this.getThread(sessionId).config ?? [];
       for (let i = 0; i < config.length; i++) {
@@ -7207,7 +7300,7 @@ export class AppStore {
     const agentId = this.findSession(sessionId)?.agentId ?? this.getThread(sessionId).agentId;
     this.clearIssue(sessionId);
     try {
-      const res = await target.client.call(target.client.wire.answerWorkflowSuggestion(cardId, reply, agentId, options));
+      const res = await target.client.call(target.client.wire.answerWorkflowSuggestion(cardId, reply, agentId, options, skip));
       if (res.workflowSuggestion !== undefined) {
         const slash = sessionId.indexOf('/');
         const hostId = slash > 0 ? sessionId.substring(0, slash) : (this.findSession(sessionId)?.hostId ?? '');

@@ -8,7 +8,6 @@ import {
   parseHeldByUser,
   resolveStepHoldBarState,
   resolveStepHeldByUser,
-  resolveTaskDeliveryDisplay,
   taskRingStatesKey,
 } from '../main/ets/index.ts';
 import { parseTaskSummary, parseTaskView } from '../../../entry/src/main/ets/state/WorkflowProtocol.ts';
@@ -316,99 +315,12 @@ test('cancelled workflow never enters Needs you on Home, global needs, or Overvi
   assert.equal(globalNeeds.length, 0);
 
   // TaskRing mutes held steps to waiting rather than breathing orange.
-  assert.equal(taskRingStatesKey([
-    { id: 'plan', name: 'Plan', state: 'done', rounds: 1 },
-    { id: 'review', name: 'Review', state: 'running', rounds: 1, heldByUser: 'stopped' },
-    { id: 'ship', name: 'Ship', state: 'not_reached', rounds: 0 },
-  ]), 'done,waiting,not_reached');
-});
-
-test('resolveTaskDeliveryDisplay hides empty cancelled delivery when inline row is shown and preserves all other cases', () => {
-  const mkSuggestion = (id, taskId, kind = 'started') => ({
-    id,
-    sessionId: 'origin-1',
-    purpose: 'start',
-    source: { kind: 'library', workflowId: 'feature-dev' },
-    workflowName: 'Feature development',
-    steps: [],
-    hash: 'h',
-    approves: false,
-    task: 'Fix checkout',
-    pace: 'balanced',
-    agentId: 'claude-code',
-    tools: [],
-    facts: { runs: 1 },
-    answer: kind === 'started' ? { kind: 'started', taskId, items: [] } : { kind },
-    createdAt: 100,
-  });
-
-  const emptyCancelled = {
-    id: 'td-1',
-    taskId: 'task-1',
-    title: 'Fix checkout',
-    status: 'cancelled',
-    steps: 3,
-    durationMs: 60000,
-    deliverables: [],
-  };
-
-  // 1. Empty cancelled delivery + matching started suggestion + task still in task list -> hide.
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: emptyCancelled,
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'hide');
-
-  // If the task is no longer in the task list (so the inline row is gone), fall back to stopped_inline.
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: emptyCancelled,
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: [],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'stopped_inline');
-
-  // 2. Empty cancelled delivery with no matching started suggestion -> show with stopped wording/icon.
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: emptyCancelled,
-    suggestions: [],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: [],
-  }), 'stopped_inline');
-
-  // 3. Cancelled delivery with deliverables or written -> always show full card.
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: {
-      ...emptyCancelled,
-      deliverables: [{ kind: 'pull_request', url: 'https://github.com/KettuAI/Kettu/pull/1' }],
-    },
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'full_card');
-
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: {
-      ...emptyCancelled,
-      written: { agentId: 'claude-code' },
-    },
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'full_card');
-
-  // 4. done / dropped are unchanged (full_card) even when a started suggestion exists.
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: { ...emptyCancelled, status: 'done' },
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'full_card');
-
-  assert.equal(resolveTaskDeliveryDisplay({
-    delivery: { ...emptyCancelled, status: 'dropped' },
-    suggestions: [mkSuggestion('wfs-1', 'task-1')],
-    liveTaskIds: ['task-1'],
-    anchoredSuggestionIds: ['wfs-1'],
-  }), 'full_card');
+  assert.equal(taskRingStatesKey({
+    ...cancelledTask,
+    steps: [
+      { id: 'plan', name: 'Plan', state: 'done', rounds: 1 },
+      { id: 'review', name: 'Review', state: 'running', rounds: 1, heldByUser: 'stopped' },
+      { id: 'ship', name: 'Ship', state: 'not_reached', rounds: 0 },
+    ],
+  }), 'done,waiting,not_reached');
 });
