@@ -500,3 +500,29 @@ test('extractMediaReferencesFromMarkdown includes ui gallery local media in orde
   const eofRefs = extractMediaReferencesFromMarkdown(unclosed);
   assert.deepEqual(eofRefs, [{ path: 'shots/eof.png', origin: 'image', mediaKind: 'image' }]);
 });
+
+test('keeps the options of a literal choice card as they are written', () => {
+  const rows = [
+    '| Option |',
+    '| --- |',
+    '| Plan A: keep `v1` |',
+    '| https://two.example |',
+    '| 方案 B：先关掉 |',
+    '| 1. First (recommended) |',
+    '| --- |',
+    '| A \\| 1 |',
+  ].join('\n');
+  const card = ReplyCard.parse('choice', `literal: true\n${rows}`, true);
+  assert.deepEqual(card.rows, [
+    ['Plan A: keep `v1`'],
+    ['https://two.example'],
+    ['方案 B：先关掉'],
+    ['1. First (recommended)'],
+    ['---'],
+    ['A | 1'],
+  ]);
+  assert.equal(card.settings.get('best'), undefined);
+  // Without the setting the usual reading stays.
+  const usual = ReplyCard.parse('choice', '| Option | Why |\n|---|---|\n| Plan A: keep v1 | |', true);
+  assert.deepEqual(usual.rows, [['Plan A', 'keep v1']]);
+});
