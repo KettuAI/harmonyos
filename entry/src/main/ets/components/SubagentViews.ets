@@ -5,6 +5,7 @@
 // - SubSessionsList & SubSessionsPage: grouped Needs you / Running / Done list
 
 import {
+  effectiveContextSize,
   elapsed,
   isSubSessionFailed,
   isSubSessionRunning,
@@ -538,13 +539,14 @@ export struct SubagentBar {
 
   private hasUsage(): boolean {
     const u = this.thread.usage;
-    return u !== undefined && u.size > 0 && u.used > 0 && u.pending !== true;
+    return u !== undefined && effectiveContextSize(u) > 0 && u.used > 0 && u.pending !== true;
   }
 
   private usageShare(): number {
     const u = this.thread.usage;
-    if (u === undefined || u.size <= 0) return 0;
-    return Math.min(1, Math.max(0, u.used / u.size));
+    const cap = effectiveContextSize(u);
+    if (u === undefined || cap <= 0) return 0;
+    return Math.min(1, Math.max(0, u.used / cap));
   }
 
   private usagePercent(): number {

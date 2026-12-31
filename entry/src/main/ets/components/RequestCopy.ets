@@ -2,6 +2,7 @@
 // used by RequestBar, RequestSheet, and waiting project rows.
 
 import {
+  actionableTaskNeeds,
   decisionEntryOf,
   describeFileAccessPath,
   extractPermissionCommand,
@@ -229,7 +230,8 @@ export function needItemSummary(
 ): string {
   const ps = projectStrings(lang);
   if (item.kind === 'task' && item.task !== undefined) {
-    const primaryNeed = taskView !== undefined && taskView.needs.length > 0 ? taskView.needs[0] : undefined;
+    const actionable = taskView !== undefined ? actionableTaskNeeds(taskView) : [];
+    const primaryNeed = actionable.length > 0 ? actionable[0] : undefined;
     if (primaryNeed?.kind === 'review') {
       return lang === 'zh-CN' ? '等待审查通过' : 'Ready for your review';
     }

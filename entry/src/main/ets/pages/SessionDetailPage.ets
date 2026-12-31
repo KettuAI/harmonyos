@@ -9,6 +9,7 @@ import type {
   DecisionEntry,
   EditFromFacts,
   GitPanelStatus,
+  HeldByUser,
   HostSummary,
   MediaItem,
   ModelWords,
@@ -24,12 +25,17 @@ import type {
   SessionSummary,
   SessionViewer,
   StepCheckPickItem,
+  StepHoldBarState,
   SwarmActivityCounts,
   SwarmPendingApproval,
+  TaskNeedSummary,
+  TaskSummary,
+  TaskViewSummary,
   ThreadEntry,
   ThreadRefTarget,
 } from '@kettu/kit';
 import {
+  actionableTaskNeeds,
   botChatForSessionId,
   buildMediaViewerList,
   canonicalMediaFileKey,
@@ -51,12 +57,17 @@ import {
   mediaFileSourceKey,
   needsRewindConfirmation,
   rawSessionIdOf,
+  resolveStepHoldBarState,
+  resolveStepHeldByUser,
+  resolveTaskDeliveryDisplay,
   sessionContinuesAtOf,
+  startedTaskSteps,
   stepCheckDataOf,
   AnswerPause,
   askedRequestOf,
   DockPlace,
   waitingOpenRequests,
+  workflowStepName,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
 import { pasteboard } from '@kit.BasicServicesKit';
@@ -76,6 +87,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
+import { workflowCopy, workflowStopPromptFromTask } from '../theme/WorkflowStrings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { scaledFont } from '../theme/Typography';
 import { botV2Strings } from '../theme/BotV2Strings';
@@ -120,6 +132,8 @@ import { SideChatSheet } from '../components/SideChatSheet';
 import { SubagentBar } from '../components/SubagentViews';
 import { SubagentInfoSheet } from '../components/SubagentInfoSheet';
 import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
+import { TaskDock } from '../components/TaskDock';
+import { showStopWorkflowConfirm } from '../components/WorkflowStopDialog';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import { StoreThreadEntryView, ThreadEntryView } from '../components/ThreadEntryView';
 import { ThreadRefDetailsSheet } from '../components/ThreadRefViews';
@@ -238,6 +252,8 @@ export struct SessionDetailPage {
   @State compareDecision: DecisionEntry | null = null;
   @State compareInitialOptionId: string = '';
   @State continueCancelledLocally: boolean = false;
+  @State stepActionBusy: boolean = false;
+  @State stepDockFolded: boolean = false;
   @State threadRefTarget: ThreadRefTarget | null = null;
   private threadRefs: ThreadRefDirectory = new ThreadRefDirectory();
 
@@ -270,6 +286,8 @@ export struct SessionDetailPage {
   onOpenUsage: (hostId: string) => void = () => {};
   onSubSessions: (sessionId: string, page: 'subSessions' | 'newSubSession') => void = () => {};
   onOpenSession: (fullSessionId: string) => void = () => {};
+  onReturnToOrigin?: (fullOriginSessionId: string) => void;
+  onOpenSessionChanges?: (fullSessionId: string) => void;
   onOpenBot: (hostId: string, botId: string) => void = () => {};
   onOpenBotChat: (hostId: string, botId: string, chatId: string, draftQuote?: string) => void = () => {};
   onWriting: (writing: boolean) => void = () => {};
@@ -290,6 +308,280 @@ export struct SessionDetailPage {
 
   private isBotWorkSession(): boolean {
     return this.store.activeSummary?.origin === 'bot_work' || this.store.activeThread.origin === 'bot_work';
+  }
+
+  private isStepSession(): boolean {
+    return this.store.activeSummary?.task !== undefined ||
+      this.store.activeSummary?.origin === 'task' ||
+      this.store.activeThread.origin === 'task';
+  }
+
+  private stepTaskSummary(): TaskSummary | undefined {
+    const hostId = this.resolvedHostId();
+    const taskId = this.store.activeSummary?.task?.taskId;
+    if (taskId !== undefined && taskId.length > 0) {
+      for (let i = 0; i < this.store.tasks.length; i++) {
+        const t = this.store.tasks[i];
+        if (t.hostId === hostId && t.id === taskId) return t;
+      }
+    }
+    const rawSid = rawSessionIdOf(this.sessionId);
+    if (rawSid.length === 0) return undefined;
+    for (let i = 0; i < this.store.tasks.length; i++) {
+      const t = this.store.tasks[i];
+      if (t.hostId !== hostId) continue;
+      for (let j = 0; j < t.steps.length; j++) {
+        const sid = t.steps[j].sessionId;
+        if (sid !== undefined && rawSessionIdOf(sid) === rawSid) return t;
+      }
+    }
+    return undefined;
+  }
+
+  private stepTaskId(): string {
+    return this.store.activeSummary?.task?.taskId ?? this.stepTaskSummary()?.id ?? '';
+  }
+
+  private stepTaskView(): TaskViewSummary | undefined {
+    const tid = this.stepTaskId();
+    if (tid.length === 0) return undefined;
+    return this.store.taskViewFor(this.resolvedHostId(), tid);
+  }
+
+  private stepIdForSession(): string | undefined {
+    const fromRef = this.store.activeSummary?.task?.stepId;
+    if (fromRef !== undefined && fromRef.length > 0) return fromRef;
+    const task = this.stepTaskView()?.summary ?? this.stepTaskSummary();
+    if (task === undefined) return undefined;
+    const rawSid = rawSessionIdOf(this.sessionId);
+    for (let i = 0; i < task.steps.length; i++) {
+      const sid = task.steps[i].sessionId;
+      if (sid !== undefined && rawSessionIdOf(sid) === rawSid) return task.steps[i].id;
+    }
+    return undefined;
+  }
+
+  private stepDisplayName(): string {
+    const view = this.stepTaskView();
+    const task = view?.summary ?? this.stepTaskSummary();
+    const stepId = this.stepIdForSession();
+    const locale = this.strings.language === 'zh-CN' ? 'zh-CN' : 'en';
+    if (task !== undefined && stepId !== undefined) {
+      for (let i = 0; i < task.steps.length; i++) {
+        if (task.steps[i].id === stepId) {
+          return workflowStepName(view, task.steps[i], locale);
+        }
+      }
+    }
+    return this.store.activeSummary?.title ?? this.store.activeThread.title ?? '';
+  }
+
+  private stepOriginSessionId(): string | undefined {
+    const raw = this.stepTaskView()?.from?.sessionId ?? this.stepTaskSummary()?.from?.sessionId;
+    if (raw === undefined || raw.length === 0) return undefined;
+    const full = raw.includes('/') ? raw : `${this.resolvedHostId()}/${raw}`;
+    return full === this.sessionId ? undefined : full;
+  }
+
+  private stepHeldByUser(): HeldByUser | undefined {
+    if (!this.isStepSession()) return undefined;
+    return resolveStepHeldByUser(
+      this.stepTaskSummary(),
+      this.stepTaskView(),
+      this.sessionId,
+      this.stepIdForSession(),
+      this.store.activeSummary?.task?.roundId,
+    );
+  }
+
+  private isStepTurnRunning(): boolean {
+    const st = this.store.activeThread.status;
+    if (st !== undefined) return st === 'running' || st === 'awaiting_permission';
+    return this.store.activeSummary?.phase === 'running';
+  }
+
+  private stepHoldBarState(): StepHoldBarState | null {
+    if (!this.isStepSession()) return null;
+    const view = this.stepTaskView();
+    const task = view?.summary ?? this.stepTaskSummary();
+    return resolveStepHoldBarState({
+      taskStatus: task?.status,
+      heldByUser: this.stepHeldByUser(),
+      isSessionRunning: this.isStepTurnRunning(),
+      stepName: this.stepDisplayName(),
+      canReturnToOrigin: this.stepOriginSessionId() !== undefined,
+    });
+  }
+
+  private stepActionableNeeds(): TaskNeedSummary[] {
+    if (!this.isStepSession() || this.stepHeldByUser() !== undefined) return [];
+    const view = this.stepTaskView();
+    if (view === undefined) return [];
+    const rawCurrent = rawSessionIdOf(this.sessionId);
+    return actionableTaskNeeds(view).filter((n: TaskNeedSummary): boolean => {
+      if (n.kind === 'asking' && n.sessionId !== undefined && rawSessionIdOf(n.sessionId) === rawCurrent) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  private shouldShowStepTaskDock(): boolean {
+    return !this.hideComposer && this.isStepSession() && !this.stepDockFolded && this.stepActionableNeeds().length > 0;
+  }
+
+  private originStartedTask(): TaskSummary | undefined {
+    if (this.isStepSession()) return undefined;
+    const hostId = this.resolvedHostId();
+    const rawSid = rawSessionIdOf(this.sessionId);
+    const seen = new Set<string>();
+    let best: TaskSummary | undefined = undefined;
+    const consider = (task: TaskSummary | undefined): void => {
+      if (task === undefined || seen.has(task.id)) return;
+      seen.add(task.id);
+      if (best === undefined || task.createdAt > best.createdAt) best = task;
+    };
+    const cards = this.store.workflowSuggestionsFor(this.sessionId);
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      if (card.answer.kind === 'started' && card.answer.taskId !== undefined && card.answer.taskId.length > 0) {
+        const found = this.store.tasks.find((t: TaskSummary): boolean =>
+          t.hostId === hostId && t.id === card.answer.taskId);
+        consider(found);
+      }
+    }
+    for (let i = 0; i < this.store.tasks.length; i++) {
+      const t = this.store.tasks[i];
+      if (t.hostId === hostId && t.from?.sessionId !== undefined && rawSessionIdOf(t.from.sessionId) === rawSid) {
+        consider(t);
+      }
+    }
+    return best;
+  }
+
+  private canStopWorkflowInMenu(): boolean {
+    if (this.isStepSession()) {
+      const status = this.stepTaskView()?.summary.status ?? this.stepTaskSummary()?.status;
+      return status === 'running';
+    }
+    return this.originStartedTask()?.status === 'running';
+  }
+
+  private ensureRelevantTaskViewLoaded(): void {
+    const hostId = this.resolvedHostId();
+    if (hostId.length === 0) return;
+    const stepTid = this.stepTaskId();
+    if (stepTid.length > 0 && this.store.taskViewFor(hostId, stepTid) === undefined) {
+      void this.store.loadTaskView(hostId, stepTid);
+    }
+    const originTask = this.originStartedTask();
+    if (originTask !== undefined && this.store.taskViewFor(hostId, originTask.id) === undefined) {
+      void this.store.loadTaskView(hostId, originTask.id);
+    }
+  }
+
+  private returnToOriginIfAvailable(): void {
+    const originId = this.stepOriginSessionId();
+    if (originId === undefined) return;
+    if (this.onReturnToOrigin !== undefined) {
+      this.onReturnToOrigin(originId);
+    } else {
+      this.onOpenSession(originId);
+    }
+  }
+
+  private async runStepTaskAction(work: () => Promise<TaskViewSummary>, onSuccess?: () => void): Promise<void> {
+    if (this.stepActionBusy) return;
+    this.stepActionBusy = true;
+    try {
+      await work();
+      if (onSuccess !== undefined) onSuccess();
+    } catch (error) {
+      this.store.showToast((error as Error).message, '', undefined, 'alert', 4.5);
+    } finally {
+      this.stepActionBusy = false;
+    }
+  }
+
+  private handleStepKeepGoing(): void {
+    const hostId = this.resolvedHostId();
+    const taskId = this.stepTaskId();
+    const stepId = this.stepIdForSession();
+    if (hostId.length === 0 || taskId.length === 0 || stepId === undefined || stepId.length === 0) return;
+    void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+      this.store.retryTaskStep(hostId, taskId, stepId));
+  }
+
+  /** Stops the workflow directly from the step hold bar without an extra confirmation dialog. */
+  private handleStepStopWorkflowDirect(): void {
+    const hostId = this.resolvedHostId();
+    const taskId = this.stepTaskId();
+    if (hostId.length === 0 || taskId.length === 0) return;
+    void this.runStepTaskAction(
+      (): Promise<TaskViewSummary> => this.store.cancelTask(hostId, taskId),
+      (): void => this.returnToOriginIfAvailable(),
+    );
+  }
+
+  private openStopWorkflowConfirm(
+    task: TaskSummary,
+    view: TaskViewSummary | undefined,
+    fromStep: boolean,
+    preferredStepId?: string,
+  ): void {
+    const prompt = workflowStopPromptFromTask(task, view, this.strings.language, preferredStepId);
+    showStopWorkflowConfirm(this.getUIContext(), prompt, this.palette, this.strings.language, (): void => {
+      void this.runStepTaskAction(
+        (): Promise<TaskViewSummary> => this.store.cancelTask(task.hostId, task.id),
+        (): void => {
+          if (fromStep) this.returnToOriginIfAvailable();
+        },
+      );
+    });
+  }
+
+  private handleOpenWorkflowChanges(task: TaskSummary): void {
+    const started = startedTaskSteps(task);
+    let lastStepSessionId: string | undefined = undefined;
+    for (let i = started.length - 1; i >= 0; i--) {
+      const sid = started[i].sessionId;
+      if (sid !== undefined && sid.length > 0) {
+        lastStepSessionId = sid;
+        break;
+      }
+    }
+    if (lastStepSessionId !== undefined && this.onOpenSessionChanges !== undefined) {
+      const fullSid = lastStepSessionId.includes('/') ? lastStepSessionId : `${task.hostId}/${lastStepSessionId}`;
+      const stepSummary = this.store.findSession(fullSid);
+      if ((stepSummary !== undefined && stepSummary.projectPath.length > 0) ||
+        (task.worktreePath !== undefined && task.worktreePath.length > 0)) {
+        this.onOpenSessionChanges(fullSid);
+        return;
+      }
+    }
+    if ((task.worktreePath === undefined || task.worktreePath.length === 0) && this.resolvedFolder().length > 0) {
+      this.openPanel('changes');
+      return;
+    }
+    if (this.onOpenTask !== undefined) {
+      this.onOpenTask(task.hostId, task.id);
+    }
+  }
+
+  private handleMenuStopWorkflow(): void {
+    if (this.isStepSession()) {
+      const view = this.stepTaskView();
+      const task = view?.summary ?? this.stepTaskSummary();
+      if (task !== undefined && task.status === 'running') {
+        this.openStopWorkflowConfirm(task, view, true, this.stepIdForSession());
+      }
+      return;
+    }
+    const originTask = this.originStartedTask();
+    if (originTask !== undefined && originTask.status === 'running') {
+      const view = this.store.taskViewFor(originTask.hostId, originTask.id);
+      this.openStopWorkflowConfirm(originTask, view, false);
+    }
   }
 
   private resolvedHostId(): string {
@@ -337,6 +629,7 @@ export struct SessionDetailPage {
   onStoreChanged(): void {
     this.syncThreadRefs();
     this.syncDockPlace();
+    this.ensureRelevantTaskViewLoaded();
     if (this.store.activeThread.sessionId !== this.sessionId) return;
     this.cardsPause.showCards(waitingOpenRequests(
       this.store.activeThread.entries,
@@ -347,7 +640,11 @@ export struct SessionDetailPage {
   /** Before the change is drawn, so that the dock learns how it came up. */
   syncDockPlace(): void {
     if (this.store.activeThread.sessionId !== this.sessionId) return;
-    this.dockPlace.update(this.shouldShowRequestDock(), this.store.readySession === this.sessionId, this.writing);
+    this.dockPlace.update(
+      this.shouldShowRequestDock() || this.shouldShowStepTaskDock(),
+      this.store.readySession === this.sessionId,
+      this.writing,
+    );
   }
 
   private syncThreadRefs(): void {
@@ -421,6 +718,8 @@ export struct SessionDetailPage {
     this.compareDecision = null;
     this.compareInitialOptionId = '';
     this.continueCancelledLocally = false;
+    this.stepActionBusy = false;
+    this.stepDockFolded = false;
     this.focusedFieldId = '';
     this.fieldScrolledAway = false;
     this.touchActive = false;
@@ -439,6 +738,7 @@ export struct SessionDetailPage {
       void this.store.ensureSwarmSnapshot(this.sessionId);
       this.store.refreshSwarmMemberAsks(this.sessionId);
     }
+    this.ensureRelevantTaskViewLoaded();
     this.syncPanelWatch();
     void this.refreshOutline();
     this.searchChanged();
@@ -1656,7 +1956,7 @@ export struct SessionDetailPage {
     const usage = this.store.activeThread.usage;
     const running = this.store.activeThread.status === 'running' || this.store.activeThread.status === 'awaiting_permission';
     const mcpChanged = (this.store.activeThread.mcpChanged ?? []).join(',');
-    return `${this.sessionId}:${usage?.used ?? 0}/${usage?.size ?? 0}/${usage?.pending === true}/${running}/${mcpChanged}`;
+    return `${this.sessionId}:${usage?.used ?? 0}/${usage?.size ?? 0}/${usage?.autoCompactWindow ?? 0}/${usage?.pending === true}/${running}/${mcpChanged}`;
   }
 
   private compactNow(): void {
@@ -1873,6 +2173,48 @@ export struct SessionDetailPage {
     this.sheetOpen = false;
   }
 
+  private visibleConversationRows(): ConversationRow[] {
+    const rows = this.store.conversation;
+    let hasDelivery = false;
+    for (let i = 0; i < rows.length; i++) {
+      if (!rows[i].work && rows[i].entries[0]?.kind === 'task_delivery') {
+        hasDelivery = true;
+        break;
+      }
+    }
+    if (!hasDelivery) return rows;
+    const hostId = this.resolvedHostId();
+    const suggestions = this.store.workflowSuggestionsFor(this.sessionId);
+    const liveTaskIds: string[] = [];
+    for (let i = 0; i < this.store.tasks.length; i++) {
+      const t = this.store.tasks[i];
+      if (t.hostId === hostId && (t.status === 'running' || t.status === 'cancelled')) {
+        liveTaskIds.push(t.id);
+      }
+    }
+    const anchoredSuggestionIds: string[] = [];
+    const entries = this.store.activeThread.entries;
+    for (let i = 0; i < entries.length; i++) {
+      const sid = entries[i].workflowSuggestionId;
+      if (entries[i].kind === 'tool' && sid !== undefined && sid.length > 0) {
+        anchoredSuggestionIds.push(sid);
+      }
+    }
+    return rows.filter((row: ConversationRow): boolean => {
+      if (row.work) return true;
+      const entry = row.entries[0];
+      if (entry === undefined || entry.kind !== 'task_delivery' || entry.taskDelivery === undefined) {
+        return true;
+      }
+      return resolveTaskDeliveryDisplay({
+        delivery: entry.taskDelivery,
+        suggestions,
+        liveTaskIds,
+        anchoredSuggestionIds,
+      }) !== 'hide';
+    });
+  }
+
   private isStoreBackedRow(row: ConversationRow): boolean {
     const entry = row.entries[0];
     if (entry === undefined) return false;
@@ -2049,7 +2391,7 @@ export struct SessionDetailPage {
                 this.store.activeThread.entries.length === 0 && this.store.threadError === null) {
                 TurnDots({ phase: 'read', color: this.palette.ink3, dotGridSize: 20, reduceMotion: this.store.reduceMotion });
               }
-              ForEach(this.store.conversation, (row: ConversationRow) => {
+              ForEach(this.visibleConversationRows(), (row: ConversationRow) => {
                 if (row.work) {
                   WorkLine({
                     store: this.store,
@@ -2104,6 +2446,11 @@ export struct SessionDetailPage {
                     onOpenRoutine: this.onOpenRoutine,
                     onOpenTask: this.onOpenTask,
                     onOpenTaskDocument: this.onOpenTaskDocument,
+                    stoppingWorkflow: this.stepActionBusy,
+                    onStopWorkflow: (task: TaskSummary, view: TaskViewSummary | undefined): void => {
+                      this.openStopWorkflowConfirm(task, view, false);
+                    },
+                    onOpenWorkflowChanges: (task: TaskSummary): void => this.handleOpenWorkflowChanges(task),
                     onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenMcpServer: this.onOpenMcpServer,
@@ -2478,6 +2825,61 @@ export struct SessionDetailPage {
             });
           }
           .width('100%');
+        } else if (this.shouldShowStepTaskDock() && this.stepTaskView() !== undefined) {
+          Column() {
+            TaskDock({
+              taskView: this.stepTaskView()!,
+              hostId: this.resolvedHostId(),
+              hostOnline: this.store.isHostConnected(this.resolvedHostId()),
+              busy: this.stepActionBusy,
+              palette: this.palette,
+              lang: this.strings.language,
+              isDark: this.isDark,
+              textSizeIndex: this.store.textSizeIndex,
+              currentSessionId: this.sessionId,
+              arrival: this.dockPlace.entry,
+              onFold: (): void => {
+                this.stepDockFolded = true;
+                this.syncDockPlace();
+              },
+              onReview: (roundId: string, approve: boolean, note?: string): void => {
+                const tid = this.stepTaskId();
+                if (tid.length > 0) {
+                  void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+                    this.store.reviewTaskRound(this.resolvedHostId(), tid, roundId, approve, note));
+                }
+              },
+              onAnswer: (roundId: string, outcome: string, note?: string): void => {
+                const tid = this.stepTaskId();
+                if (tid.length > 0) {
+                  void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+                    this.store.answerTaskStep(this.resolvedHostId(), tid, roundId, outcome, note));
+                }
+              },
+              onRetryStep: (stepId: string, note?: string): void => {
+                const tid = this.stepTaskId();
+                if (tid.length > 0) {
+                  void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+                    this.store.retryTaskStep(this.resolvedHostId(), tid, stepId, note));
+                }
+              },
+              onCancelTask: (): void => {
+                const view = this.stepTaskView();
+                const task = view?.summary ?? this.stepTaskSummary();
+                if (task !== undefined) {
+                  this.openStopWorkflowConfirm(task, view, true, this.stepIdForSession());
+                }
+              },
+              onOpenSession: (sid: string): void => this.onOpenSession(sid),
+              onOpenDocument: (artifactId: string, version: number, title: string): void => {
+                if (this.onOpenTaskDocument !== undefined) {
+                  this.onOpenTaskDocument(this.resolvedHostId(), artifactId, version, title);
+                }
+              },
+            });
+          }
+          .width('100%')
+          .padding({ left: 10, right: 10, top: 4, bottom: 10 + this.bottomInset });
         } else if (!this.hideComposer && this.store.activeSummary !== undefined) {
           if (this.reachedPlanLimit() !== null) {
             Column() {
@@ -2526,8 +2928,39 @@ export struct SessionDetailPage {
             .backgroundColor(this.palette.attTint)
             .border({ width: { top: 0.5 }, color: this.palette.attRing });
           }
+          if (this.isStepSession() && this.stepDockFolded && this.stepActionableNeeds().length > 0) {
+            Row({ space: 6 }) {
+              KettuIcon({ icon: 'alert-circle', iconSize: 14, tint: this.palette.danger });
+              Text(workflowCopy(this.strings.language).stuckHeading.replace('{step}', this.stepDisplayName()))
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontColor(this.palette.ink2)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .layoutWeight(1);
+              Text(workflowCopy(this.strings.language).stuckBackToCard)
+                .fontSize(scaledFont(12.5, this.store.textSizeIndex))
+                .fontWeight(FontWeight.Medium)
+                .fontColor(this.palette.control)
+                .onClick((): void => {
+                  this.dockPlace.ask();
+                  this.stepDockFolded = false;
+                  this.syncDockPlace();
+                });
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+            .backgroundColor(this.palette.dangerTint)
+            .border({ width: { top: 0.5 }, color: this.palette.dangerBorder });
+          }
           ComposerBar({
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
+            stepHoldKind: this.stepHoldBarState()?.kind ?? '',
+            stepHoldStepName: this.stepHoldBarState()?.stepName ?? '',
+            stepHoldCanReturn: this.stepHoldBarState()?.canReturnToOrigin ?? false,
+            stepHoldBusy: this.stepActionBusy,
+            onStepKeepGoing: (): void => this.handleStepKeepGoing(),
+            onStepStopWorkflow: (): void => this.handleStepStopWorkflowDirect(),
+            onStepReturnToOrigin: (): void => this.returnToOriginIfAvailable(),
             editor: this.editor,
             onWriting: (writing: boolean): void => {
               this.writing = writing;
@@ -2655,6 +3088,7 @@ export struct SessionDetailPage {
           supportsBranches: this.supportsNativeBranches(),
           supportsSidebarPins: this.store.hostSupportsSidebarPins(this.resolvedHostId()),
           showComputerPinPlace: this.store.showsComputerPinPlace(),
+          canStopWorkflow: this.canStopWorkflowInMenu(),
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,
@@ -2711,6 +3145,7 @@ export struct SessionDetailPage {
             void archiveSessionWithPinUndo(this.store, this.sessionId, this.strings.language);
             this.onBack();
           },
+          onStopWorkflow: (): void => this.handleMenuStopWorkflow(),
           onDelete: (): void => this.confirmDeleteSession(),
           onOpenBotChat: (botId: string): void => this.onOpenBot(this.resolvedHostId(), botId),
           onDetachBotSession: (): void => { void this.handleDetachBotSession(); },

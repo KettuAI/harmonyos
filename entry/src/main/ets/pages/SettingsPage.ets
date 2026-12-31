@@ -117,6 +117,18 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.32',
+    date: '2026-12',
+    itemsEn: [
+      'Workflows can be stopped from step sessions and originating conversations, with live row updates and stopped states shown on cancelled steps (#512).',
+      'Context meters and detail sheets use the effective auto-compact window size (#510).',
+    ],
+    itemsZh: [
+      '支持在步骤会话与发起对话中停止工作流，原位刷新工作流状态并在已取消步骤上显示已停止标记（#512）。',
+      '上下文用量条与详情弹窗改用有效的自动压缩窗口大小（#510）。',
+    ],
+  },
+  {
     version: '0.1.31',
     date: '2026-12',
     itemsEn: [

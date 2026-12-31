@@ -38,6 +38,8 @@ import type {
   SettingsChangeDecision,
   SiteAccessChoice,
   SurfaceAccessChoice,
+  TaskSummary,
+  TaskViewSummary,
   ThreadEntry,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
@@ -509,6 +511,9 @@ export struct StoreThreadEntryView {
   onOpenRoutine?: (hostId: string, routineId: string) => void;
   onOpenTask?: (hostId: string, taskId: string) => void;
   onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
+  onStopWorkflow?: (task: TaskSummary, view: TaskViewSummary | undefined) => void;
+  onOpenWorkflowChanges?: (task: TaskSummary) => void;
+  @Prop stoppingWorkflow: boolean = false;
   onOpenArtifact?: (artifact: ArtifactSummary) => void;
   onOpenMedia?: (item: MediaItem) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
@@ -527,6 +532,36 @@ export struct StoreThreadEntryView {
       if (list[i].id === cardId) return list[i];
     }
     return undefined;
+  }
+
+  private workflowTaskForCard(card: WorkflowSuggestionItem): TaskSummary | undefined {
+    if (card.answer.kind !== 'started' || card.answer.taskId === undefined || card.answer.taskId.length === 0) {
+      return undefined;
+    }
+    for (let i = 0; i < this.store.tasks.length; i++) {
+      const t = this.store.tasks[i];
+      if (t.hostId === this.hostId && t.id === card.answer.taskId) return t;
+    }
+    return undefined;
+  }
+
+  private workflowTaskViewForCard(card: WorkflowSuggestionItem): TaskViewSummary | undefined {
+    if (card.answer.kind !== 'started' || card.answer.taskId === undefined || card.answer.taskId.length === 0) {
+      return undefined;
+    }
+    return this.store.taskViewFor(this.hostId, card.answer.taskId);
+  }
+
+  private workflowTaskSig(card: WorkflowSuggestionItem): string {
+    const view = this.workflowTaskViewForCard(card);
+    const task = view?.summary ?? this.workflowTaskForCard(card);
+    if (task === undefined) return '';
+    const stepParts: string[] = [];
+    for (let i = 0; i < task.steps.length; i++) {
+      const s = task.steps[i];
+      stepParts.push(`${s.id}:${s.state}:${s.heldByUser ?? ''}:${s.rounds}:${s.sessionId ?? ''}`);
+    }
+    return `${task.id}|${task.status}|${task.updatedAt}|${task.at ?? ''}|${task.branch ?? ''}|${task.worktreePath ?? ''}|${view?.rounds.length ?? 0}|${stepParts.join(',')}`;
   }
 
   private settledReportForDelegation(delegationId: string): RemoteDelegationEntry | undefined {
@@ -849,6 +884,9 @@ export struct StoreThreadEntryView {
         this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId) !== undefined) {
         WorkflowSuggestionCard({
           card: this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!,
+          task: this.workflowTaskForCard(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
+          taskView: this.workflowTaskViewForCard(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
+          taskSig: this.workflowTaskSig(this.workflowSuggestionFor(this.row.entries[0].workflowSuggestionId)!),
           agentName: this.agentName,
           online: this.online,
           answersInDock: this.answersInDock,
@@ -856,9 +894,15 @@ export struct StoreThreadEntryView {
           lang: this.strings.language,
           textSizeIndex: this.textSizeIndex,
           isDark: this.isDark,
+          reduceMotion: this.store.reduceMotion,
+          stoppingTask: this.stoppingWorkflow,
           onAnswer: async (cardId: string, reply: WorkflowSuggestionReply): Promise<void> => {
             await this.store.answerWorkflowSuggestion(this.sessionId, cardId, reply);
           },
+          onOpenTask: this.onOpenTask,
+          onOpenSession: (fullSessionId: string): void => this.onOpenSession(fullSessionId),
+          onStopWorkflow: this.onStopWorkflow,
+          onViewChanges: this.onOpenWorkflowChanges,
         });
       } else if (this.row.entries[0].kind === 'bot_dispatch' && this.row.entries[0].botDispatch !== undefined) {
         BotDispatchCard({

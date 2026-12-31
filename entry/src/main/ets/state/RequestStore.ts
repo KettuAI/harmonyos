@@ -313,6 +313,7 @@ export function buildGlobalNeedItems(input: BuildNeedItemsInput): NeedItem[] {
       }
       for (let j = 0; j < node.children.length; j++) {
         const ch = node.children[j];
+        if (task.status === 'cancelled' && ch.kind === 'step') continue;
         if (ch.session !== undefined && isSessionPending(ch.session)) {
           pushSessionItem(ch.session, taskTitle);
         }

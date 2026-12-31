@@ -2,7 +2,14 @@
 // ported from Kettu for iOS SuggestionCard.swift, WorkflowCards.swift & GenUiCardView.swift.
 
 import { pasteboard } from '@kit.BasicServicesKit';
-import { isWorkflowSuggestionWaiting, parseGenUiStateJson, parseMarkdown } from '@kettu/kit';
+import {
+  isWorkflowSuggestionWaiting,
+  parseGenUiStateJson,
+  parseMarkdown,
+  startedTaskSteps,
+  taskRingStatesKey,
+  workflowStepName,
+} from '@kettu/kit';
 import type {
   GenUiChartPoint,
   GenUiEntry,
@@ -14,6 +21,9 @@ import type {
   GenUiStateScalar,
   GenUiTabItem,
   GenUiTableColumn,
+  TaskStepSummary,
+  TaskSummary,
+  TaskViewSummary,
   WorkflowSuggestionItem,
   WorkflowSuggestionProgress,
   WorkflowSuggestionReply,
@@ -21,12 +31,14 @@ import type {
   WorkflowSuggestionTool,
 } from '@kettu/kit';
 import { webview } from '@kit.ArkWeb';
+import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
 import { requestStrings } from '../theme/RequestStrings';
-import { workflowCopy } from '../theme/WorkflowStrings';
+import { formatWorkflowStepList, workflowCopy } from '../theme/WorkflowStrings';
 import { MONO_FONT_FAMILY, scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
+import { TaskRing } from './TaskRing';
 import { TurnDots } from './TurnDots';
 import { MarkdownText } from './MarkdownText';
 import { showAppToast } from './ToastOverlay';
@@ -39,9 +51,19 @@ import {
 
 // MARK: Workflow Suggestion Card
 
+interface OriginWorkflowTrailingAction {
+  label: string;
+  disabled: boolean;
+  kind: 'stop' | 'changes';
+}
+
 @Component
 export struct WorkflowSuggestionCard {
   @Prop card: WorkflowSuggestionItem;
+  @Prop task: TaskSummary | undefined = undefined;
+  @Prop taskView: TaskViewSummary | undefined = undefined;
+  /** Compact reactive key from parent store so ArkUI V1 redraws when task steps/status change. */
+  @Prop taskSig: string = '';
   @Prop agentName: string = '';
   @Prop online: boolean = true;
   @Prop answersInDock: boolean = false;
@@ -49,8 +71,16 @@ export struct WorkflowSuggestionCard {
   @Prop lang: AppLanguage = 'en';
   @Prop textSizeIndex: number = 2;
   @Prop isDark: boolean = false;
+  @Prop reduceMotion: boolean = false;
+  @Prop stoppingTask: boolean = false;
+  @StorageProp(SYSTEM_FONT_SCALE_KEY) systemFontScale: number = 1;
   @State busy: boolean = false;
+  @State private rowWidth: number = 0;
   onAnswer: (cardId: string, reply: WorkflowSuggestionReply) => Promise<void> = async () => {};
+  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenSession?: (fullSessionId: string) => void;
+  onStopWorkflow?: (task: TaskSummary, view: TaskViewSummary | undefined) => void;
+  onViewChanges?: (task: TaskSummary) => void;
 
   private async submit(reply: WorkflowSuggestionReply): Promise<void> {
     if (!this.online || this.busy) return;
@@ -71,16 +101,320 @@ export struct WorkflowSuggestionCard {
     return this.card.answer.items ?? [];
   }
 
+  private liveStartedTask(): TaskSummary | undefined {
+    const _sig = this.taskSig;
+    void _sig;
+    if (this.card.answer.kind !== 'started') return undefined;
+    const t = this.taskView?.summary ?? this.task;
+    if (t === undefined) return undefined;
+    if (t.status === 'running' || t.status === 'cancelled') return t;
+    return undefined;
+  }
+
+  private startedStepLabel(step: TaskStepSummary): string {
+    const locale = this.lang === 'zh-CN' ? 'zh-CN' : 'en';
+    const resolved = workflowStepName(this.taskView, step, locale);
+    if (resolved !== step.id && resolved.length > 0) return resolved;
+    for (let i = 0; i < this.card.steps.length; i++) {
+      if (this.card.steps[i].id === step.id && this.card.steps[i].title.length > 0) {
+        return this.card.steps[i].title;
+      }
+    }
+    return resolved;
+  }
+
+  private heldStepIndex(task: TaskSummary): number {
+    if (task.status !== 'running') return -1;
+    for (let i = 0; i < task.steps.length; i++) {
+      if (task.steps[i].heldByUser !== undefined) return i;
+    }
+    return -1;
+  }
+
+  private activeStepIndex(task: TaskSummary): number {
+    for (let i = 0; i < task.steps.length; i++) {
+      const st = task.steps[i].state;
+      if (st === 'running' || st === 'needs_you' || st === 'error') return i;
+    }
+    for (let i = 0; i < task.steps.length; i++) {
+      if (task.steps[i].state === 'waiting') return i;
+    }
+    if (task.at !== undefined && task.at > 0 && task.at <= task.steps.length) {
+      return task.at - 1;
+    }
+    return -1;
+  }
+
+  private originTitleText(task: TaskSummary): string {
+    const c = workflowCopy(this.lang);
+    return task.status === 'cancelled' ? c.originWorkflowStoppedTitle : c.originWorkflowTitle;
+  }
+
+  private originDetailText(task: TaskSummary): string {
+    const c = workflowCopy(this.lang);
+    if (task.status === 'cancelled') {
+      const finished: string[] = [];
+      for (let i = 0; i < task.steps.length; i++) {
+        if (task.steps[i].state === 'done') {
+          finished.push(this.startedStepLabel(task.steps[i]));
+        }
+      }
+      if (finished.length > 0) {
+        return c.originFinishedSteps.replace('{steps}', formatWorkflowStepList(finished, this.lang));
+      }
+      return c.originNoStepsFinished;
+    }
+    const heldIdx = this.heldStepIndex(task);
+    if (heldIdx >= 0) {
+      return c.originHeldDetail
+        .replace('{n}', String(heldIdx + 1))
+        .replace('{step}', this.startedStepLabel(task.steps[heldIdx]));
+    }
+    const activeIdx = this.activeStepIndex(task);
+    if (activeIdx >= 0 && task.steps.length > 0) {
+      return c.originRunningDetail
+        .replace('{n}', String(activeIdx + 1))
+        .replace('{total}', String(task.steps.length))
+        .replace('{step}', this.startedStepLabel(task.steps[activeIdx]));
+    }
+    return this.card.title ?? this.card.workflowName;
+  }
+
+  private canViewStoppedChanges(task: TaskSummary): boolean {
+    if (task.status !== 'cancelled') return false;
+    return (task.worktreePath !== undefined && task.worktreePath.length > 0) ||
+      (task.branch !== undefined && task.branch.length > 0) ||
+      startedTaskSteps(task).length > 0;
+  }
+
+  private originTrailingAction(task: TaskSummary): OriginWorkflowTrailingAction | null {
+    const c = workflowCopy(this.lang);
+    if (task.status === 'running') {
+      if (this.onStopWorkflow === undefined) return null;
+      return {
+        label: c.cancelTask,
+        disabled: !this.online || this.stoppingTask,
+        kind: 'stop',
+      };
+    }
+    if (this.canViewStoppedChanges(task) && this.onViewChanges !== undefined) {
+      return {
+        label: c.originViewChanges,
+        disabled: false,
+        kind: 'changes',
+      };
+    }
+    return null;
+  }
+
+  private stackOriginTrailing(action: OriginWorkflowTrailingAction): boolean {
+    if (this.textSizeIndex >= 5 || this.systemFontScale >= 1.25) return true;
+    if (this.rowWidth <= 0) return false;
+    const ui = this.getUIContext();
+    const btnVp = Math.ceil(ui.px2vp(Number(ui.getMeasureUtils().measureTextSize({
+      textContent: action.label,
+      fontSize: scaledFont(14.5, this.textSizeIndex),
+      fontWeight: FontWeight.Medium,
+      maxLines: 1,
+    }).width))) + 16;
+    return this.rowWidth - btnVp - 33 < 150;
+  }
+
+  private handleOriginBodyTap(task: TaskSummary): void {
+    if (task.status === 'running') {
+      const heldIdx = this.heldStepIndex(task);
+      const idx = heldIdx >= 0 ? heldIdx : this.activeStepIndex(task);
+      if (idx >= 0 && idx < task.steps.length) {
+        const sid = task.steps[idx].sessionId;
+        if (sid !== undefined && sid.length > 0 && this.onOpenSession !== undefined) {
+          const fullSid = sid.includes('/') ? sid : `${task.hostId}/${sid}`;
+          this.onOpenSession(fullSid);
+          return;
+        }
+      }
+    }
+    if (this.onOpenTask !== undefined) {
+      this.onOpenTask(task.hostId, task.id);
+    }
+  }
+
+  private runOriginTrailing(task: TaskSummary, action: OriginWorkflowTrailingAction): void {
+    if (action.disabled) return;
+    if (action.kind === 'stop') {
+      if (this.onStopWorkflow !== undefined) this.onStopWorkflow(task, this.taskView);
+    } else if (this.onViewChanges !== undefined) {
+      this.onViewChanges(task);
+    }
+  }
+
+  private currentOriginStatesKey(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? taskRingStatesKey(task.steps) : '';
+  }
+
+  private isCurrentOriginEnded(): boolean {
+    const task = this.liveStartedTask();
+    return task !== undefined && (task.status === 'cancelled' || task.status === 'dropped');
+  }
+
+  private currentOriginTitle(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originTitleText(task) : '';
+  }
+
+  private currentOriginDetail(): string {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originDetailText(task) : '';
+  }
+
+  private currentOriginTrailingAction(): OriginWorkflowTrailingAction | null {
+    const task = this.liveStartedTask();
+    return task !== undefined ? this.originTrailingAction(task) : null;
+  }
+
+  private currentOriginTrailingLabel(): string {
+    return this.currentOriginTrailingAction()?.label ?? '';
+  }
+
+  private isCurrentOriginTrailingDisabled(): boolean {
+    return this.currentOriginTrailingAction()?.disabled ?? true;
+  }
+
+  private shouldStackCurrentOriginTrailing(): boolean {
+    const action = this.currentOriginTrailingAction();
+    return action !== null && this.stackOriginTrailing(action);
+  }
+
+  private handleCurrentOriginBodyTap(): void {
+    const task = this.liveStartedTask();
+    if (task !== undefined) this.handleOriginBodyTap(task);
+  }
+
+  private runCurrentOriginTrailing(): void {
+    const task = this.liveStartedTask();
+    const action = task !== undefined ? this.originTrailingAction(task) : null;
+    if (task !== undefined && action !== null) {
+      this.runOriginTrailing(task, action);
+    }
+  }
+
+  @Builder
+  private OriginWorkflowMain() {
+    Row({ space: 9 }) {
+      Column() {
+        TaskRing({
+          statesKey: this.currentOriginStatesKey(),
+          ended: this.isCurrentOriginEnded(),
+          ringSize: 16,
+          strokeWidth: 2.4,
+          okColor: this.palette.ok,
+          foxColor: this.palette.fox,
+          amberColor: this.palette.limitWarn,
+          dangerColor: this.palette.dangerStrong,
+          trackColor: this.palette.ringTrack,
+          offColor: this.palette.lineSubtle,
+          reduceMotion: this.reduceMotion,
+        });
+      }
+      .padding({ top: 3 })
+      .accessibilityLevel('no');
+
+      Column({ space: 1 }) {
+        Text(this.currentOriginTitle())
+          .fontSize(scaledFont(14.5, this.textSizeIndex))
+          .lineHeight(scaledFont(20.5, this.textSizeIndex))
+          .fontWeight(FontWeight.Medium)
+          .fontColor(this.palette.threadInk);
+        Text(this.currentOriginDetail())
+          .fontSize(scaledFont(14.5, this.textSizeIndex))
+          .lineHeight(scaledFont(20.5, this.textSizeIndex))
+          .fontColor(this.palette.threadText);
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1);
+    }
+    .alignItems(VerticalAlign.Top)
+    .onClick((): void => this.handleCurrentOriginBodyTap());
+  }
+
+  @Builder
+  private OriginWorkflowButton(stacked: boolean) {
+    Button({ type: ButtonType.Normal }) {
+      Text(this.currentOriginTrailingLabel())
+        .fontSize(scaledFont(14.5, this.textSizeIndex))
+        .fontWeight(FontWeight.Medium)
+        .fontColor(this.palette.primaryInk)
+        .maxLines(1);
+    }
+    .constraintSize({ minHeight: 44 })
+    .padding(stacked ? { left: 0, right: 8 } : { left: 8, right: 4 })
+    .backgroundColor(Color.Transparent)
+    .enabled(!this.isCurrentOriginTrailingDisabled())
+    .opacity(this.isCurrentOriginTrailingDisabled() ? 0.45 : 1)
+    .accessibilityText(this.currentOriginTrailingLabel())
+    .onClick((): void => this.runCurrentOriginTrailing());
+  }
+
+  @Builder
+  private StartedLiveWorkflowRow() {
+    Column() {
+      if (this.shouldStackCurrentOriginTrailing()) {
+        Column({ space: 2 }) {
+          this.OriginWorkflowMain();
+          Row() {
+            this.OriginWorkflowButton(true);
+          }
+          .padding({ left: 25 });
+        }
+        .width('100%')
+        .alignItems(HorizontalAlign.Start);
+      } else {
+        Row({ space: 8 }) {
+          Row() {
+            this.OriginWorkflowMain();
+          }
+          .layoutWeight(1);
+
+          if (this.currentOriginTrailingAction() !== null) {
+            this.OriginWorkflowButton(false);
+          }
+        }
+        .width('100%')
+        .alignItems(VerticalAlign.Center);
+      }
+    }
+    .width('100%')
+    .onAreaChange((_old: Area, next: Area): void => {
+      const w = Number(next.width);
+      if (w > 0 && Math.abs(w - this.rowWidth) >= 1) this.rowWidth = w;
+    });
+  }
+
   build() {
     if (!isWorkflowSuggestionWaiting(this.card)) {
-      RequestDoneLine({
-        icon: this.card.answer.kind === 'started' || this.card.answer.kind === 'saved' ? 'check-circle' : 'x-circle',
-        tone: this.card.answer.kind === 'started' || this.card.answer.kind === 'saved' ? 'ok' : 'muted',
-        text: this.settledText(),
-        deviceName: this.card.device?.name ?? '',
-        palette: this.palette,
-        textSizeIndex: this.textSizeIndex,
-      });
+      if (this.liveStartedTask() !== undefined) {
+        this.StartedLiveWorkflowRow();
+      } else {
+        Row() {
+          RequestDoneLine({
+            icon: this.card.answer.kind === 'started' || this.card.answer.kind === 'saved' ? 'check-circle' : 'x-circle',
+            tone: this.card.answer.kind === 'started' || this.card.answer.kind === 'saved' ? 'ok' : 'muted',
+            text: this.settledText(),
+            deviceName: this.card.device?.name ?? '',
+            palette: this.palette,
+            textSizeIndex: this.textSizeIndex,
+          });
+        }
+        .width('100%')
+        .onClick((): void => {
+          const tid = this.card.answer.taskId;
+          const hostId = this.task?.hostId ?? '';
+          if (this.card.answer.kind === 'started' && tid !== undefined && tid.length > 0 &&
+            hostId.length > 0 && this.onOpenTask !== undefined) {
+            this.onOpenTask(hostId, tid);
+          }
+        });
+      }
     } else {
       Column({ space: 0 }) {
         Column({ space: 9 }) {

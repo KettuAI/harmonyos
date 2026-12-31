@@ -3,7 +3,7 @@
 // card with pace badge, round cards with outcomes & documents, user notes, and
 // deliverables summary.
 
-import { isKeptWorktreeUnchecked, workflowStepDisplayName } from '@kettu/kit';
+import { isKeptWorktreeUnchecked, actionableTaskNeeds, workflowStepDisplayName } from '@kettu/kit';
 import type {
   RoundView,
   TaskKeptWorktree,
@@ -58,6 +58,7 @@ export struct TaskTimeline {
   }
 
   private isRoundWorking(r: RoundView): boolean {
+    if (r.heldByUser !== undefined) return false;
     return r.state === 'working' || r.state === 'picking' || r.state === 'starting' || r.state === 'queued';
   }
 
@@ -83,7 +84,7 @@ export struct TaskTimeline {
   }
 
   private reviewRoundIdForDoc(round: RoundView): string | undefined {
-    const needs: TaskNeedSummary[] = this.taskView.needs;
+    const needs: TaskNeedSummary[] = actionableTaskNeeds(this.taskView);
     for (let i = 0; i < needs.length; i++) {
       const n = needs[i];
       if (n.kind === 'review' && n.roundId === round.id) return n.roundId;

@@ -229,6 +229,7 @@ export struct TaskFlowchart {
 
   private cardBorderColor(facts: TaskStepFacts | undefined): string {
     if (facts === undefined) return this.palette.line;
+    if (this.isFactsHeld(facts)) return this.palette.line;
     if (facts.waiting !== undefined || facts.live || facts.state === 'running' || facts.state === 'waiting' || facts.state === 'needs_you') {
       return this.palette.fox;
     }
@@ -239,9 +240,19 @@ export struct TaskFlowchart {
 
   private cardBgColor(facts: TaskStepFacts | undefined): string {
     if (facts === undefined) return this.palette.card;
+    if (this.isFactsHeld(facts)) return this.palette.card;
     if (facts.waiting !== undefined || facts.state === 'needs_you') return this.isDark ? '#2B1F19' : '#FFF7F2';
     if (facts.state === 'error') return this.palette.dangerTint;
     return this.palette.card;
+  }
+
+  private isFactsHeld(facts: TaskStepFacts): boolean {
+    if (facts.round?.heldByUser !== undefined) return true;
+    const steps = this.taskView.summary.steps;
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i].id === facts.step.id && steps[i].heldByUser !== undefined) return true;
+    }
+    return false;
   }
 
   private edgeOutcomeLabel(edge: TaskFlowEdge): string {
@@ -532,6 +543,7 @@ export struct TaskFlowchart {
     .border({
       width: this.isHighlightedStep(node.id) ? 1.5 : 0.85,
       color: this.cardBorderColor(computeTaskStepFacts(this.taskView, node.id)),
+      radius: 13,
     })
     .shadow({
       radius: this.isHighlightedStep(node.id) ? 10 : 4,
@@ -548,7 +560,9 @@ export struct TaskFlowchart {
 
   @Builder
   private StepStateIcon(stepId: string) {
-    if (this.isStepRunning(stepId)) {
+    if (this.isStepHeld(stepId)) {
+      KettuIcon({ icon: 'pause-circle', iconSize: 14, tint: this.palette.ink2 });
+    } else if (this.isStepRunning(stepId)) {
       TurnDots({
         phase: 'chase',
         color: this.palette.fox,
@@ -586,14 +600,19 @@ export struct TaskFlowchart {
     return f !== undefined ? f.state : 'not_reached';
   }
 
+  private isStepHeld(stepId: string): boolean {
+    const f = computeTaskStepFacts(this.taskView, stepId);
+    return f !== undefined && this.isFactsHeld(f);
+  }
+
   private isStepRunning(stepId: string): boolean {
     const f = computeTaskStepFacts(this.taskView, stepId);
-    return f !== undefined && (f.live || f.state === 'running');
+    return f !== undefined && !this.isFactsHeld(f) && (f.live || f.state === 'running');
   }
 
   private isStepWaiting(stepId: string): boolean {
     const f = computeTaskStepFacts(this.taskView, stepId);
-    return f !== undefined && (f.waiting !== undefined || f.state === 'waiting' || f.state === 'needs_you');
+    return f !== undefined && !this.isFactsHeld(f) && (f.waiting !== undefined || f.state === 'waiting' || f.state === 'needs_you');
   }
 
   private isHighlightedStep(stepId: string): boolean {

@@ -536,7 +536,8 @@ export function computeTaskStepFacts(view: TaskViewSummary, stepId: string): Tas
   const currentRound = round !== undefined && round.state !== 'stopped' ? round : undefined;
   const pins = view.pins ?? {};
   const pick: StepPick | undefined = currentRound?.by ?? waiting?.pick?.by ?? pins[stepId] ?? round?.by;
-  const live = stepRounds.some((r: RoundView): boolean => GOING_ROUND_STATES.includes(r.state));
+  const live = stepRounds.some((r: RoundView): boolean =>
+    GOING_ROUND_STATES.includes(r.state) && r.heldByUser === undefined);
   const sees = step.youReview && state !== 'done';
 
   let priorHuman = false;
