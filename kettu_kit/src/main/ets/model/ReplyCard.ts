@@ -90,6 +90,11 @@ const NOTED_RE = /^(.+?)\s*[（(](.+?)[)）]$/;
 const LEADING_NEWLINES_RE = /^\n+/;
 const TRAILING_SPACES_RE = /\s+$/;
 
+/** Whether the options are another service's own words, which stay as they are written. */
+function isLiteralChoice(type: string, settings: Map<string, string>): boolean {
+  return type === 'choice' && settings.get('literal') === 'true';
+}
+
 function unquoteSetting(value: string): string {
   const trimmed = value.trim();
   if (trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
@@ -497,6 +502,7 @@ export class ReplyCard {
     let head: string[] | null = null;
     const rows: string[][] = [];
     let written = false;
+    let ruled = false;
 
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index];
@@ -504,7 +510,12 @@ export class ReplyCard {
       const isRow = OUTER_PIPE_RE.test(line) ||
         (INNER_PIPE_RE.test(line) && (head !== null || !STARTS_SETTING_RE.test(line)));
       if (isRow) {
-        if (partial || RULE_ROW_RE.test(line)) continue;
+        if (partial) continue;
+        // Past the rule under the header, an option taken as written may look like one.
+        if (RULE_ROW_RE.test(line) && !(ruled && isLiteralChoice(type, settings))) {
+          if (head !== null) ruled = true;
+          continue;
+        }
         const cells = splitCells(line);
         if (head !== null) {
           rows.push(cells);
@@ -548,7 +559,8 @@ export class ReplyCard {
     }
 
     // Settle: bring common model variations into a canonical table shape.
-    if (rows.length > 1) {
+    const literal = isLiteralChoice(type, settings);
+    if (rows.length > 1 && !literal) {
       let numbered = true;
       for (let i = 0; i < rows.length; i++) {
         const num = NUMBER_RE.exec(rows[i][0]);
@@ -574,6 +586,9 @@ export class ReplyCard {
       if (settings.get('title') === '') {
         settings.delete('title');
       }
+    }
+
+    if (type === 'choice' && !literal) {
       for (let i = 0; i < rows.length; i++) {
         const row = rows[i];
         let restEmpty = true;
