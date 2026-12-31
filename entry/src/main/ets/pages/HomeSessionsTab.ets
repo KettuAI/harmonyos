@@ -42,6 +42,7 @@ import {
   resolveHomeTreeOpenStates,
   resumeCommandOf,
   shouldShowHomeBotsSection,
+  taskRingStatesKey,
 } from '@kettu/kit';
 import type {
   BotPinEntry,
@@ -1899,7 +1900,7 @@ export struct HomeSessionsTab {
           Stack({ alignContent: Alignment.BottomEnd }) {
             if (node.kind === 'task' && node.task !== undefined) {
               TaskMark({
-                statesKey: node.task.steps.map((s): string => s.state).join(','),
+                statesKey: taskRingStatesKey(node.task),
                 ended: node.task.status === 'dropped' || node.task.status === 'cancelled',
                 bubbleSize: this.isTreeMode() ? 26 : 36,
                 bubbleColor: this.palette.subtle,
@@ -2294,7 +2295,7 @@ export struct HomeSessionsTab {
         Stack({ alignContent: Alignment.BottomEnd }) {
           if (node.kind === 'task' && node.task !== undefined) {
             TaskMark({
-              statesKey: node.task.steps.map((s): string => s.state).join(','),
+              statesKey: taskRingStatesKey(node.task),
               ended: node.task.status === 'dropped' || node.task.status === 'cancelled',
               bubbleSize: 26,
               bubbleColor: this.palette.subtle,

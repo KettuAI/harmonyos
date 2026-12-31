@@ -42,6 +42,7 @@ import type { ThemePalette } from '../theme/Palette';
 import { pinPlaceLabel, pinStrings, pinUpdateFirstLabel } from '../theme/PinStrings';
 import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
+import { workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { scaledFont } from '../theme/Typography';
 import { agentMarkMedia } from './AgentMark';
@@ -98,6 +99,8 @@ struct GlassMenuRow {
   @Prop textSizeIndex: number = 2;
   @Prop rowMinHeight: number = 36;
   @Prop labelSize: number = 14.5;
+  /** What it does, in small words below. */
+  @Prop detail: string = '';
   onPress: () => void = () => {};
 
   build() {
@@ -113,12 +116,22 @@ struct GlassMenuRow {
         .width(20)
         .height(20);
       }
-      Text(this.label)
-        .fontSize(scaledFont(this.labelSize, this.textSizeIndex))
-        .fontColor(this.tint.length > 0 ? this.tint : this.palette.ink)
-        .maxLines(1)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
-        .layoutWeight(1);
+      Column({ space: 1 }) {
+        Text(this.label)
+          .fontSize(scaledFont(this.labelSize, this.textSizeIndex))
+          .fontColor(this.tint.length > 0 ? this.tint : this.palette.ink)
+          .maxLines(this.detail.length > 0 ? 2 : 1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis });
+        if (this.detail.length > 0) {
+          Text(this.detail)
+            .fontSize(scaledFont(12, this.textSizeIndex))
+            .fontColor(this.palette.ink3)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis });
+        }
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start);
       if (this.trailingText.length > 0) {
         Text(this.trailingText)
           .fontSize(scaledFont(13, this.textSizeIndex))
@@ -170,6 +183,10 @@ export struct SessionBarMenuLayer {
   @Prop supportsSidebarPins: boolean = false;
   @Prop showComputerPinPlace: boolean = false;
   @Prop canStopWorkflow: boolean = false;
+  /** The words to skip the step the menu is about, and where that leads; empty when it cannot be. */
+  @Prop skipLabel: string = '';
+  @Prop skipDetail: string = '';
+  @Prop canFinishEarly: boolean = false;
   @Prop palette: ThemePalette;
   @Prop strings: KettuStrings;
   @Prop textSizeIndex: number = 2;
@@ -199,6 +216,8 @@ export struct SessionBarMenuLayer {
   onRemoveWorktree: () => void = () => {};
   onArchive: () => void = () => {};
   onStopWorkflow: () => void = () => {};
+  onSkipStep: () => void = () => {};
+  onFinishEarly: () => void = () => {};
   onDelete: () => void = () => {};
   onOpenBotChat: (botId: string) => void = () => {};
   onDetachBotSession: () => void = () => {};
@@ -596,6 +615,45 @@ export struct SessionBarMenuLayer {
 
   // MARK: Session Title Menu (centered 286vp glass card)
 
+  /** What a running workflow offers comes first, so that it is seen without scrolling. */
+  @Builder
+  private WorkflowRows() {
+    if (this.skipLabel.length > 0) {
+      GlassMenuRow({
+        icon: 'arrow-right-double',
+        label: this.skipLabel,
+        detail: this.skipDetail,
+        rowMinHeight: 48,
+        isDark: this.isDark,
+        palette: this.palette,
+        textSizeIndex: this.textSizeIndex,
+        onPress: (): void => { this.onClose(); this.onSkipStep(); },
+      });
+    }
+    if (this.canFinishEarly) {
+      GlassMenuRow({
+        icon: 'flag',
+        label: workflowRunCopy(this.strings.language).finishEarly,
+        detail: workflowRunCopy(this.strings.language).finishEarlyHint,
+        rowMinHeight: 48,
+        isDark: this.isDark,
+        palette: this.palette,
+        textSizeIndex: this.textSizeIndex,
+        onPress: (): void => { this.onClose(); this.onFinishEarly(); },
+      });
+    }
+    GlassMenuRow({
+      icon: 'stop-circle',
+      label: workflowCopy(this.strings.language).stopWorkflowMenu,
+      tint: this.palette.dangerStrong,
+      isDark: this.isDark,
+      palette: this.palette,
+      textSizeIndex: this.textSizeIndex,
+      onPress: (): void => { this.onClose(); this.onStopWorkflow(); },
+    });
+    GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+  }
+
   @Builder
   private SessionMenuCard() {
     Column() {
@@ -703,6 +761,10 @@ export struct SessionBarMenuLayer {
                 },
               });
               GlassMenuRule({ palette: this.palette, isDark: this.isDark });
+            }
+
+            if (this.canStopWorkflow) {
+              this.WorkflowRows();
             }
 
             // Group 1: Find, Outline, Branches, Side chat, Session info
@@ -919,20 +981,7 @@ export struct SessionBarMenuLayer {
                 this.onCopySessionId(rawId);
               },
             });
-            if (this.isStep()) {
-              if (this.canStopWorkflow) {
-                GlassMenuRule({ palette: this.palette, isDark: this.isDark });
-                GlassMenuRow({
-                  icon: 'stop-circle',
-                  label: workflowCopy(this.strings.language).stopWorkflowMenu,
-                  tint: this.palette.dangerStrong,
-                  isDark: this.isDark,
-                  palette: this.palette,
-                  textSizeIndex: this.textSizeIndex,
-                  onPress: (): void => { this.onClose(); this.onStopWorkflow(); },
-                });
-              }
-            } else {
+            if (!this.isStep()) {
               if (!this.hasParent() && canRemoveWorktree(this.summary?.worktree)) {
                 GlassMenuRow({
                   icon: 'folder-remove',
@@ -951,17 +1000,6 @@ export struct SessionBarMenuLayer {
                   palette: this.palette,
                   textSizeIndex: this.textSizeIndex,
                   onPress: (): void => { this.onClose(); this.onArchive(); },
-                });
-              }
-              if (this.canStopWorkflow) {
-                GlassMenuRow({
-                  icon: 'stop-circle',
-                  label: workflowCopy(this.strings.language).stopWorkflowMenu,
-                  tint: this.palette.dangerStrong,
-                  isDark: this.isDark,
-                  palette: this.palette,
-                  textSizeIndex: this.textSizeIndex,
-                  onPress: (): void => { this.onClose(); this.onStopWorkflow(); },
                 });
               }
               GlassMenuRow({

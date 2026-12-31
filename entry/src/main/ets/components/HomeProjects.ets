@@ -1,8 +1,8 @@
 // Desktop-ordered Home project rows and Edit-order rows,
 // ported 1:1 from Kettu for iOS HomeProjects.swift and RunLine.swift.
 
-import { homeNodeTitle } from '@kettu/kit';
-import type { HomeNode, HomeProjectLine, HomeProjectRowModel, TaskStepSummary } from '@kettu/kit';
+import { homeNodeTitle, taskRingStatesKey } from '@kettu/kit';
+import type { HomeNode, HomeProjectLine, HomeProjectRowModel } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ThemePalette } from '../theme/Palette';
 import { projectStrings } from '../theme/ProjectStrings';
@@ -172,9 +172,8 @@ export struct HomeProjectRow {
 
   private taskStatesKey(): string {
     const node = this.item.line.nodes.find((n: HomeNode): boolean => n.kind === 'task');
-    const steps: TaskStepSummary[] = node?.task?.steps ?? [];
-    if (steps.length === 0) return 'running';
-    return steps.map((st: TaskStepSummary): string => st.state).join(',');
+    const states = taskRingStatesKey(node?.task);
+    return states.length > 0 ? states : 'running';
   }
 
   @Builder

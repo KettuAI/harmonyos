@@ -30,6 +30,7 @@ import {
   stuckReasonText,
   workflowCopy,
 } from '../theme/WorkflowStrings';
+import { withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { scaledFont } from '../theme/Typography';
 import { ANSWER_WAIT_OPACITY } from './AnswerSwitch';
 import { KettuIcon } from './KettuIcon';
@@ -57,6 +58,8 @@ export struct TaskDock {
   onOpenSession?: (sessionId: string) => void;
   onOpenDocument?: (artifactId: string, version: number, title: string, reviewRoundId?: string) => void;
 
+  /** The step the page was opened for: what waits there comes up first. */
+  @Prop focusStepId: string = '';
   /** Key of the need on screen, kept until that need no longer waits. */
   @State shownKey: string = '';
   @State noteText: string = '';
@@ -73,6 +76,9 @@ export struct TaskDock {
 
   aboutToAppear(): void {
     this.lastTaskId = `${this.hostId}/${this.taskView.summary.id}`;
+    const asked = this.focusStepId.length === 0 ? undefined
+      : this.items().find((need: TaskNeedSummary): boolean => need.stepId === this.focusStepId);
+    if (asked !== undefined) this.shownKey = taskNeedKey(asked);
     this.pause.setActive(this.hostForeground);
     this.pause.comeUp(this.arrival, this.keyboardUp);
     this.onTaskViewChange();
@@ -151,7 +157,13 @@ export struct TaskDock {
     if (item.kind === 'stuck') {
       return workflowCopy(this.lang).stuckHeading.replace('{step}', title);
     }
+    if (this.questionOf(item).length > 0) return withStep(workflowRunCopy(this.lang).waitingForReply, title);
     return title;
+  }
+
+  /** What the step asks; empty for a request of its session, and from older computers. */
+  private questionOf(item: TaskNeedSummary): string {
+    return item.kind === 'asking' ? (item.question ?? '').trim() : '';
   }
 
   private stuckSessionId(item: TaskNeedSummary): string {
@@ -597,13 +609,25 @@ export struct TaskDock {
           });
         }
       } else if (item.kind === 'asking') {
-        Text(workflowCopy(this.lang).askingDetail)
-          .fontSize(12.5)
-          .fontColor(this.palette.ink2);
+        if (this.questionOf(item).length > 0) {
+          Text(this.questionOf(item))
+            .fontSize(scaledFont(14.5, this.textSizeIndex))
+            .lineHeight(scaledFont(21, this.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .maxLines(8)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .copyOption(CopyOptions.LocalDevice)
+            .width('100%');
+        } else {
+          Text(workflowCopy(this.lang).askingDetail)
+            .fontSize(12.5)
+            .fontColor(this.palette.ink2);
+        }
         Button({ type: ButtonType.Normal }) {
           Row({ space: 6 }) {
             KettuIcon({ icon: 'arrow-right', iconSize: 14, tint: '#FFFFFF' });
-            Text(workflowCopy(this.lang).askingOpenSession)
+            Text(this.questionOf(item).length > 0
+              ? workflowRunCopy(this.lang).openSessionToReply : workflowCopy(this.lang).askingOpenSession)
               .fontSize(13.5)
               .fontWeight(600)
               .fontColor('#FFFFFF');

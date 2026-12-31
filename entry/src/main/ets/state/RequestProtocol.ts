@@ -144,6 +144,7 @@ import type {
   WorkflowSuggestionStepPreview,
   WorkflowSuggestionTool,
 } from '../../../../../kettu_kit/src/main/ets/index';
+import { parseWorkflowDefinition } from './WorkflowProtocol';
 
 type WireObject = Record<string, unknown>;
 
@@ -1019,6 +1020,13 @@ export function extractWorkflowSuggestionId(raw: WireObject, outputText: string)
   return undefined;
 }
 
+/** Whether a finished call wrote a workflow that a suggestion may follow (`create_workflow`). */
+export function isWorkflowDraftCall(raw: WireObject): boolean {
+  const structured = asObject(raw.structured);
+  return raw.status === 'completed' && structured?.draft === true &&
+    asString(structured.workflow_id).startsWith('draft:');
+}
+
 export function parseWorkflowSuggestion(value: unknown): WorkflowSuggestionItem | undefined {
   const obj = asObject(value);
   if (obj === undefined) return undefined;
@@ -1136,6 +1144,7 @@ export function parseWorkflowSuggestion(value: unknown): WorkflowSuggestionItem 
     workflowName,
     workflowDescription,
     steps,
+    workflow: parseWorkflowDefinition(obj.workflow),
     hash: asString(obj.hash),
     approves: obj.approves === true,
     task: asString(obj.task),
@@ -2294,7 +2303,7 @@ function parseStepCheckNext(value: unknown): StepCheckNext | undefined {
   const rawKind = asString(obj.kind);
   if (rawKind.length === 0) return undefined;
   const kind: StepCheckNextKind =
-    rawKind === 'review' || rawKind === 'pick' || rawKind === 'start' || rawKind === 'wait' ||
+    rawKind === 'review' || rawKind === 'user' || rawKind === 'pick' || rawKind === 'start' || rawKind === 'wait' ||
     rawKind === 'person' || rawKind === 'end' || rawKind === 'retry' || rawKind === 'stuck'
       ? rawKind
       : 'unknown';

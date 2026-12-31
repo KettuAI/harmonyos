@@ -2,7 +2,8 @@
 // across every tab root whenever >=1 request awaits input across any paired computer,
 // ported 1:1 from Kettu for iOS RequestBar.swift and NeedParts.swift.
 
-import type { BotView, TaskStepSummary } from '@kettu/kit';
+import { taskRingStatesKey } from '@kettu/kit';
+import type { BotView } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { NeedItem } from '../state/RequestStore';
 import type { ThemePalette } from '../theme/Palette';
@@ -37,8 +38,7 @@ export struct NeedSourceMark {
   }
 
   private taskStatesKey(): string {
-    const steps: TaskStepSummary[] = this.item.task?.steps ?? [];
-    return steps.map((st: TaskStepSummary): string => st.state).join(',');
+    return taskRingStatesKey(this.item.task);
   }
 
   private botAvatarUrl(): string {

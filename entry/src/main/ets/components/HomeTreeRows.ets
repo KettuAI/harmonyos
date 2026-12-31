@@ -6,10 +6,12 @@ import { common } from '@kit.AbilityKit';
 import {
   computeStepDurationMs,
   effectiveSessionPinScope,
+  isTaskOver,
   latestStepNeed,
   latestStepRound,
   rawSessionIdOf,
   resumeCommandOf,
+  runFocus,
   startedTaskSteps,
   taskRingStatesKey,
   waitingOnBackgroundText,
@@ -123,10 +125,6 @@ function prColor(pr: PullRequestRef, palette: ThemePalette): string {
   return palette.ok;
 }
 
-function stepStatesKey(steps: TaskStepSummary[]): string {
-  return taskRingStatesKey(steps);
-}
-
 /** Compact fingerprint of a HomeNode so ForEach refreshes when host data updates while keeping fold state stable. */
 export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
   const childParts: string[] = [];
@@ -139,7 +137,7 @@ export function homeNodeKey(node: HomeNode, view?: TaskViewSummary): string {
   if (node.kind === 'task' && node.task !== undefined) {
     const t = node.task;
     const viewSig = view !== undefined ? `${view.rounds.length}:${view.needs.length}:${view.workflow !== undefined ? 1 : 0}` : '';
-    return `${node.id}|${t.updatedAt}|${t.status}|${t.unread ? 1 : 0}|${t.pinnedAt ?? 0}|${t.pinScope ?? ''}|${stepStatesKey(t.steps)}|${viewSig}|${childParts.join(',')}`;
+    return `${node.id}|${t.updatedAt}|${t.status}|${t.unread ? 1 : 0}|${t.pinnedAt ?? 0}|${t.pinScope ?? ''}|${taskRingStatesKey(t)}|${viewSig}|${childParts.join(',')}`;
   }
   const s = node.session;
   const subSig = node.subagents.map((sa: SessionSummary): string =>
@@ -179,7 +177,7 @@ function resolveChildState(
   }
   if (child.kind === 'step' && child.step !== undefined) {
     const step = child.step;
-    if (node.task?.status === 'cancelled') {
+    if (step.skipped === true || (node.task !== undefined && isTaskOver(node.task.status))) {
       if (step.state === 'done') {
         return { kind: 'done', tookMs: computeStepDurationMs(step, view) };
       }
@@ -582,7 +580,9 @@ export struct HomeTaskNodeCard {
     if (task.status !== 'running') {
       return formatClockTime(task.updatedAt, this.strings);
     }
-    const stepText = task.at !== undefined ? `${task.at}/${task.steps.length}` : '';
+    // The step its card in the conversation names; one that was left out does not count.
+    const focus = runFocus(task);
+    const stepText = focus.total > 0 ? `${focus.at}/${focus.total}` : '';
     if (!this.isHostConnected() || stepText.length === 0) {
       return stepText;
     }
@@ -624,7 +624,7 @@ export struct HomeTaskNodeCard {
           // Segmented progress ring mark with optional orange AskDot
           Stack({ alignContent: Alignment.TopEnd }) {
             TaskMark({
-              statesKey: stepStatesKey(this.task().steps),
+              statesKey: taskRingStatesKey(this.task()),
               ended: this.task().status === 'dropped' || this.task().status === 'cancelled',
               bubbleSize: PARENT_BUBBLE_SIZE,
               bubbleColor: this.palette.subtle,

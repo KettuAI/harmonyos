@@ -3,7 +3,6 @@
 // Pure ArkTS-strict TypeScript with zero Node/DOM globals.
 
 import type { PinScope } from './PinModels';
-import type { WorkflowSuggestionItem } from './ThreadRequestModels';
 import type { TaskKeptWorktree } from './WorktreeRemoval';
 
 export type TaskStatus = 'running' | 'done' | 'dropped' | 'cancelled' | 'unknown';
@@ -183,9 +182,27 @@ export interface TaskStepSummary {
   agentId?: string;
   sessionId?: string;
   startedAt?: number;
+  /** When its latest round started, for a step that ran more than once. */
+  roundStartedAt?: number;
   endedAt?: number;
   /** Present when the user holds this step (stopped it or spoke into it); omitted by older hosts. */
   heldByUser?: HeldByUser;
+  /** The user left this step out: the task passes through it. Omitted otherwise and by older hosts. */
+  skipped?: boolean;
+  /**
+   * Its agent was stopped before it handed anything in, as the task ended or the user left the step
+   * out: what it changed is kept. Only the computer can tell; omitted otherwise and by older hosts.
+   */
+  stoppedHalfway?: boolean;
+  /**
+   * It handed in its work and only waits for the user's review, or picks who does the next steps:
+   * it is done where the task ends early. Absent from older computers.
+   */
+  handedIn?: boolean;
+  /** What its latest finished round brought about, in one short line; absent without one. */
+  did?: string;
+  /** What it asked the user and waits for; absent otherwise and from older hosts. */
+  question?: string;
 }
 
 export interface TaskSummary {
@@ -215,6 +232,10 @@ export interface TaskSummary {
   createdAt: number;
   updatedAt: number;
   endedAt?: number;
+  /** The user ended it as done before its last step; omitted otherwise and by older hosts. */
+  endedEarly?: boolean;
+  /** What came out of a task that ended done, in one or two sentences; absent without any. */
+  result?: string;
   from?: TaskFromRef;
 }
 
@@ -296,6 +317,8 @@ export interface RoundView {
   sentBack?: SentBack;
   stuck?: RoundStuck;
   asking: boolean;
+  /** What it asked the user and waits for, with `asking` set; absent for a request its session shows. */
+  question?: string;
   /** Present when the user holds this round (stopped it or spoke into it); omitted by older hosts. */
   heldByUser?: HeldByUser;
   merge?: RoundMerge;
@@ -334,6 +357,8 @@ export interface TaskNeedSummary {
   blockedReason?: BlockedReason;
   stuckReason?: StuckReason;
   detail?: string;
+  /** What an asking step waits for an answer to; absent for a request its session shows. */
+  question?: string;
   conflicts?: string[];
   error?: string;
 }
@@ -378,6 +403,8 @@ export interface TaskDeliveryEntry {
   steps: number;
   durationMs: number;
   deliverables: TaskDeliverable[];
+  /** What came out of it, in one or two sentences; absent without any and from older hosts. */
+  result?: string;
   written?: TaskDeliveryWritten;
   publishAsked?: number;
 }
@@ -391,6 +418,8 @@ export interface TaskRoundSummary {
   startedAt?: number;
   endedAt?: number;
   asking: boolean;
+  /** What it asked the user and waits for, with `asking` set; absent for a request its session shows. */
+  question?: string;
   /** Present when the user holds this round (stopped it or spoke into it); omitted by older hosts. */
   heldByUser?: HeldByUser;
 }
@@ -769,9 +798,19 @@ function stripOptionalHostPrefix(id: string): string {
   return slash > 0 ? id.substring(slash + 1) : id;
 }
 
-/** Step states formatted for `TaskRing`, rendering user-held steps as quiet waiting segments. */
-export function taskRingStatesKey(steps: ReadonlyArray<TaskStepSummary>): string {
+/**
+ * The steps a task counts: without those the user left out, and of a task they ended early, as good
+ * as it is, the finished ones alone.
+ */
+export function keptTaskSteps(task: TaskSummary): TaskStepSummary[] {
+  return task.steps.filter((step: TaskStepSummary): boolean =>
+    step.skipped !== true && (task.endedEarly !== true || step.state === 'done'));
+}
+
+/** Step states formatted for `TaskRing`: held steps are quiet waiting segments. */
+export function taskRingStatesKey(task: TaskSummary | undefined): string {
   const parts: string[] = [];
+  const steps = task !== undefined ? keptTaskSteps(task) : [];
   for (let i = 0; i < steps.length; i++) {
     parts.push(steps[i].heldByUser !== undefined ? 'waiting' : steps[i].state);
   }
@@ -948,47 +987,6 @@ export function resolveStepHoldBarState(input: ResolveStepHoldBarInput): StepHol
     stepName: input.stepName,
     canReturnToOrigin: input.canReturnToOrigin,
   };
-}
-
-export type TaskDeliveryPresentation = 'hide' | 'stopped_inline' | 'full_card';
-
-export interface ResolveTaskDeliveryInput {
-  delivery: TaskDeliveryEntry;
-  /** Workflow suggestion cards belonging to the same conversation. */
-  suggestions: WorkflowSuggestionItem[];
-  /** Task IDs currently present in the host's task list (matching the same host). */
-  liveTaskIds: string[];
-  /**
-   * Optional workflow suggestion IDs actually anchored by entries in the conversation.
-   * When provided, a suggestion card only counts as shown if its ID is present here.
-   */
-  anchoredSuggestionIds?: string[];
-}
-
-/**
- * Pure decision function for how a `task_delivery` thread entry should render in a conversation.
- *
- * 1. Cancelled with no deliverables and no `written`, while the same conversation has a started
- *    workflow suggestion card for the same taskId and the task is still in the task list
- *    (so the inline "Workflow stopped" row is shown) -> `'hide'` (do not render, leave no gap).
- * 2. Cancelled with no deliverables and no `written`, without that live inline row -> `'stopped_inline'`
- *    (render using the same neutral gray "Workflow stopped" wording and stop icon as the inline row).
- * 3. Cancelled with deliverables or `written` -> `'full_card'`.
- * 4. `done` / `dropped` -> `'full_card'` unchanged.
- */
-export function resolveTaskDeliveryDisplay(input: ResolveTaskDeliveryInput): TaskDeliveryPresentation {
-  const delivery = input.delivery;
-  if (delivery.status !== 'cancelled') return 'full_card';
-  if (delivery.deliverables.length > 0 || delivery.written !== undefined) return 'full_card';
-  if (!input.liveTaskIds.includes(delivery.taskId)) return 'stopped_inline';
-  const hasShownSuggestion = input.suggestions.some((card: WorkflowSuggestionItem): boolean => {
-    if (card.answer.kind !== 'started' || card.answer.taskId !== delivery.taskId) return false;
-    if (input.anchoredSuggestionIds !== undefined && !input.anchoredSuggestionIds.includes(card.id)) {
-      return false;
-    }
-    return true;
-  });
-  return hasShownSuggestion ? 'hide' : 'stopped_inline';
 }
 
 /** Latest need recorded for a step in TaskView, suppressing cancelled workflows and held steps. */

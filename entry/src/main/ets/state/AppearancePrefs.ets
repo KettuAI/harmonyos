@@ -13,6 +13,7 @@ export const APPEARANCE_KEY_TEXT_SIZE_INDEX: string = 'textSizeIndex';
 export const APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM: string = 'textSizeFollowsSystem';
 export const APPEARANCE_KEY_REDUCE_MOTION: string = 'reduceMotion';
 export const APPEARANCE_KEY_HOME_FOLDS: string = 'homeFolds';
+export const APPEARANCE_KEY_WORKFLOW_CARD_FOLDS: string = 'workflowCardFolds';
 export const APPEARANCE_KEY_PLAN_LIMIT_DISPLAY: string = 'planLimitDisplayMode';
 export const APPEARANCE_KEY_RETURN_TO_SEND: string = 'returnToSend';
 export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
@@ -158,30 +159,37 @@ export function deleteAppearancePref(key: string): void {
   }
 }
 
-interface SavedFoldChoice {
+export interface SavedFoldChoice {
   key: string;
   open: boolean;
 }
 
-const MAX_SAVED_FOLDS: number = 400;
+export const MAX_SAVED_FOLDS: number = 400;
 
-export function loadHomeFolds(): Record<string, boolean> {
-  const raw = readString(APPEARANCE_KEY_HOME_FOLDS, '');
-  if (raw.length === 0) return {};
+function loadFolds(prefKey: string): SavedFoldChoice[] {
+  const raw = readString(prefKey, '');
+  if (raw.length === 0) return [];
   try {
     const parsed = JSON.parse(raw) as SavedFoldChoice[];
-    if (!Array.isArray(parsed)) return {};
-    const out: Record<string, boolean> = {};
+    if (!Array.isArray(parsed)) return [];
+    const out: SavedFoldChoice[] = [];
     for (let i = 0; i < parsed.length; i++) {
       const item = parsed[i];
       if (item !== null && typeof item === 'object' && typeof item.key === 'string' && typeof item.open === 'boolean') {
-        out[item.key] = item.open;
+        out.push({ key: item.key, open: item.open });
       }
     }
     return out;
   } catch {
-    return {};
+    return [];
   }
+}
+
+export function loadHomeFolds(): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  const saved = loadFolds(APPEARANCE_KEY_HOME_FOLDS);
+  for (let i = 0; i < saved.length; i++) out[saved[i].key] = saved[i].open;
+  return out;
 }
 
 export function writeHomeFolds(order: string[], map: Record<string, boolean>): void {
@@ -195,6 +203,15 @@ export function writeHomeFolds(order: string[], map: Record<string, boolean>): v
     }
   }
   writeAppearancePref(APPEARANCE_KEY_HOME_FOLDS, JSON.stringify(list));
+}
+
+/** How the user folded the workflow cards in their conversations, the last choice last. */
+export function loadWorkflowCardFolds(): SavedFoldChoice[] {
+  return loadFolds(APPEARANCE_KEY_WORKFLOW_CARD_FOLDS);
+}
+
+export function writeWorkflowCardFolds(folds: SavedFoldChoice[]): void {
+  writeAppearancePref(APPEARANCE_KEY_WORKFLOW_CARD_FOLDS, JSON.stringify(folds));
 }
 
 function readString(key: string, fallback: string): string {
