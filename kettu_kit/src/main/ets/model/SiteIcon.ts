@@ -3,6 +3,8 @@
 // internet hostnames under an ICANN public suffix are queried — never IPs, local domains,
 // userinfo URLs, or paths.
 
+import { addressRisk } from './AddressRisk';
+
 export const SITE_ICON_SIZE: number = 64;
 export const SITE_ICON_MAX_BYTES: number = 16 * 1024;
 export const SITE_ICON_KEPT_MS: number = 30 * 86_400_000;
@@ -236,9 +238,14 @@ export function siteIconCandidates(rawUrl: string): string[] {
   if (parsed === null || parsed.hasAuth) return [];
   const host = normalizeHost(parsed.host);
   if (host === null) return [];
+  return sitesOf(host);
+}
+
+/** A host's own name comes first, unless it seems to carry something. */
+function sitesOf(host: string): string[] {
   const registrable = registrableFromNormalized(host);
   if (registrable === null) return [];
-  return registrable === host ? [host] : [host, registrable];
+  return registrable === host || addressRisk(`https://${host}/`) !== null ? [registrable] : [host, registrable];
 }
 
 /** Primary candidate site host for a link, or null if disallowed. */
@@ -250,10 +257,7 @@ export function siteIconHost(rawUrl: string): string | null {
 /** Candidate hosts for a raw hostname (e.g. MCP server site field). */
 export function siteIconCandidatesForHost(rawHost: string): string[] {
   const host = normalizeHost(rawHost);
-  if (host === null) return [];
-  const registrable = registrableFromNormalized(host);
-  if (registrable === null) return [];
-  return registrable === host ? [host] : [host, registrable];
+  return host === null ? [] : sitesOf(host);
 }
 
 /** Builds Google's s2 favicon URL for a validated site host, or null if disallowed. */

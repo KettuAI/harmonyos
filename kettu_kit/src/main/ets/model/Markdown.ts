@@ -26,6 +26,8 @@ import { sanitizeSessionText } from './SessionSanitizer';
 import { ReplyCard } from './ReplyCard';
 import type { ReplyGalleryItem } from './ReplyCard';
 import type { ThreadRefPart } from './ThreadRefs';
+import { webPictureAt, webPictureHost } from './WebPicture';
+import type { WebPicture } from './WebPicture';
 
 export type MarkdownStyle = 'plain' | 'code' | 'strong' | 'emphasis' | 'strike' | 'link';
 export type MarkdownLinkKind = 'web' | 'mailto' | 'file' | 'image' | 'thread';
@@ -48,7 +50,7 @@ export interface MarkdownSpan {
 }
 
 export interface MarkdownBlock {
-  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule' | 'card_note' | 'card_on_computer' | 'card_gallery';
+  kind: 'paragraph' | 'heading' | 'list' | 'quote' | 'code' | 'table' | 'rule' | 'card_note' | 'card_on_computer' | 'card_gallery' | 'web_pictures';
   spans: MarkdownSpan[];
   marker?: string;
   level?: number;
@@ -69,6 +71,10 @@ export interface MarkdownBlock {
   galleryItems?: ReplyGalleryItem[];
   galleryNote?: string;
   galleryDone?: boolean;
+  /** Of a `web_pictures` block, one under another; its list fields say where it stands. */
+  pictures?: WebPicture[];
+  /** The pictures are part of a quote. */
+  quoted?: boolean;
   renderKey?: string;
 }
 
@@ -76,6 +82,8 @@ export interface ParseMarkdownOptions {
   streaming?: boolean;
   formulasBefore?: number;
   allowReplyCards?: boolean;
+  /** Draws the pictures on the web that have a line to themselves; otherwise they stay links. */
+  webPictures?: boolean;
 }
 
 const FENCE_RE = /^(\s*)(`{3,}|~{3,})\s*(.*)$/;
@@ -1040,6 +1048,11 @@ function computeBlockKey(block: MarkdownBlock, index: number): string {
       }
     }
   }
+  if (block.quoted === true) h = hashAppend(h, 'q1');
+  for (const picture of block.pictures ?? []) {
+    h = hashAppend(h, picture.address);
+    h = hashAppend(h, picture.alt);
+  }
   if (block.galleryTitle !== undefined) h = hashAppend(h, `gt:${block.galleryTitle}`);
   if (block.galleryNote !== undefined) h = hashAppend(h, `gn:${block.galleryNote}`);
   if (block.galleryDone !== undefined) h = hashAppend(h, block.galleryDone ? 'gd1' : 'gd0');
@@ -1053,6 +1066,148 @@ function computeBlockKey(block: MarkdownBlock, index: number): string {
     }
   }
   return `${index}:${block.kind}:${h.toString(36)}`;
+}
+
+// MARK: - Pictures on the web
+
+/** A part of a passage: words, or the pictures that have a line to themselves. */
+interface PassagePart {
+  spans: MarkdownSpan[];
+  pictures?: WebPicture[];
+}
+
+/** The picture a span draws when its line holds nothing else; null for any other. */
+function webPictureOf(span: MarkdownSpan): WebPicture | null {
+  if (span.image !== true || span.style !== 'link' || span.linkKind !== undefined || span.url === undefined) return null;
+  // One in an emphasis is part of a sentence.
+  if (span.bold === true || span.italic === true || span.strike === true) return null;
+  return webPictureAt(span.url, span.text === hostOfUrl(span.url) ? '' : span.text);
+}
+
+/** A passage cut at the lines that hold only pictures; null when it has none to draw. */
+function cutAtPictures(spans: MarkdownSpan[]): PassagePart[] | null {
+  if (!spans.some((span: MarkdownSpan): boolean => webPictureOf(span) !== null)) return null;
+  const parts: PassagePart[] = [];
+  let words: MarkdownSpan[] = [];
+  let line: MarkdownSpan[] = [];
+  let drawn = false;
+  const endWords = (): void => {
+    if (words.some((span: MarkdownSpan): boolean => span.text.trim().length > 0)) parts.push({ spans: words });
+    words = [];
+  };
+  const endLine = (): void => {
+    const said = line.filter((span: MarkdownSpan): boolean => span.text.trim().length > 0);
+    const pictures: WebPicture[] = [];
+    for (const span of said) {
+      const picture = webPictureOf(span);
+      if (picture !== null) pictures.push(picture);
+    }
+    if (said.length > 0 && pictures.length === said.length) {
+      drawn = true;
+      endWords();
+      const above = parts.length > 0 ? parts[parts.length - 1].pictures : undefined;
+      if (above !== undefined) above.push(...pictures);
+      else parts.push({ spans: [], pictures });
+    } else {
+      if (words.length > 0) pushMergedSpan(words, { text: '\n', style: 'plain' });
+      for (const span of line) pushMergedSpan(words, span);
+    }
+    line = [];
+  };
+  for (const span of spans) {
+    // A code span and a link that go over a line's end are one piece.
+    const texts = span.style === 'code' || span.style === 'link' ? [span.text] : span.text.split('\n');
+    texts.forEach((text: string, index: number): void => {
+      if (index > 0) endLine();
+      line.push({ ...span, text });
+    });
+  }
+  endLine();
+  endWords();
+  return drawn ? parts : null;
+}
+
+/**
+ * The blocks with the pictures on the web that have a line to themselves as blocks of their own, each
+ * where the reply has it; a table's come under it. Among words, in a heading and in an alert they stay
+ * links, so a badge does not push a sentence apart.
+ */
+function withWebPictures(blocks: MarkdownBlock[]): MarkdownBlock[] {
+  const out: MarkdownBlock[] = [];
+  for (const block of blocks) {
+    if (block.kind === 'table') {
+      out.push(block);
+      const pictures: WebPicture[] = [];
+      for (const row of block.rows ?? []) {
+        for (const cell of row) {
+          for (const part of cutAtPictures(cell) ?? []) pictures.push(...(part.pictures ?? []));
+        }
+      }
+      if (pictures.length > 0) {
+        const under: MarkdownBlock = { kind: 'web_pictures', spans: [], pictures };
+        if (block.listDepth !== undefined) under.listDepth = block.listDepth;
+        out.push(under);
+      }
+      continue;
+    }
+    const cuts = block.kind === 'paragraph' || block.kind === 'list' ||
+      (block.kind === 'quote' && block.alertKind === undefined);
+    const parts = cuts ? cutAtPictures(block.spans) : null;
+    if (parts === null) {
+      out.push(block);
+      continue;
+    }
+    let continued = block.continued === true;
+    for (const part of parts) {
+      const made: MarkdownBlock = { ...block, spans: part.spans };
+      if (block.kind !== 'paragraph' && continued) made.continued = true;
+      if (part.pictures === undefined) {
+        out.push(block.kind === 'paragraph' ? paragraphOf(part.spans, block.listDepth) : made);
+      } else {
+        if (block.kind === 'list' && !continued) {
+          // An item that begins with a picture says what it is beside its marker.
+          const first = part.pictures[0];
+          const name = first.alt.length > 0 ? first.alt : webPictureHost(first);
+          const item: MarkdownBlock = { ...made, spans: [{ text: name, style: 'plain' }] };
+          out.push(item);
+          part.pictures[0] = { address: first.address, alt: '' };
+          made.continued = true;
+        }
+        made.kind = 'web_pictures';
+        made.pictures = part.pictures;
+        if (block.kind === 'quote') made.quoted = true;
+        out.push(made);
+      }
+      continued = true;
+    }
+  }
+  return out;
+}
+
+/** The addresses of the pictures on the web that blocks show, in order. */
+export function webPictureAddresses(blocks: MarkdownBlock[]): string[] {
+  const out: string[] = [];
+  for (const block of blocks) {
+    for (const picture of block.pictures ?? []) out.push(picture.address);
+  }
+  return out;
+}
+
+/** A paragraph, marked when it holds nothing but pictures of the computer's. */
+function paragraphOf(spans: MarkdownSpan[], listDepth?: number): MarkdownBlock {
+  let hasLocalImage = false;
+  let onlyLocalImages = true;
+  for (const span of spans) {
+    if (span.image === true && span.linkKind === 'image') {
+      hasLocalImage = true;
+    } else if (span.text.trim().length > 0) {
+      onlyLocalImages = false;
+    }
+  }
+  const block: MarkdownBlock = { kind: 'paragraph', spans };
+  if (hasLocalImage && onlyLocalImages) block.mediaOnly = true;
+  if (listDepth !== undefined) block.listDepth = listDepth;
+  return block;
 }
 
 interface ActiveListContext {
@@ -1072,7 +1227,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
   const lines = extracted.lines;
   const refs = extracted.refs;
 
-  const blocks: MarkdownBlock[] = [];
+  let blocks: MarkdownBlock[] = [];
   const paragraph: string[] = [];
   const listStack: ActiveListContext[] = [];
   let activeList: ActiveListContext | undefined;
@@ -1094,20 +1249,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
     const cleaned = sanitizeBlockLines(paragraph, atEnd);
     paragraph.length = 0;
     if (cleaned.length === 0) return;
-    const spans = parseSpans(cleaned.join('\n'), refs);
-    let hasLocalImage = false;
-    let onlyLocalImages = spans.length > 0;
-    for (let s = 0; s < spans.length; s++) {
-      const sp = spans[s];
-      if (sp.image === true && sp.linkKind === 'image') {
-        hasLocalImage = true;
-      } else if (sp.text.trim().length > 0) {
-        onlyLocalImages = false;
-      }
-    }
-    const paraBlock: MarkdownBlock = { kind: 'paragraph', spans };
-    if (hasLocalImage && onlyLocalImages) paraBlock.mediaOnly = true;
-    blocks.push(paraBlock);
+    blocks.push(paragraphOf(parseSpans(cleaned.join('\n'), refs)));
   };
 
   for (let index = 0; index < lines.length; index++) {
@@ -1373,6 +1515,7 @@ export function parseMarkdown(value: string, options?: ParseMarkdownOptions): Ma
   }
 
   flush(true);
+  if (options?.webPictures === true) blocks = withWebPictures(blocks);
 
   for (let i = 0; i < blocks.length; i++) {
     blocks[i].renderKey = computeBlockKey(blocks[i], i);

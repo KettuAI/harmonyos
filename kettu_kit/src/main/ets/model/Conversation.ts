@@ -218,7 +218,11 @@ export class ConversationRows {
             const prevPart = cached?.parts[index];
             const markdown = (!isLastStreaming && prevPart?.text === chunk && prevPart.streaming === false)
               ? prevPart.markdown
-              : parseMarkdown(chunk, { streaming: isLastStreaming, formulasBefore: formulaCount });
+              : parseMarkdown(chunk, {
+                streaming: isLastStreaming,
+                formulasBefore: formulaCount,
+                webPictures: true,
+              });
             for (let b = 0; b < markdown.length; b++) {
               if (markdown[b].equationNumber !== undefined) {
                 formulaCount = Math.max(formulaCount, markdown[b].equationNumber ?? 0);

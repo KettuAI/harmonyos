@@ -36,6 +36,7 @@ import type {
   ThreadRefTarget,
   WorkflowPlace,
   WorkflowPlacement,
+  WebPicture,
   WorkflowSuggestionItem,
 } from '@kettu/kit';
 import {
@@ -91,6 +92,7 @@ import { ownAnswers } from '../state/HostSessions';
 import { sessionWorktreeQuestion } from '../state/WorktreeQuestions';
 import { ThreadRefDirectory } from '../state/ThreadRefDirectory';
 import { scrollOffsetToShowField } from '../state/ThreadFieldScroll';
+import { webPictureItem } from '../state/WebPictures';
 import { usageLimitsBarName } from '../state/UsageLimitsFormat';
 import { usageLimitsForAgent, usageLimitsHolding, usageLimitsTightest } from '../state/UsageLimitsModel';
 import type { UsageLimitsCardWindow, UsageLimitsWindow } from '../state/UsageLimitsModel';
@@ -785,6 +787,7 @@ export struct SessionDetailPage {
       this.openSheet('threadRef');
     };
     this.resetScroll();
+    this.syncWebPictures();
     this.store.ensureSessionLimits?.(this.sessionId);
     this.store.refreshSwarmMemberAsks(this.sessionId);
     if (this.isSubAgentSession()) {
@@ -802,10 +805,20 @@ export struct SessionDetailPage {
     this.syncDockPlace();
     this.ensureRelevantTaskViewLoaded();
     if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.syncWebPictures();
     this.cardsPause.showCards(waitingOpenRequests(
       this.store.activeThread.entries,
       this.store.workflowSuggestionsFor(this.sessionId),
     ).map((r: OpenRequest): AskedRequest => askedRequestOf(this.sessionId, r)));
+  }
+
+  private syncWebPictures(): void {
+    if (this.store.activeThread.sessionId !== this.sessionId) return;
+    this.store.webPicturesFor(this.sessionId).sync(
+      this.store.conversation,
+      this.store.readySession === this.sessionId && this.store.activeHost?.connection !== 'offline',
+      this.store.showsRiskyPictures,
+    );
   }
 
   /** Before the change is drawn, so that the dock learns how it came up. */
@@ -2207,6 +2220,13 @@ export struct SessionDetailPage {
           });
         }
       }
+      if (e.kind === 'assistant') {
+        const pictures = this.store.webPicturesFor(this.sessionId);
+        for (const picture of pictures.savedIn(e.id)) {
+          const saved = pictures.stateOf(picture.address);
+          if (saved !== undefined) out.push(webPictureItem(this.sessionId, picture, saved));
+        }
+      }
       if ((e.kind === 'assistant' || e.kind === 'user' || e.kind === 'session_message') && e.text && e.text.length > 0) {
         const hostId = this.resolvedHostId();
         const refs = extractMediaReferencesFromMarkdown(e.text, projectPath);
@@ -2244,6 +2264,11 @@ export struct SessionDetailPage {
     this.mediaViewerItems = list;
     this.mediaViewerInitialKey = tapped.sourceKey;
     this.openSheet('media');
+  }
+
+  private openWebPicture(picture: WebPicture, copy: string): void {
+    const saved = this.store.webPicturesFor(this.sessionId).stateOf(picture.address);
+    if (saved !== undefined) this.openMediaItem(webPictureItem(this.sessionId, picture, saved, copy));
   }
 
   private openGalleryImage(rawPath: string): void {
@@ -2391,12 +2416,15 @@ export struct SessionDetailPage {
     return answer?.kind === 'started' ? workflowPlaceOf(this.workflowPlacement(), answer.taskId ?? '') : undefined;
   }
 
-  /** A card that changed its height above what the user reads moves the text on screen by nothing. */
-  private keepReadingPlace(bottomBefore: number, grew: number): void {
+  /**
+   * What changed its height above what the user reads moves the text on screen by nothing. `edge` is the
+   * bottom of a card, and the top of a picture, since what is below it is read while it comes.
+   */
+  private keepReadingPlace(edge: number, grew: number): void {
     if (this.followReplies || this.searching || this.touchActive) return;
     const context = this.getUIContext();
     const viewport = context.getComponentUtils().getRectangleById(`transcript:${encodeURIComponent(this.sessionId)}`);
-    if (bottomBefore <= context.px2vp(viewport.windowOffset.y)) this.scroller.scrollBy(0, grew);
+    if (edge <= context.px2vp(viewport.windowOffset.y)) this.scroller.scrollBy(0, grew);
   }
 
   private isStoreBackedRow(row: ConversationRow): boolean {
@@ -2690,6 +2718,9 @@ export struct SessionDetailPage {
                       this.sessionId,
                     ),
                     threadRefs: this.threadRefs,
+                    webPictures: this.store.webPicturesFor(this.sessionId),
+                    onOpenWebPicture: (picture: WebPicture, copy: string): void => this.openWebPicture(picture, copy),
+                    onWebPictureResized: (top: number, grew: number): void => this.keepReadingPlace(top, grew),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenPullRequestUrl: (url: string): void => {
                       this.activePrUrl = url;
