@@ -117,6 +117,20 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.33',
+    date: '2026-12',
+    itemsEn: [
+      'Show running workflows as collapsible cards inside their conversation with inline answers, step skipping, and "Good as it is" early finish (#250, #531, #568, #579).',
+      'Move Bot upload and theme import file reads off the UI thread (#430).',
+      'Keep literal choice card options intact without splitting at colons (#566, #567).',
+    ],
+    itemsZh: [
+      '在发起对话中以可折叠卡片展示工作流进度，支持卡片内直接回复提问、跳过步骤及「到这里就好」提前结束（#250、#531、#568、#579）。',
+      '将 Bot 上传与主题导入的文件读取移出 UI 主线程，减少界面卡顿（#430）。',
+      '保留选择卡片的字面选项文案，不再按冒号错误拆分（#566、#567）。',
+    ],
+  },
+  {
     version: '0.1.32',
     date: '2026-12',
     itemsEn: [
