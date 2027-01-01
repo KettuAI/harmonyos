@@ -51,7 +51,6 @@ import type {
   SessionStatus,
   SessionSummary,
   SessionThread,
-  StepHoldBarKind,
   SuggestionHoldToken,
 } from '@kettu/kit';
 import type { ActiveDraft } from '../state/AppStore';
@@ -80,6 +79,7 @@ import { ModelNameLine, OnlineMark } from './ComposerParts';
 import { ProjectIconMark } from './ProjectIconMark';
 import { ComposerQueue } from './ComposerQueue';
 import { StepHoldRow } from './StepHoldRow';
+import type { StepRowKind } from './StepHoldRow';
 import { ConnectionMark } from './ConnectionMark';
 import { ContextPie, LimitRing } from './ContextMarks';
 import { KettuIcon } from './KettuIcon';
@@ -150,10 +150,17 @@ export struct ComposerBar {
   @Prop officialDisabled: boolean = false;
   @Prop hasUsableProvider: boolean = false;
   @Prop reduceMotion: boolean = false;
-  @Prop stepHoldKind: StepHoldBarKind | '' = '';
+  /** What an empty field says instead of its own words, while the agent can do more than reply. */
+  @Prop hint: string = '';
+  /** A workflow this conversation started runs: no next message is suggested meanwhile. */
+  @Prop runsWorkflow: boolean = false;
+  @Prop stepHoldKind: StepRowKind | '' = '';
   @Prop stepHoldStepName: string = '';
   @Prop stepHoldCanReturn: boolean = false;
   @Prop stepHoldBusy: boolean = false;
+  @Prop stepHoldCanSkip: boolean = false;
+  @Prop stepHoldCanUndo: boolean = false;
+  @Prop stepHoldNextName: string = '';
   @State submitting: boolean = false;
   @State editorFocused: boolean = false;
   @State suggestionRevision: number = 0;
@@ -186,6 +193,9 @@ export struct ComposerBar {
   onStepKeepGoing: () => void = () => {};
   onStepStopWorkflow: () => void = () => {};
   onStepReturnToOrigin: () => void = () => {};
+  onStepSkip: () => void = () => {};
+  onStepUndoSkip: () => void = () => {};
+  onStepOpenNext: () => void = () => {};
   @Prop suppressLimitTab: boolean = false;
   @State private summarizeBeforeColdSend: boolean = false;
   onCompactBeforeSend: () => Promise<void> = async () => {};
@@ -273,6 +283,7 @@ export struct ComposerBar {
       hasLimitReached: this.limitReached,
       isSwitchingAgent: this.switchingToAgentId.length > 0,
       isRewound: this.thread.rewound !== undefined,
+      hasRunningTask: this.runsWorkflow,
       hasDraftText: this.draft.text.length > 0,
       hasAttachments: this.items.length > 0 || this.draft.refs.length > 0,
       isPickerOpen: this.openCard !== 'none',
@@ -484,7 +495,7 @@ export struct ComposerBar {
     if (this.rawSuggestion() !== undefined) return '';
     if (this.status() === 'starting') return copy.starting.replace('{agent}', this.session.agentName);
     if (waitingPermission(this.thread.entries)) return copy.answerInstead.replace('{agent}', this.session.agentName);
-    return copy.reply;
+    return this.hint.length > 0 ? this.hint : copy.reply;
   }
 
   private async submit(): Promise<void> {
@@ -926,10 +937,13 @@ export struct ComposerBar {
       if (this.stepHoldKind !== '') {
         Column() {
           StepHoldRow({
-            kind: this.stepHoldKind as StepHoldBarKind,
+            kind: this.stepHoldKind as StepRowKind,
             stepName: this.stepHoldStepName,
             canReturnToOrigin: this.stepHoldCanReturn,
             busy: this.stepHoldBusy,
+            canSkip: this.stepHoldCanSkip,
+            canUndo: this.stepHoldCanUndo,
+            nextStepName: this.stepHoldNextName,
             online: this.online,
             palette: this.palette,
             lang: this.strings.language,
@@ -937,6 +951,9 @@ export struct ComposerBar {
             onKeepGoing: (): void => this.onStepKeepGoing(),
             onStopWorkflow: (): void => this.onStepStopWorkflow(),
             onReturnToOrigin: (): void => this.onStepReturnToOrigin(),
+            onSkip: (): void => this.onStepSkip(),
+            onUndoSkip: (): void => this.onStepUndoSkip(),
+            onOpenNext: (): void => this.onStepOpenNext(),
           });
         }
         .width('100%')

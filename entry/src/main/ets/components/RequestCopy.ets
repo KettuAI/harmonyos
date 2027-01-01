@@ -14,8 +14,9 @@ import {
   mcpChangeTurnsOn,
   permissionHeadline,
   projectMcpIsWhole,
+  stepQuestion,
 } from '@kettu/kit';
-import type { OpenRequest, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
+import type { OpenRequest, TaskSummary, TaskViewSummary, WorkflowSuggestionItem } from '@kettu/kit';
 import type { NeedItem, PendingSessionAskState } from '../state/RequestStore';
 import type { AppLanguage } from '../theme/Strings';
 import { botStrings } from '../theme/BotStrings';
@@ -221,6 +222,15 @@ export function openRequestHeadline(
   }
 }
 
+/** What the first step of a task that waits for a reply asks; empty from older computers. */
+function askedInTask(task: TaskSummary, view: TaskViewSummary | undefined): string {
+  for (let i = 0; i < task.steps.length; i++) {
+    const question = task.steps[i].state === 'needs_you' ? stepQuestion(task.steps[i], view) : undefined;
+    if (question !== undefined) return question;
+  }
+  return '';
+}
+
 /** One-line summary shown in RequestBar or a waiting session row. */
 export function needItemSummary(
   item: NeedItem,
@@ -232,6 +242,8 @@ export function needItemSummary(
   if (item.kind === 'task' && item.task !== undefined) {
     const actionable = taskView !== undefined ? actionableTaskNeeds(taskView) : [];
     const primaryNeed = actionable.length > 0 ? actionable[0] : undefined;
+    const question = primaryNeed === undefined || primaryNeed.kind === 'asking' ? askedInTask(item.task, taskView) : '';
+    if (question.length > 0) return question;
     if (primaryNeed?.kind === 'review') {
       return lang === 'zh-CN' ? '等待审查通过' : 'Ready for your review';
     }

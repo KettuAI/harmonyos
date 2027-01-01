@@ -104,6 +104,14 @@ export interface PlanProgress {
   lastCompleted?: PlanProgressStep;
 }
 
+/** The tool call a session's main thread runs now, as its summary carries it. */
+export interface SessionActivity {
+  toolKind: ToolKind;
+  title: string;
+  /** Its key argument: a command's first line, a file's path, a search's words or an address. */
+  detail?: string;
+}
+
 export interface LastTurnLimit {
   window: string;
   label: string;
@@ -398,6 +406,8 @@ export interface SessionSummary {
   /** A restart, an update or a crash cut its running turn off. */
   interrupted?: boolean;
   plan?: PlanProgress;
+  /** The tool its running turn calls now; absent while none runs and from older hosts. */
+  activity?: SessionActivity;
   bot?: BotSessionRef;
   archivedAt?: number;
   mcpChanged?: string[];
@@ -809,6 +819,8 @@ export interface ThreadEntry {
   remoteDelegation?: RemoteDelegationEntry;
   fileAccess?: FileAccessEntry;
   workflowSuggestionId?: string;
+  /** The call wrote a workflow for a suggestion to follow, whose card then stands for it. */
+  workflowDraft?: boolean;
   botDispatch?: BotDispatchEntry;
   botHandoff?: BotHandoffEntry;
   botChange?: BotChangeEntry;

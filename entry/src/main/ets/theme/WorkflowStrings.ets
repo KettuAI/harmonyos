@@ -62,13 +62,6 @@ export interface WorkflowCopy {
   holdWorkflowStoppedPrompt: string;
   holdKeepGoing: string;
   holdBackToOrigin: string;
-  originWorkflowTitle: string;
-  originWorkflowStoppedTitle: string;
-  originRunningDetail: string;
-  originHeldDetail: string;
-  originFinishedSteps: string;
-  originNoStepsFinished: string;
-  originViewChanges: string;
   saveWorkflow: string;
   publishWorkflow: string;
   workflowSaved: string;
@@ -109,10 +102,6 @@ export interface WorkflowCopy {
   deliverableFile: string;
   deliverableLink: string;
   deliveryOpenTask: string;
-  deliverySaveWorkflow: string;
-  deliveryCompleted: string;
-  deliveryCancelled: string;
-  deliveryDropped: string;
   // Task document screen
   documentCompare: string;
   documentVersionLabel: string;
@@ -276,13 +265,6 @@ const EN_WORKFLOW: WorkflowCopy = {
   holdWorkflowStoppedPrompt: 'Workflow stopped',
   holdKeepGoing: 'Keep going',
   holdBackToOrigin: 'Back to the conversation',
-  originWorkflowTitle: 'Workflow',
-  originWorkflowStoppedTitle: 'Workflow stopped',
-  originRunningDetail: 'On step {n} of {total}: {step}',
-  originHeldDetail: 'Step {n}, “{step}”, has stopped',
-  originFinishedSteps: 'Finished {steps}',
-  originNoStepsFinished: 'No steps finished',
-  originViewChanges: 'View changes',
   saveWorkflow: 'Save workflow',
   publishWorkflow: 'Publish workflow',
   workflowSaved: 'Saved to your workflows',
@@ -320,10 +302,6 @@ const EN_WORKFLOW: WorkflowCopy = {
   deliverableFile: 'File',
   deliverableLink: 'Link',
   deliveryOpenTask: 'Open task',
-  deliverySaveWorkflow: 'Save workflow',
-  deliveryCompleted: 'Task completed',
-  deliveryCancelled: 'Workflow stopped',
-  deliveryDropped: 'Task dropped',
   documentCompare: 'Compare',
   documentVersionLabel: 'v',
   documentCommentsTitle: 'Comments',
@@ -480,13 +458,6 @@ const ZH_WORKFLOW: WorkflowCopy = {
   holdWorkflowStoppedPrompt: '工作流已停止',
   holdKeepGoing: '接着做',
   holdBackToOrigin: '回到原来的对话',
-  originWorkflowTitle: '工作流',
-  originWorkflowStoppedTitle: '工作流已停止',
-  originRunningDetail: '正在做第 {n} 步，共 {total} 步：{step}',
-  originHeldDetail: '第 {n} 步「{step}」已停下',
-  originFinishedSteps: '做完了{steps}',
-  originNoStepsFinished: '还没有完成步骤',
-  originViewChanges: '看改动',
   saveWorkflow: '保存工作流',
   publishWorkflow: '发布工作流',
   workflowSaved: '已保存到你的工作流',
@@ -524,10 +495,6 @@ const ZH_WORKFLOW: WorkflowCopy = {
   deliverableFile: '文件',
   deliverableLink: '链接',
   deliveryOpenTask: '打开任务',
-  deliverySaveWorkflow: '保存工作流',
-  deliveryCompleted: '任务已完成',
-  deliveryCancelled: '工作流已停止',
-  deliveryDropped: '任务已放弃',
   documentCompare: '对比版本',
   documentVersionLabel: 'v',
   documentCommentsTitle: '评论',
@@ -795,17 +762,6 @@ export function stuckReasonText(reason: StuckReason | undefined, detail: string 
   }
   if (extra.length > 0) return extra;
   return workflowCopy(lang).stuckDetail;
-}
-
-export function formatWorkflowStepList(names: string[], lang: AppLanguage): string {
-  if (names.length === 0) return '';
-  if (names.length === 1) return names[0];
-  if (lang === 'zh-CN') {
-    if (names.length === 2) return `${names[0]}和${names[1]}`;
-    return `${names.slice(0, names.length - 1).join('、')}和${names[names.length - 1]}`;
-  }
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, names.length - 1).join(', ')} and ${names[names.length - 1]}`;
 }
 
 export interface WorkflowStopPrompt {

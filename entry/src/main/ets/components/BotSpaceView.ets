@@ -15,7 +15,7 @@ import type {
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import { friendlyErrorWords } from '../state/ErrorWords';
-import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
+import { attachmentName, pickAttachments, readFileBytes } from '../state/AttachmentPicker';
 import { formatBotCount } from '../state/BotCountText';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
@@ -47,6 +47,8 @@ export struct BotSpaceView {
   @State loadError: string = '';
   @State uploading: boolean = false;
   @State cleaning: boolean = false;
+  private pickingFile: boolean = false;
+  private alive: boolean = true;
   @State searchQuery: string = '';
   @State activeFilter: SpaceFilterKind = 'all';
 
@@ -58,7 +60,12 @@ export struct BotSpaceView {
   @State previewSourceMode: boolean = false;
 
   aboutToAppear(): void {
+    this.alive = true;
     void this.reloadSpace();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
   }
 
   onExternalUploadTrigger(): void {
@@ -110,32 +117,48 @@ export struct BotSpaceView {
   }
 
   private async uploadFile(): Promise<void> {
-    if (!this.hostOnline() || this.uploading) return;
+    if (!this.hostOnline() || this.pickingFile || this.uploading) return;
+    const hostId: string = this.hostId;
+    const botId: string = this.bot.id;
+    const maxBytes = 8 * 1024 * 1024;
+    this.pickingFile = true;
+    let startedUpload = false;
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const uris = await pickAttachments('files', 1, ctx);
-      if (uris.length === 0) return;
+      this.pickingFile = false;
+      if (uris.length === 0 || !this.alive) return;
       const uri = uris[0];
       const name = attachmentName(uri);
       this.uploading = true;
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      startedUpload = true;
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       let bytes = new Uint8Array(0);
       try {
-        const stat = fileIo.statSync(file.fd);
-        const cap = Math.min(stat.size, 8 * 1024 * 1024);
-        const buf = new ArrayBuffer(cap);
-        const readLen = fileIo.readSync(file.fd, buf);
-        bytes = new Uint8Array(buf, 0, readLen);
+        const stat: fileIo.Stat = await fileIo.stat(file.fd);
+        const cap = Math.min(stat.size, maxBytes);
+        const read = await readFileBytes(file.fd, cap, maxBytes, {
+          checkEof: stat.size < maxBytes,
+        });
+        if (read === null) return;
+        bytes = read;
       } finally {
-        fileIo.closeSync(file);
+        try {
+          await fileIo.close(file);
+        } catch {}
       }
-      await this.store.botSpaceAdd(this.hostId, this.bot.id, name, bytes);
+      await this.store.botSpaceAdd(hostId, botId, name, bytes);
       this.store.showToast(botV2Strings(this.lang).uploadedFileToast.replace('{name}', name), '', undefined, 'upload');
-      await this.reloadSpace();
+      if (this.alive && this.hostId === hostId && this.bot.id === botId) {
+        await this.reloadSpace();
+      }
     } catch (error) {
       this.store.showToast(friendlyErrorWords(error, this.lang), '', undefined, 'alert');
     } finally {
-      this.uploading = false;
+      this.pickingFile = false;
+      if (startedUpload && this.alive) {
+        this.uploading = false;
+      }
     }
   }
 

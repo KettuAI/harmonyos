@@ -7,6 +7,7 @@ import { stripBotContextPreamble } from './SessionSanitizer';
 import { FILE_ACCESS_TOOL, isKettuDividerEvent, isKettuInlineEvent } from './ThreadRequestModels';
 import { allowsTurnClosingItems, collectTurnFileChanges } from './TurnSettlement';
 import type { TurnRunState } from './TurnSettlement';
+import { workflowCardsLast } from './WorkflowRun';
 
 export interface ConversationRow {
   id: string;
@@ -251,7 +252,7 @@ export class ConversationRows {
   build(entries: ThreadEntry[], lastTurnRunState: TurnRunState = 'idle'): ConversationRow[] {
     const rows: ConversationRow[] = [];
     const replies = new Map<string, ParsedReply>();
-    const turns = this.splitTurns(entries);
+    const turns = this.splitTurns(workflowCardsLast(entries));
     for (let t = 0; t < turns.length; t++) {
       const state: TurnRunState = t === turns.length - 1 ? lastTurnRunState : 'idle';
       const turnRows = this.buildTurnRows(turns[t], state, replies);

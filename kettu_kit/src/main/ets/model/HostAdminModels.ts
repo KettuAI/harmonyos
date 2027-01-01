@@ -9,6 +9,7 @@ import type { RelayGroup, RelayRoutingMode } from '../protocol/ProtocolTypes';
 import { parseHttpOrigin, RELAY_URL, trustedRelay } from '../protocol/Relay';
 import { isValidPin, pinnedTarget } from '../protocol/RelayPin';
 import type { PluginSetting } from './BotModelsV2';
+import { hostIsSince } from './HostVersion';
 import type { ComputerUseAllowedApp } from './ComputerUseState';
 import type { PluginMemoryBackendDecl } from './MemoryModels';
 import type { RemoteInboxSettings } from './RemoteFilesSyncModels';
@@ -954,18 +955,7 @@ export function hostSupportsAgyAutoCompact(
   if (agents !== undefined && agents['antigravity']?.autoCompactThreshold !== undefined) {
     return true;
   }
-  const trimmed = (hostVersion ?? '').trim().replace(/^[vV]/, '');
-  if (trimmed.length === 0) return true;
-  if (trimmed === '0.0.0' || trimmed.startsWith('0.0.0-')) return true;
-  const match = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/.exec(trimmed);
-  if (match === null) return true;
-  const major = Number(match[1]);
-  const minor = Number(match[2]);
-  const patch = Number(match[3]);
-  if (major !== 0) return major > 0;
-  if (minor !== 1) return minor > 1;
-  if (patch !== 109) return patch > 109;
-  return (match[4] ?? '').length === 0;
+  return hostIsSince(hostVersion, AGY_AUTO_COMPACT_SINCE);
 }
 
 // ---------------------------------------------------------------------------

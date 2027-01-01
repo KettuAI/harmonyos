@@ -46,7 +46,7 @@ import type {
   ThemeToggleOption,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
-import { attachmentName, pickAttachments } from '../state/AttachmentPicker';
+import { attachmentName, pickAttachments, readFileBytes } from '../state/AttachmentPicker';
 import { formatBytes } from '../state/DeviceCache';
 import {
   BrokenThemeNotice,
@@ -1034,6 +1034,7 @@ export struct InstalledThemesSection {
   @State private importJsonText: string = '';
   @State private importZipBase64: string = '';
   @State private importZipBytes: number = 0;
+  @State private pickingFile: boolean = false;
   @State private importBusy: boolean = false;
   @State private importError: string = '';
 
@@ -1046,10 +1047,16 @@ export struct InstalledThemesSection {
   // Remove confirmation sheet (protected surface)
   @State private removeTarget: InstalledTheme | null = null;
   @State private removeSheetOpen: boolean = false;
+  private alive: boolean = true;
 
   aboutToAppear(): void {
+    this.alive = true;
     themeStore.initialize();
     this.syncMirror();
+  }
+
+  aboutToDisappear(): void {
+    this.alive = false;
   }
 
   private syncMirror(): void {
@@ -1287,53 +1294,65 @@ export struct InstalledThemesSection {
   }
 
   private async pickThemeFile(): Promise<void> {
+    if (this.pickingFile || this.importBusy) return;
+    this.pickingFile = true;
     this.importError = '';
     try {
       const ctx = this.getUIContext().getHostContext() as common.UIAbilityContext;
       const uris = await pickAttachments('files', 1, ctx);
-      if (uris.length === 0) return;
+      if (uris.length === 0 || !this.alive || !this.importSheetOpen) return;
       const uri = uris[0];
       const name = attachmentName(uri);
       const lower = name.toLowerCase();
-      const file = fileIo.openSync(uri, fileIo.OpenMode.READ_ONLY);
+      const file: fileIo.File = await fileIo.open(uri, fileIo.OpenMode.READ_ONLY);
       try {
-        const stat = fileIo.statSync(file.fd);
+        if (!this.alive || !this.importSheetOpen) return;
+        const stat: fileIo.Stat = await fileIo.stat(file.fd);
+        if (!this.alive || !this.importSheetOpen) return;
+        const stillOpen = (): boolean => this.alive && this.importSheetOpen;
         if (lower.endsWith('.zip')) {
-          if (stat.size > THEME_PACKAGE_MAX_BYTES) {
-            this.importError = 'Theme package exceeds the 20 MB limit.';
-            return;
-          }
-          const buf = new ArrayBuffer(stat.size);
-          const len = fileIo.readSync(file.fd, buf);
-          const bytes = new Uint8Array(buf, 0, len);
+          const bytes = await readFileBytes(file.fd, stat.size, THEME_PACKAGE_MAX_BYTES, {
+            limitMessage: 'Theme package exceeds the 20 MB limit.',
+            checkEof: true,
+            shouldContinue: stillOpen,
+          });
+          if (bytes === null || !stillOpen()) return;
           this.importFileName = name;
           this.importZipBase64 = encodeBase64(bytes);
-          this.importZipBytes = len;
+          this.importZipBytes = bytes.byteLength;
           this.importJsonText = '';
         } else {
-          if (stat.size > KETTU_THEME_MAX_BYTES) {
-            this.importError = 'Theme JSON file exceeds the 128 KB limit.';
-            return;
-          }
-          const buf = new ArrayBuffer(stat.size);
-          const len = fileIo.readSync(file.fd, buf);
+          const bytes = await readFileBytes(file.fd, stat.size, KETTU_THEME_MAX_BYTES, {
+            limitMessage: 'Theme JSON file exceeds the 128 KB limit.',
+            checkEof: true,
+            shouldContinue: stillOpen,
+          });
+          if (bytes === null || !stillOpen()) return;
           const decoder = util.TextDecoder.create('utf-8');
-          const text = decoder.decodeToString(new Uint8Array(buf, 0, len));
+          const text = decoder.decodeToString(bytes);
           this.importFileName = name.length > 0 ? name : 'custom-theme.json';
           this.importJsonText = text;
           this.importZipBase64 = '';
           this.importZipBytes = 0;
         }
       } finally {
-        fileIo.closeSync(file);
+        try {
+          await fileIo.close(file);
+        } catch {}
       }
     } catch (err) {
-      this.importError = err instanceof Error ? err.message : String(err);
+      if (this.alive && this.importSheetOpen) {
+        this.importError = err instanceof Error ? err.message : String(err);
+      }
+    } finally {
+      if (this.alive) {
+        this.pickingFile = false;
+      }
     }
   }
 
   private async submitImport(): Promise<void> {
-    if (this.importBusy) return;
+    if (this.pickingFile || this.importBusy) return;
     this.importError = '';
     this.importBusy = true;
     try {
@@ -1658,6 +1677,7 @@ export struct InstalledThemesSection {
       .height(42)
       .borderRadius(12)
       .backgroundColor(this.palette.controlTint)
+      .enabled(!this.pickingFile && !this.importBusy)
       .onClick((): void => { void this.pickThemeFile(); });
 
       if (this.importZipBase64.length > 0) {
@@ -1681,6 +1701,7 @@ export struct InstalledThemesSection {
         })
           .width('100%')
           .height(150)
+          .enabled(!this.pickingFile && !this.importBusy)
           .fontSize(scaledFont(12.5, this.textSizeIndex))
           .fontFamily(MONO_FONT_FAMILY)
           .fontColor(this.palette.ink)
@@ -1717,7 +1738,8 @@ export struct InstalledThemesSection {
           .fontWeight(FontWeight.Medium)
           .fontColor(this.palette.onFill)
           .backgroundColor(this.palette.control)
-          .enabled(!this.importBusy && (this.importZipBase64.length > 0 || this.importJsonText.trim().length > 0))
+          .enabled(!this.pickingFile && !this.importBusy &&
+            (this.importZipBase64.length > 0 || this.importJsonText.trim().length > 0))
           .onClick((): void => { void this.submitImport(); });
       }
       .width('100%');
@@ -2162,6 +2184,7 @@ export struct InstalledThemesSection {
           .borderRadius(14)
           .backgroundColor(this.palette.card)
           .border({ width: 0.5, color: this.palette.line })
+          .enabled(!this.pickingFile && !this.importBusy)
           .onClick((): void => {
             this.importError = '';
             this.importZipBase64 = '';

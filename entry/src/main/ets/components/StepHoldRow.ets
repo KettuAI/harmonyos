@@ -1,23 +1,29 @@
 // Tucked row above a workflow step session's composer when the user holds the step
-// (stopped it or spoke into it) or when the workflow has been stopped.
+// (stopped it or spoke into it), just left it out, or when the workflow has been stopped.
 // Shares visual styling with ComposerQueue cards, adapts via text measurement between
-// single-line, two-line equal-width buttons, and stacked buttons without language checks,
-// and guarantees >= 44vp tappable button height and screen-reader accessibility.
+// single-line, a second line of buttons, and stacked buttons without language checks,
+// and guarantees >= 48vp tappable button height and screen-reader accessibility.
 
 import type { StepHoldBarKind } from '@kettu/kit';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
+import { withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { workflowCopy } from '../theme/WorkflowStrings';
 import { scaledFont } from '../theme/Typography';
 import { KettuIcon } from './KettuIcon';
 
 const TUCK_VP: number = 14;
 const ROW_FONT_FP: number = 14;
-const MIN_TOUCH_HEIGHT_VP: number = 44;
+const MIN_TOUCH_HEIGHT_VP: number = 48;
+
+/** `skipped`: the user left the session's step out a moment ago. */
+export type StepRowKind = StepHoldBarKind | 'skipped';
+
+type StepRowActionId = 'skip' | 'go' | 'stop' | 'origin' | 'undo' | 'next';
 
 interface StepHoldActionItem {
-  id: 'go' | 'stop' | 'origin';
+  id: StepRowActionId;
   label: string;
   primary: boolean;
   enabled: boolean;
@@ -25,9 +31,15 @@ interface StepHoldActionItem {
 
 @Component
 export struct StepHoldRow {
-  @Prop kind: StepHoldBarKind = 'stopped';
+  @Prop kind: StepRowKind = 'stopped';
   @Prop stepName: string = '';
   @Prop canReturnToOrigin: boolean = false;
+  /** Whether the held step can be left out. */
+  @Prop canSkip: boolean = false;
+  /** Whether a step left out can still come back. */
+  @Prop canUndo: boolean = false;
+  /** The step the workflow went on to; empty when it went to none. */
+  @Prop nextStepName: string = '';
   @Prop busy: boolean = false;
   @Prop online: boolean = true;
   @Prop palette: ThemePalette;
@@ -39,13 +51,18 @@ export struct StepHoldRow {
   onKeepGoing: () => void = () => {};
   onStopWorkflow: () => void = () => {};
   onReturnToOrigin: () => void = () => {};
+  onSkip: () => void = () => {};
+  onUndoSkip: () => void = () => {};
+  onOpenNext: () => void = () => {};
 
   private iconName(): string {
+    if (this.kind === 'skipped') return 'arrow-right-double';
     return this.kind === 'workflow_stopped' ? 'stop-circle' : 'pause-circle';
   }
 
   private promptText(): string {
     const c = workflowCopy(this.lang);
+    if (this.kind === 'skipped') return withStep(workflowRunCopy(this.lang).skippedTitle, this.stepName);
     if (this.kind === 'workflow_stopped') return c.holdWorkflowStoppedPrompt;
     if (this.kind === 'talking') return c.holdTalkingPrompt.replace('{step}', this.stepName);
     return c.holdStoppedPrompt;
@@ -54,11 +71,21 @@ export struct StepHoldRow {
   private actions(): StepHoldActionItem[] {
     const c = workflowCopy(this.lang);
     const rpcEnabled = this.online && !this.busy;
+    const run = workflowRunCopy(this.lang);
+    if (this.kind === 'skipped') {
+      const next: StepHoldActionItem = {
+        id: 'next', primary: true, enabled: true,
+        label: this.nextStepName.length > 0 ? withStep(run.seeStep, this.nextStepName) : run.openWorkflow,
+      };
+      return this.canUndo ? [{ id: 'undo', label: run.undo, primary: false, enabled: rpcEnabled }, next] : [next];
+    }
     if (this.kind === 'stopped') {
-      return [
+      const held: StepHoldActionItem[] = [
         { id: 'go', label: c.holdKeepGoing, primary: false, enabled: rpcEnabled },
         { id: 'stop', label: c.cancelTask, primary: true, enabled: rpcEnabled },
       ];
+      if (this.canSkip) held.unshift({ id: 'skip', label: run.skipThis, primary: false, enabled: rpcEnabled });
+      return held;
     }
     if (this.kind === 'talking') {
       return [
@@ -72,13 +99,16 @@ export struct StepHoldRow {
     ];
   }
 
-  private runAction(id: 'go' | 'stop' | 'origin'): void {
-    if (id === 'go') {
-      if (this.online && !this.busy) this.onKeepGoing();
-    } else if (id === 'stop') {
-      if (this.online && !this.busy) this.onStopWorkflow();
-    } else {
+  private runAction(id: StepRowActionId): void {
+    if (id === 'origin') {
       this.onReturnToOrigin();
+    } else if (id === 'next') {
+      this.onOpenNext();
+    } else if (this.online && !this.busy) {
+      if (id === 'go') this.onKeepGoing();
+      else if (id === 'stop') this.onStopWorkflow();
+      else if (id === 'skip') this.onSkip();
+      else this.onUndoSkip();
     }
   }
 
@@ -111,17 +141,20 @@ export struct StepHoldRow {
     return needed <= this.cardWidth;
   }
 
-  private fitsSideBySideButtons(): boolean {
+  /**
+   * How the buttons share a line of their own: equally where every label fits its share, by the
+   * width each needs where they only fit that way. None when they need a line each.
+   */
+  private buttonShares(): number[] {
     const items = this.actions();
-    if (items.length <= 1) return true;
-    if (this.cardWidth <= 0 || this.systemFontScale <= 0) return true;
-    const avail = this.cardWidth - 24;
-    const half = (avail - 8 * (items.length - 1)) / items.length;
-    for (let i = 0; i < items.length; i++) {
-      const needed = this.measureTextVp(items[i].label, FontWeight.Medium) + 20 + 2;
-      if (needed > half) return false;
-    }
-    return true;
+    const equal = items.map((): number => 1);
+    if (items.length <= 1 || this.cardWidth <= 0 || this.systemFontScale <= 0) return equal;
+    const room = this.cardWidth - 24 - 8 * (items.length - 1);
+    const needed = items.map((item: StepHoldActionItem): number =>
+      this.measureTextVp(item.label, FontWeight.Medium) + 20 + 2);
+    if (needed.every((width: number): boolean => width <= room / items.length)) return equal;
+    const sum = needed.reduce((total: number, width: number): number => total + width, 0);
+    return sum <= room ? needed : [];
   }
 
   private actionKey(item: StepHoldActionItem): string {
@@ -214,15 +247,13 @@ export struct StepHoldRow {
     .padding({
       left: 12,
       right: this.actions().length > 0 ? 6 : 12,
-      top: 2,
-      bottom: 2,
     })
     .alignItems(VerticalAlign.Center);
   }
 
   @Builder
   private TwoLineBody() {
-    Column({ space: this.actions().length > 0 ? 4 : 0 }) {
+    Column({ space: this.actions().length > 0 ? 2 : 0 }) {
       Row({ space: 8 }) {
         Column() {
           KettuIcon({ icon: this.iconName(), iconSize: 16, tint: this.palette.ink2 });
@@ -239,15 +270,15 @@ export struct StepHoldRow {
       .alignItems(VerticalAlign.Top);
 
       if (this.actions().length > 0) {
-        if (this.fitsSideBySideButtons()) {
+        if (this.buttonShares().length > 0) {
           Row({ space: 8 }) {
             ForEach(
               this.actions(),
-              (item: StepHoldActionItem) => {
+              (item: StepHoldActionItem, index: number) => {
                 Column() {
                   this.BlockActionButton(item, true);
                 }
-                .layoutWeight(1);
+                .layoutWeight(this.buttonShares()[index] ?? 1);
               },
               (item: StepHoldActionItem): string => this.actionKey(item),
             );
@@ -255,7 +286,7 @@ export struct StepHoldRow {
           .width('100%')
           .alignItems(VerticalAlign.Center);
         } else {
-          Column({ space: 4 }) {
+          Column() {
             ForEach(
               this.actions(),
               (item: StepHoldActionItem) => {
@@ -274,7 +305,7 @@ export struct StepHoldRow {
       left: 12,
       right: 12,
       top: 11,
-      bottom: this.actions().length > 0 ? 4 : 11,
+      bottom: this.actions().length > 0 ? 2 : 11,
     });
   }
 

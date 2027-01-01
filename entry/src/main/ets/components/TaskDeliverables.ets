@@ -1,17 +1,12 @@
-// Task deliverables list and `task_delivery` thread entry card,
-// ported 1:1 from Kettu for iOS TaskDeliverables.swift and TaskDelivery.swift.
+// What a task delivered, ported 1:1 from Kettu for iOS TaskDeliverables.swift. The conversation shows
+// it inside the workflow's card (WorkflowRunCard).
 
 import { parseGitHubPrUrl } from '@kettu/kit';
-import type {
-  TaskDeliverable,
-  TaskDeliveryEntry,
-} from '@kettu/kit';
+import type { TaskDeliverable } from '@kettu/kit';
 import type { ThemePalette } from '../theme/Palette';
 import type { AppLanguage } from '../theme/Strings';
-import {
-  formatCompactDuration,
-  workflowCopy,
-} from '../theme/WorkflowStrings';
+import { scaledFont } from '../theme/Typography';
+import { workflowCopy } from '../theme/WorkflowStrings';
 import { KettuIcon } from './KettuIcon';
 
 @Component
@@ -19,6 +14,7 @@ export struct TaskDeliverablesList {
   @Prop deliverables: TaskDeliverable[] = [];
   @Prop palette: ThemePalette;
   @Prop lang: AppLanguage = 'en';
+  @Prop textSizeIndex: number = 2;
   onOpenDocument?: (artifactId: string, version: number, title: string) => void;
   onOpenLink?: (url: string) => void;
   onOpenFile?: (path: string) => void;
@@ -77,13 +73,13 @@ export struct TaskDeliverablesList {
               KettuIcon({ icon: this.iconOf(item), iconSize: 16, tint: this.tintOf(item) });
               Column({ space: 2 }) {
                 Text(this.titleOf(item))
-                  .fontSize(13.5)
+                  .fontSize(scaledFont(13.5, this.textSizeIndex))
                   .fontWeight(FontWeight.Medium)
                   .fontColor(this.palette.ink)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis });
                 Text(this.subtitleOf(item))
-                  .fontSize(12)
+                  .fontSize(scaledFont(12, this.textSizeIndex))
                   .fontColor(this.palette.ink3)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis });
@@ -94,7 +90,8 @@ export struct TaskDeliverablesList {
               KettuIcon({ icon: 'chevron-right', iconSize: 14, tint: this.palette.faint });
             }
             .width('100%')
-            .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+            .constraintSize({ minHeight: 48 })
+            .padding({ left: 12, right: 12, top: 7, bottom: 7 })
             .alignItems(VerticalAlign.Center)
             .onClick((): void => this.handleTap(item));
           }
@@ -108,134 +105,5 @@ export struct TaskDeliverablesList {
     .backgroundColor(this.palette.card)
     .border({ width: 0.75, color: this.palette.lineSubtle })
     .clip(true);
-  }
-}
-
-/** Thread entry block rendered inside StoreThreadEntryView for `task_delivery` entries. */
-@Component
-export struct TaskDeliveryBlock {
-  @Prop entry: TaskDeliveryEntry;
-  @Prop hostId: string = '';
-  @Prop palette: ThemePalette;
-  @Prop lang: AppLanguage = 'en';
-  onOpenTask?: (hostId: string, taskId: string) => void;
-  onOpenDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
-  onOpenLink?: (url: string) => void;
-  onSaveWorkflow?: (hostId: string, taskId: string) => void;
-
-  private statusIcon(): string {
-    if (this.entry.status === 'done') return 'check-circle';
-    if (this.entry.status === 'cancelled') return 'stop-circle';
-    return 'minus-circle';
-  }
-
-  private statusTint(): string {
-    if (this.entry.status === 'done') return this.palette.ok;
-    if (this.entry.status === 'cancelled') return this.palette.ink3;
-    return this.palette.ink3;
-  }
-
-  private statusTitle(): string {
-    const c = workflowCopy(this.lang);
-    if (this.entry.status === 'done') return c.deliveryCompleted;
-    if (this.entry.status === 'cancelled') return c.originWorkflowStoppedTitle;
-    return c.deliveryDropped;
-  }
-
-  private metaLine(): string {
-    const parts: string[] = [];
-    if (this.entry.steps > 0) {
-      parts.push(this.lang === 'zh-CN' ? `${this.entry.steps} 个步骤` : `${this.entry.steps} steps`);
-    }
-    if (this.entry.durationMs > 0) {
-      parts.push(formatCompactDuration(this.entry.durationMs, this.lang));
-    }
-    return parts.join(' · ');
-  }
-
-  build() {
-    Column({ space: 10 }) {
-      Row({ space: 8 }) {
-        KettuIcon({ icon: this.statusIcon(), iconSize: 16, tint: this.statusTint() });
-        Column({ space: 1 }) {
-          Text(this.entry.title.length > 0 ? this.entry.title : this.statusTitle())
-            .fontSize(14)
-            .fontWeight(600)
-            .fontColor(this.palette.ink)
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis });
-          if (this.entry.title.length > 0 || this.metaLine().length > 0) {
-            Text(this.entry.title.length > 0
-              ? (this.metaLine().length > 0 ? `${this.statusTitle()} · ${this.metaLine()}` : this.statusTitle())
-              : this.metaLine())
-              .fontSize(12)
-              .fontColor(this.palette.ink3);
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1);
-      }
-      .width('100%')
-      .alignItems(VerticalAlign.Center);
-
-      if (this.entry.deliverables.length > 0) {
-        TaskDeliverablesList({
-          deliverables: this.entry.deliverables,
-          palette: this.palette,
-          lang: this.lang,
-          onOpenDocument: (artifactId: string, version: number, title: string): void => {
-            if (this.onOpenDocument !== undefined) {
-              this.onOpenDocument(this.hostId, artifactId, version, title);
-            }
-          },
-          onOpenLink: this.onOpenLink,
-        });
-      }
-
-      Row({ space: 8 }) {
-        if (this.onOpenTask !== undefined) {
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 6 }) {
-              KettuIcon({ icon: 'flowchart', iconSize: 13, tint: this.palette.control });
-              Text(workflowCopy(this.lang).deliveryOpenTask)
-                .fontSize(12.5)
-                .fontWeight(600)
-                .fontColor(this.palette.control);
-            }
-          }
-          .height(34)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(10)
-          .backgroundColor(this.palette.controlTint)
-          .onClick((): void => {
-            if (this.onOpenTask !== undefined) this.onOpenTask(this.hostId, this.entry.taskId);
-          });
-        }
-
-        if (this.entry.written !== undefined && this.onSaveWorkflow !== undefined) {
-          Button({ type: ButtonType.Normal }) {
-            Text(workflowCopy(this.lang).deliverySaveWorkflow)
-              .fontSize(12.5)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.palette.ink2);
-          }
-          .height(34)
-          .padding({ left: 12, right: 12 })
-          .borderRadius(10)
-          .backgroundColor(this.palette.subtle)
-          .onClick((): void => {
-            if (this.onSaveWorkflow !== undefined) this.onSaveWorkflow(this.hostId, this.entry.taskId);
-          });
-        }
-      }
-      .width('100%');
-    }
-    .width('100%')
-    .padding(14)
-    .borderRadius(14)
-    .backgroundColor(this.palette.card)
-    .border({ width: 0.75, color: this.palette.line, radius: 14 })
-    .borderRadius(14)
-    .alignItems(HorizontalAlign.Start);
   }
 }

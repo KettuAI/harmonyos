@@ -25,7 +25,7 @@ import type {
   QuestionAnswer, QuestionChoice, QuestionPrompt, QuestionResult, QueuedMessage, RelayRegionSample, ReportContext,
   ReportExtra, ReportRange, RichAgentStatus, Routine,
   RoutineChangeDecision, RoutineDraft, RoutineRun, RoutineRunPage, RoutineUpdatePatch, RunningWork,
-  SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
+  SessionActivity, SessionBrowserTab, SessionCommand, SessionConfig, SessionCost, SessionOrigin, SessionOutputs, SessionPromptCache,
   SessionProviderSwitchResult, SessionProviderView, SessionPullRequest,
   SessionRewound, SessionSort, SessionSortGroup, SessionStatus, SessionSummary, SessionTaskRef, SessionThread,
   SessionTokenTotals, SessionUsage, SessionViewer, SessionWorktree, SettingsChangeDecision, SharingStatus, SideChatAgent,
@@ -62,7 +62,7 @@ import {
 } from './DiscoveryProtocol';
 import {
   encodeElicitationValues, encodeFileAccessDeclineParams, encodeFileAccessDismissFallbackParams,
-  extractWorkflowSuggestionId, parseAnsweredFields, parseAskedElicitation,
+  extractWorkflowSuggestionId, isWorkflowDraftCall, parseAnsweredFields, parseAskedElicitation,
   parseControlAskEntry, parseControlNoteEntry, parseDecisionEntry, parseDeviceAccessEntry, parseFileAccessEntry,
   parseFromDevice, parseFromKettuEvent, parseGenUiEntry, parseHostRequestEntry, parseMarketPublishEntry,
   parseMcpChangeEntry, parseMemoryWriteEntry, parsePendingElicitation, parsePluginDenialEntry,
@@ -1759,8 +1759,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
       carriedRefs: carriedRefs.length > 0 ? carriedRefs : undefined };
   }
   if (raw.kind === 'tool') {
-    const category = (['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'].includes(text(raw.toolKind))
-      ? raw.toolKind : 'other') as ToolKind;
+    const category = toolKindOf(raw.toolKind);
     const input = text(raw.rawInput);
     let params: WireObject | undefined;
     if (input.startsWith('{')) {
@@ -1967,6 +1966,7 @@ function mapEntry(raw: WireObject, sessionId: string): ThreadEntry | null {
     return {
       id, kind: 'tool', createdAt,
       workflowSuggestionId,
+      workflowDraft: isWorkflowDraftCall(raw) ? true : undefined,
       tool: {
         id, name: toolTitle, summary: text(raw.description),
         status: toolStatus,
@@ -2503,6 +2503,12 @@ export class LiveSessions {
   }
   cancelTask(taskId: string): LiveSessionRequest {
     return this.request('tasks.cancel', { taskId: identifier(taskId) });
+  }
+  skipTaskStep(taskId: string, stepId: string, skip: boolean): LiveSessionRequest {
+    return this.request('tasks.skipStep', { taskId: identifier(taskId), stepId: identifier(stepId), skip });
+  }
+  finishTaskEarly(taskId: string): LiveSessionRequest {
+    return this.request('tasks.finishEarly', { taskId: identifier(taskId) });
   }
   addTaskNote(taskId: string, noteText: string): LiveSessionRequest {
     return this.request('tasks.note', { taskId: identifier(taskId), text: noteText });
@@ -4012,10 +4018,12 @@ export class LiveSessions {
     reply: WorkflowSuggestionReply,
     agentId?: string,
     options?: Record<string, string | boolean>,
+    skip?: string[],
   ): LiveSessionRequest {
     const params: WireObject = { id: identifier(id), answer: reply };
     if (agentId !== undefined && agentId.length > 0) params.agentId = agentId;
     if (options !== undefined && Object.keys(options).length > 0) params.options = options;
+    if (reply === 'start' && skip !== undefined && skip.length > 0) params.skip = skip;
     return this.request('workflows.answerSuggestion', params);
   }
 
@@ -4743,6 +4751,7 @@ export class LiveSessions {
       request.method === 'tasks.start' || request.method === 'tasks.review' ||
       request.method === 'tasks.answer' || request.method === 'tasks.retry' ||
       request.method === 'tasks.cancel' || request.method === 'tasks.note' ||
+      request.method === 'tasks.skipStep' || request.method === 'tasks.finishEarly' ||
       request.method === 'tasks.pin') {
       const taskView = parseTaskView(result, this.hostId, this.hostName);
       if (taskView !== undefined) return { taskView, taskChanged: taskView.summary };
@@ -5852,6 +5861,7 @@ export class LiveSessions {
       registerSwarmMemberInfo(fullSummaryId, parsedSummarySwarmMember);
     }
     const plan = mapPlanProgress(raw.plan);
+    const activity = mapSessionActivity(raw.activity);
     const mcpChanged = mapMcpChanged(raw.mcpChanged);
     const provider = raw.provider === null ? null : parseSessionProviderView(raw.provider);
     const pendingProvider = raw.pendingProvider === null ? null : parsePendingSessionProvider(raw.pendingProvider);
@@ -5867,7 +5877,7 @@ export class LiveSessions {
       cache,
       createdAt, updatedAt: number(raw.updatedAt), startedAt: number(raw.turnStartedAt) || undefined,
       unread: raw.attention === 'unread', pinned: raw.pinnedAt != null, pinnedAt, pinScope,
-      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, bot, archivedAt, mcpChanged, provider, pendingProvider,
+      parentId, acpSessionId, prs, worktree, origin, description, subagentCanCancel, task, routine, pr, lastTurnReason, lastTurn, plan, activity, bot, archivedAt, mcpChanged, provider, pendingProvider,
       waitsOnBackground: raw.phase === 'waiting_background' ? true : undefined,
       backgroundWork: still === undefined ? undefined : work.kind === 'background',
       backgroundTasks: work.tasks,
@@ -6050,6 +6060,22 @@ function mapPlanProgress(value: unknown): PlanProgress | undefined {
   if (lastObj !== undefined) {
     out.lastCompleted = { index: Math.max(0, Math.round(number(lastObj.index, 0))), text: text(lastObj.text) };
   }
+  return out;
+}
+
+function toolKindOf(value: unknown): ToolKind {
+  return (['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'].includes(text(value))
+    ? value : 'other') as ToolKind;
+}
+
+function mapSessionActivity(value: unknown): SessionActivity | undefined {
+  const obj = optionalObject(value);
+  if (obj === undefined) return undefined;
+  const title = text(obj.title).trim();
+  const detail = text(obj.detail).trim();
+  if (title.length === 0 && detail.length === 0) return undefined;
+  const out: SessionActivity = { toolKind: toolKindOf(obj.toolKind), title };
+  if (detail.length > 0) out.detail = detail;
   return out;
 }
 

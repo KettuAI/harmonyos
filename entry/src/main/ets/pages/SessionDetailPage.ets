@@ -29,16 +29,22 @@ import type {
   SwarmActivityCounts,
   SwarmPendingApproval,
   TaskNeedSummary,
+  TaskStepSummary,
   TaskSummary,
   TaskViewSummary,
   ThreadEntry,
   ThreadRefTarget,
+  WorkflowPlace,
+  WorkflowPlacement,
+  WorkflowSuggestionItem,
 } from '@kettu/kit';
 import {
   actionableTaskNeeds,
   botChatForSessionId,
   buildMediaViewerList,
+  canFinishTaskEarly,
   canonicalMediaFileKey,
+  canSkipTaskStep,
   classifyLocalFileLink,
   computeEditFromFacts,
   countSwarmActivity,
@@ -56,17 +62,23 @@ import {
   mediaDisplayName,
   mediaFileSourceKey,
   needsRewindConfirmation,
+  parseGitHubPrUrl,
+  placeWorkflows,
   rawSessionIdOf,
   resolveStepHoldBarState,
   resolveStepHeldByUser,
-  resolveTaskDeliveryDisplay,
+  resolveTurnRunState,
   sessionContinuesAtOf,
   startedTaskSteps,
   stepCheckDataOf,
+  stepsAfterSkip,
+  stepsSinceSkip,
+  stepToSkip,
   AnswerPause,
   askedRequestOf,
   DockPlace,
   waitingOpenRequests,
+  workflowPlaceOf,
   workflowStepName,
 } from '@kettu/kit';
 import { common } from '@kit.AbilityKit';
@@ -87,6 +99,7 @@ import type { KettuStrings } from '../theme/Strings';
 import { sessionStrings } from '../theme/SessionStrings';
 import { projectStrings } from '../theme/ProjectStrings';
 import { requestStrings } from '../theme/RequestStrings';
+import { joinQuotedSteps, withStep, workflowRunCopy } from '../theme/WorkflowRunStrings';
 import { workflowCopy, workflowStopPromptFromTask } from '../theme/WorkflowStrings';
 import { workbenchSwarmCopy } from '../theme/WorkbenchSwarmStrings';
 import { scaledFont } from '../theme/Typography';
@@ -101,6 +114,7 @@ import { DecisionCompareSheet } from '../components/DecisionCards';
 import { EditFromHereSheet } from '../components/EditFromHereSheet';
 import { KettuIcon } from '../components/KettuIcon';
 import { agentAccountLabel, reachedPlanLimitForSession } from '../components/LimitReachedNotice';
+import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import { flattenPluginSources } from '../components/MentionList';
 import type { PluginMentionGroupResult } from '../components/MentionList';
 import { OutlineScrubber } from '../components/OutlineScrubber';
@@ -129,6 +143,7 @@ import {
   SessionOutlineSheet,
 } from '../components/SessionSheets';
 import { SideChatSheet } from '../components/SideChatSheet';
+import type { StepRowKind } from '../components/StepHoldRow';
 import { SubagentBar } from '../components/SubagentViews';
 import { SubagentInfoSheet } from '../components/SubagentInfoSheet';
 import { SwarmThreadApprovalRows } from '../components/SwarmMarks';
@@ -168,6 +183,12 @@ type ActiveSheetKind =
   | 'export'
   | 'delegate'
   | 'threadRef';
+
+/** The step left out from its own session, and the user's last message when they did. */
+interface JustSkipped {
+  stepId: string;
+  after: string;
+}
 
 @Component
 export struct SessionDetailPage {
@@ -253,6 +274,7 @@ export struct SessionDetailPage {
   @State compareInitialOptionId: string = '';
   @State continueCancelledLocally: boolean = false;
   @State stepActionBusy: boolean = false;
+  @State justSkipped: JustSkipped | null = null;
   @State stepDockFolded: boolean = false;
   @State threadRefTarget: ThreadRefTarget | null = null;
   private threadRefs: ThreadRefDirectory = new ThreadRefDirectory();
@@ -281,6 +303,11 @@ export struct SessionDetailPage {
   private contentHeight: number = 0;
   private watchedGitHost: string = '';
   private watchedGitFolder: string = '';
+  private placed: WorkflowPlacement | undefined = undefined;
+  private placedRows: ConversationRow[] = [];
+  private placedCards: WorkflowSuggestionItem[] | undefined = undefined;
+  private placedReading: boolean = false;
+  private shownRows: ConversationRow[] = [];
 
   onBack: () => void = () => {};
   onOpenUsage: (hostId: string) => void = () => {};
@@ -295,7 +322,7 @@ export struct SessionDetailPage {
   onOpenBotTasks: (hostId: string, botId: string, requestId?: string) => void = () => {};
   onOpenNewBot: (hostId: string, prefill: NewBotPrefill) => void = () => {};
   onOpenRoutine?: (hostId: string, routineId: string) => void;
-  onOpenTask?: (hostId: string, taskId: string) => void;
+  onOpenTask?: (hostId: string, taskId: string, stepId?: string) => void;
   onOpenTaskDocument?: (hostId: string, artifactId: string, version: number, title: string) => void;
   onOpenMcpServer?: (hostId: string, serverId: string) => void;
   onManageMcp?: (hostId: string) => void;
@@ -396,8 +423,10 @@ export struct SessionDetailPage {
 
   private isStepTurnRunning(): boolean {
     const st = this.store.activeThread.status;
-    if (st !== undefined) return st === 'running' || st === 'awaiting_permission';
-    return this.store.activeSummary?.phase === 'running';
+    if (st === undefined) return this.store.activeSummary?.phase === 'running';
+    // A turn that only waits for its background work is over as far as the user is concerned.
+    return st === 'awaiting_permission' ||
+      resolveTurnRunState(st, this.store.activeThread.waitingBackground) === 'running';
   }
 
   private stepHoldBarState(): StepHoldBarState | null {
@@ -411,6 +440,144 @@ export struct SessionDetailPage {
       stepName: this.stepDisplayName(),
       canReturnToOrigin: this.stepOriginSessionId() !== undefined,
     });
+  }
+
+  // MARK: Leaving steps out
+
+  /** The running workflow this conversation is about, for the ways to make it shorter. */
+  private leaveOutView(): TaskViewSummary | undefined {
+    const hostId = this.resolvedHostId();
+    if (!this.store.hostSupportsWorkflowLeaveOut(hostId)) return undefined;
+    const taskId = this.isStepSession() ? this.stepTaskId() : this.originStartedTask()?.id ?? '';
+    const view = taskId.length > 0 ? this.store.taskViewFor(hostId, taskId) : undefined;
+    return view?.summary.status === 'running' ? view : undefined;
+  }
+
+  /** The step the title's menu skips; the session of an earlier round skips nothing. */
+  private skippableStepId(): string {
+    const view = this.leaveOutView();
+    if (view === undefined) return '';
+    let stepId = '';
+    if (this.isStepSession()) {
+      stepId = this.stepIdForSession() ?? '';
+      const latest = view.summary.steps.find((step: TaskStepSummary): boolean => step.id === stepId)?.sessionId;
+      if (latest !== undefined && rawSessionIdOf(latest) !== rawSessionIdOf(this.sessionId)) return '';
+    } else {
+      stepId = stepToSkip(view.summary)?.id ?? '';
+    }
+    return stepId.length > 0 && canSkipTaskStep(view, stepId) ? stepId : '';
+  }
+
+  private taskStepNames(view: TaskViewSummary, stepIds: string[]): string[] {
+    const locale = this.strings.language === 'zh-CN' ? 'zh-CN' : 'en';
+    return view.summary.steps
+      .filter((step: TaskStepSummary): boolean => stepIds.includes(step.id))
+      .map((step: TaskStepSummary): string => workflowStepName(view, step, locale));
+  }
+
+  private skipMenuLabel(): string {
+    const view = this.leaveOutView();
+    const stepId = this.skippableStepId();
+    if (view === undefined || stepId.length === 0) return '';
+    return withStep(workflowRunCopy(this.strings.language).skipStep, this.taskStepNames(view, [stepId]).join(''));
+  }
+
+  private skipMenuDetail(): string {
+    const view = this.leaveOutView();
+    const stepId = this.skippableStepId();
+    if (view === undefined || stepId.length === 0) return '';
+    const copy = workflowRunCopy(this.strings.language);
+    const next = this.taskStepNames(view, stepsAfterSkip(view, stepId));
+    return next.length === 0 ? copy.skipToEnd
+      : copy.skipTo.split('{next}').join(joinQuotedSteps(next, this.strings.language));
+  }
+
+  /** Leaves the step out at once: it can be brought back, so nothing is asked. */
+  private handleSkipStep(): void {
+    const view = this.leaveOutView();
+    const stepId = this.skippableStepId();
+    if (view === undefined || stepId.length === 0) return;
+    const own = this.isStepSession();
+    const sessionId = this.sessionId;
+    void this.runStepTaskAction(
+      (): Promise<TaskViewSummary> => this.store.skipTaskStep(this.resolvedHostId(), view.summary.id, stepId, true),
+      (): void => {
+        if (own && this.sessionId === sessionId) {
+          this.justSkipped = { stepId, after: this.lastOwnMessageId() };
+        }
+      },
+    );
+  }
+
+  private handleFinishEarly(): void {
+    const view = this.leaveOutView();
+    if (view === undefined) return;
+    void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+      this.store.finishTaskEarly(this.resolvedHostId(), view.summary.id));
+  }
+
+  private lastOwnMessageId(): string {
+    const entries = this.store.activeThread.entries;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (entries[i].kind === 'user') return entries[i].id;
+    }
+    return '';
+  }
+
+  /** The task whose step was left out here a moment ago: until the user sends a message or leaves. */
+  private justSkippedTask(): TaskSummary | undefined {
+    const skipped = this.justSkipped;
+    if (skipped === null || skipped.after !== this.lastOwnMessageId()) return undefined;
+    const task = this.stepTaskView()?.summary ?? this.stepTaskSummary();
+    if (task === undefined || task.status === 'cancelled') return undefined;
+    const out = task.steps.some((step: TaskStepSummary): boolean => step.id === skipped.stepId && step.skipped === true);
+    return out ? task : undefined;
+  }
+
+  /** The step the workflow went on to since; undefined when none is left. */
+  private stepSinceSkip(): TaskStepSummary | undefined {
+    const view = this.stepTaskView();
+    if (this.justSkipped === null || view === undefined || view.summary.status !== 'running') return undefined;
+    const next = stepsSinceSkip(view, this.justSkipped.stepId);
+    return next.length > 0 ? view.summary.steps.find((step: TaskStepSummary): boolean => step.id === next[0]) : undefined;
+  }
+
+  private nameSinceSkip(): string {
+    const view = this.stepTaskView();
+    const next = this.justSkippedTask() !== undefined ? this.stepSinceSkip() : undefined;
+    return view !== undefined && next !== undefined ? this.taskStepNames(view, [next.id]).join('') : '';
+  }
+
+  private handleUndoSkip(): void {
+    const stepId = this.justSkipped?.stepId ?? '';
+    const taskId = this.stepTaskId();
+    if (stepId.length === 0 || taskId.length === 0) return;
+    void this.runStepTaskAction((): Promise<TaskViewSummary> =>
+      this.store.skipTaskStep(this.resolvedHostId(), taskId, stepId, false));
+  }
+
+  private openStepSinceSkip(): void {
+    const sessionId = this.stepSinceSkip()?.sessionId ?? '';
+    const hostId = this.resolvedHostId();
+    if (sessionId.length > 0) {
+      this.onOpenSession(sessionId.includes('/') ? sessionId : `${hostId}/${sessionId}`);
+    } else if (this.onOpenTask !== undefined) {
+      this.onOpenTask(hostId, this.stepTaskId());
+    }
+  }
+
+  private stepRowKind(): StepRowKind | '' {
+    return this.justSkippedTask() !== undefined ? 'skipped' : this.stepHoldBarState()?.kind ?? '';
+  }
+
+  private runsOwnWorkflow(): boolean {
+    return this.originStartedTask()?.status === 'running';
+  }
+
+  /** The agent that started a running workflow can tell about it and change it. */
+  private composerHint(): string {
+    if (!this.runsOwnWorkflow() || !this.store.hostSupportsWorkflowLeaveOut(this.resolvedHostId())) return '';
+    return workflowRunCopy(this.strings.language).changeablePlaceholder;
   }
 
   private stepActionableNeeds(): TaskNeedSummary[] {
@@ -430,6 +597,7 @@ export struct SessionDetailPage {
     return !this.hideComposer && this.isStepSession() && !this.stepDockFolded && this.stepActionableNeeds().length > 0;
   }
 
+  /** The workflow this conversation started: the one that runs, else the latest. */
   private originStartedTask(): TaskSummary | undefined {
     if (this.isStepSession()) return undefined;
     const hostId = this.resolvedHostId();
@@ -439,7 +607,10 @@ export struct SessionDetailPage {
     const consider = (task: TaskSummary | undefined): void => {
       if (task === undefined || seen.has(task.id)) return;
       seen.add(task.id);
-      if (best === undefined || task.createdAt > best.createdAt) best = task;
+      const runs = task.status === 'running';
+      const better = best === undefined ||
+        (runs === (best.status === 'running') ? task.createdAt > best.createdAt : runs);
+      if (better) best = task;
     };
     const cards = this.store.workflowSuggestionsFor(this.sessionId);
     for (let i = 0; i < cards.length; i++) {
@@ -464,7 +635,7 @@ export struct SessionDetailPage {
       const status = this.stepTaskView()?.summary.status ?? this.stepTaskSummary()?.status;
       return status === 'running';
     }
-    return this.originStartedTask()?.status === 'running';
+    return this.runsOwnWorkflow();
   }
 
   private ensureRelevantTaskViewLoaded(): void {
@@ -719,6 +890,7 @@ export struct SessionDetailPage {
     this.compareInitialOptionId = '';
     this.continueCancelledLocally = false;
     this.stepActionBusy = false;
+    this.justSkipped = null;
     this.stepDockFolded = false;
     this.focusedFieldId = '';
     this.fieldScrolledAway = false;
@@ -2161,6 +2333,15 @@ export struct SessionDetailPage {
     this.showToast(this.strings.language === 'zh-CN' ? '无法在项目中预览此路径' : 'Cannot preview this file path');
   }
 
+  private openDeliveredLink(url: string): void {
+    if (parseGitHubPrUrl(url) !== null) {
+      this.activePrUrl = url;
+      this.openSheet('pr');
+    } else if (/^https?:\/\//i.test(url)) {
+      askLinkConfirmation(url);
+    }
+  }
+
   private openArtifactViewer(art: ArtifactSummary): void {
     this.viewingArtifact = art;
     this.openSheet('artifact');
@@ -2173,46 +2354,49 @@ export struct SessionDetailPage {
     this.sheetOpen = false;
   }
 
-  private visibleConversationRows(): ConversationRow[] {
+  /** Where each workflow's card and result go, worked out once for each change of the conversation. */
+  private workflowPlacement(): WorkflowPlacement {
     const rows = this.store.conversation;
-    let hasDelivery = false;
-    for (let i = 0; i < rows.length; i++) {
-      if (!rows[i].work && rows[i].entries[0]?.kind === 'task_delivery') {
-        hasDelivery = true;
-        break;
-      }
+    const cards: WorkflowSuggestionItem[] | undefined = this.store.workflowSuggestionsBySession[this.sessionId];
+    // While the computer has yet to list the suggestions, a card may still turn out to have started one.
+    const reading = cards === undefined && this.store.threadError !== this.sessionId &&
+      this.store.hostSignal(this.store.activeHost) === 'connected';
+    if (this.placed === undefined || this.placedRows !== rows || this.placedCards !== cards || this.placedReading !== reading) {
+      this.placedRows = rows;
+      this.placedCards = cards;
+      this.placedReading = reading;
+      this.placed = placeWorkflows(this.store.activeThread.entries, (cardId: string): string | undefined => {
+        const answer = cards?.find((card: WorkflowSuggestionItem): boolean => card.id === cardId)?.answer;
+        if (answer === undefined) return reading ? undefined : '';
+        return answer.kind === 'started' ? answer.taskId ?? '' : '';
+      });
+      const hidden = this.placed.hiddenEnds;
+      this.shownRows = hidden.length === 0 ? rows : rows.filter((row: ConversationRow): boolean =>
+        row.work || !hidden.includes(row.entries[0]?.id ?? ''));
     }
-    if (!hasDelivery) return rows;
-    const hostId = this.resolvedHostId();
-    const suggestions = this.store.workflowSuggestionsFor(this.sessionId);
-    const liveTaskIds: string[] = [];
-    for (let i = 0; i < this.store.tasks.length; i++) {
-      const t = this.store.tasks[i];
-      if (t.hostId === hostId && (t.status === 'running' || t.status === 'cancelled')) {
-        liveTaskIds.push(t.id);
-      }
-    }
-    const anchoredSuggestionIds: string[] = [];
-    const entries = this.store.activeThread.entries;
-    for (let i = 0; i < entries.length; i++) {
-      const sid = entries[i].workflowSuggestionId;
-      if (entries[i].kind === 'tool' && sid !== undefined && sid.length > 0) {
-        anchoredSuggestionIds.push(sid);
-      }
-    }
-    return rows.filter((row: ConversationRow): boolean => {
-      if (row.work) return true;
-      const entry = row.entries[0];
-      if (entry === undefined || entry.kind !== 'task_delivery' || entry.taskDelivery === undefined) {
-        return true;
-      }
-      return resolveTaskDeliveryDisplay({
-        delivery: entry.taskDelivery,
-        suggestions,
-        liveTaskIds,
-        anchoredSuggestionIds,
-      }) !== 'hide';
-    });
+    return this.placed;
+  }
+
+  private visibleConversationRows(): ConversationRow[] {
+    this.workflowPlacement();
+    return this.shownRows;
+  }
+
+  private workflowPlaceOfRow(row: ConversationRow): WorkflowPlace | undefined {
+    const entry = row.entries[0];
+    if (entry?.taskDelivery !== undefined) return workflowPlaceOf(this.workflowPlacement(), entry.taskDelivery.taskId);
+    if (entry?.workflowSuggestionId === undefined) return undefined;
+    const answer = this.store.workflowSuggestionsBySession[this.sessionId]
+      ?.find((card: WorkflowSuggestionItem): boolean => card.id === entry.workflowSuggestionId)?.answer;
+    return answer?.kind === 'started' ? workflowPlaceOf(this.workflowPlacement(), answer.taskId ?? '') : undefined;
+  }
+
+  /** A card that changed its height above what the user reads moves the text on screen by nothing. */
+  private keepReadingPlace(bottomBefore: number, grew: number): void {
+    if (this.followReplies || this.searching || this.touchActive) return;
+    const context = this.getUIContext();
+    const viewport = context.getComponentUtils().getRectangleById(`transcript:${encodeURIComponent(this.sessionId)}`);
+    if (bottomBefore <= context.px2vp(viewport.windowOffset.y)) this.scroller.scrollBy(0, grew);
   }
 
   private isStoreBackedRow(row: ConversationRow): boolean {
@@ -2451,6 +2635,12 @@ export struct SessionDetailPage {
                       this.openStopWorkflowConfirm(task, view, false);
                     },
                     onOpenWorkflowChanges: (task: TaskSummary): void => this.handleOpenWorkflowChanges(task),
+                    workflowEnd: this.workflowPlaceOfRow(row)?.end ?? '',
+                    workflowBelow: this.workflowPlaceOfRow(row)?.below ?? false,
+                    workflowPast: this.workflowPlaceOfRow(row)?.past ?? false,
+                    onOpenWebLink: (url: string): void => this.openDeliveredLink(url),
+                    onOpenFile: (path: string): void => this.openLocalFileLink(path),
+                    onWorkflowResized: (top: number, grew: number): void => this.keepReadingPlace(top, grew),
                     onOpenArtifact: (art: ArtifactSummary): void => this.openArtifactViewer(art),
                     onOpenMedia: (item: MediaItem): void => this.openMediaItem(item),
                     onOpenMcpServer: this.onOpenMcpServer,
@@ -2954,8 +3144,16 @@ export struct SessionDetailPage {
           }
           ComposerBar({
             cardInset: this.splitDetail ? THREAD_HORIZONTAL_INSET_VP : 0,
-            stepHoldKind: this.stepHoldBarState()?.kind ?? '',
-            stepHoldStepName: this.stepHoldBarState()?.stepName ?? '',
+            hint: this.composerHint(),
+            runsWorkflow: this.runsOwnWorkflow(),
+            stepHoldKind: this.stepRowKind(),
+            stepHoldStepName: this.stepDisplayName(),
+            stepHoldCanSkip: this.skippableStepId().length > 0,
+            stepHoldCanUndo: this.justSkippedTask()?.status === 'running',
+            stepHoldNextName: this.nameSinceSkip(),
+            onStepSkip: (): void => this.handleSkipStep(),
+            onStepUndoSkip: (): void => this.handleUndoSkip(),
+            onStepOpenNext: (): void => this.openStepSinceSkip(),
             stepHoldCanReturn: this.stepHoldBarState()?.canReturnToOrigin ?? false,
             stepHoldBusy: this.stepActionBusy,
             onStepKeepGoing: (): void => this.handleStepKeepGoing(),
@@ -3089,6 +3287,11 @@ export struct SessionDetailPage {
           supportsSidebarPins: this.store.hostSupportsSidebarPins(this.resolvedHostId()),
           showComputerPinPlace: this.store.showsComputerPinPlace(),
           canStopWorkflow: this.canStopWorkflowInMenu(),
+          skipLabel: this.skipMenuLabel(),
+          skipDetail: this.skipMenuDetail(),
+          canFinishEarly: canFinishTaskEarly(this.leaveOutView()?.summary),
+          onSkipStep: (): void => this.handleSkipStep(),
+          onFinishEarly: (): void => this.handleFinishEarly(),
           palette: this.palette,
           strings: this.strings,
           textSizeIndex: this.store.textSizeIndex,

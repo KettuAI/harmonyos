@@ -4,8 +4,8 @@
 // - HomeTreeProjectFooterRow：B2 展开区底部内联脚标（左侧 + New session 与上方严格竖线对齐，右侧 All N › / Open project ›）
 
 import { LengthMetricsUnit } from '@kit.ArkUI';
-import { HOME_TREE_ROWS_SHOWN, effectiveSessionPinScope, homeNodeTitle, homeNodeUnseen } from '@kettu/kit';
-import type { HomeNode, HomeProjectRowModel, SessionSummary, TaskStepSummary } from '@kettu/kit';
+import { HOME_TREE_ROWS_SHOWN, effectiveSessionPinScope, homeNodeTitle, homeNodeUnseen, taskRingStatesKey } from '@kettu/kit';
+import type { HomeNode, HomeProjectRowModel, SessionSummary } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { SwarmSidebarMember } from '../state/SwarmProtocol';
 import type { ThemePalette } from '../theme/Palette';
@@ -44,16 +44,6 @@ function treeNodeStopKind(node: HomeNode): 'limit' | 'failed' | undefined {
   }
   if (node.failed) return 'failed';
   return undefined;
-}
-
-/** 将 Workflow 任务步骤状态拼接为 TaskRing 观测键。 */
-function taskStepsStateKey(steps: TaskStepSummary[]): string {
-  if (steps.length === 0) return '';
-  const parts: string[] = [];
-  for (let i = 0; i < steps.length; i++) {
-    parts.push(steps[i].state);
-  }
-  return parts.join(',');
 }
 
 /** 展开树子会话行尾 Plan 进度使用的 13vp 迷你圆环（与高保真 `.tsr-plan svg.ring` 1:1 匹配）。 */
@@ -494,8 +484,7 @@ export struct HomeTreeSessionRow {
   }
 
   private taskStepsKey(): string {
-    const t = this.node.task;
-    return t !== undefined ? taskStepsStateKey(t.steps) : '';
+    return taskRingStatesKey(this.node.task);
   }
 
   private taskEnded(): boolean {

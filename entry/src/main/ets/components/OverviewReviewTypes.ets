@@ -18,6 +18,7 @@ import {
   orderOverviewQueueItems,
   permissionRiskOf,
   requestTakes,
+  runFocus,
   workflowLocaleName,
 } from '@kettu/kit';
 import type {
@@ -75,6 +76,7 @@ export interface PanoramaLiveJob {
   agentName: string;
   botId: string;
   stepText: string;
+  /** What is done of a session's plan; for a workflow, the step it is on, as its card counts. */
   doneSteps: number;
   totalSteps: number;
   startedAt: number;
@@ -540,20 +542,19 @@ export function buildPanoramaLiveJobs(
     const task: TaskSummary = store.tasks[i];
     if (task.archivedAt !== undefined || task.status !== 'running') continue;
     if (!allowHost(task.hostId)) continue;
-    let done = 0;
+    const focus = runFocus(task);
     let hasHeld = false;
     let frontName = '';
     let frontSessionId: string | undefined;
     for (let j = 0; j < task.steps.length; j++) {
       const st = task.steps[j];
+      if (st.skipped === true) continue;
       if (st.heldByUser !== undefined) hasHeld = true;
       if (st.sessionId !== undefined && st.sessionId.length > 0) {
         const fullSid = st.sessionId.includes('/') ? st.sessionId : `${task.hostId}/${st.sessionId}`;
         seenSessionIds.add(fullSid);
       }
-      if (st.state === 'done') {
-        done++;
-      } else if (frontName.length === 0) {
+      if (st.state !== 'done' && frontName.length === 0) {
         frontName = st.name;
         if (st.sessionId !== undefined && st.sessionId.length > 0) {
           frontSessionId = st.sessionId.includes('/') ? st.sessionId : `${task.hostId}/${st.sessionId}`;
@@ -577,8 +578,8 @@ export function buildPanoramaLiveJobs(
       agentName: task.workflowName,
       botId: '',
       stepText,
-      doneSteps: done,
-      totalSteps: task.steps.length,
+      doneSteps: focus.at,
+      totalSteps: focus.total,
       startedAt: store.onPhoneClock(task.hostId, task.createdAt),
       updatedAt: task.updatedAt,
       sessionId: frontSessionId,

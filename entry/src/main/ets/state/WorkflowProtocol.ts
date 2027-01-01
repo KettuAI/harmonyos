@@ -83,6 +83,12 @@ function optStr(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
 
+/** Words to show; undefined when there are none but blanks. */
+function optLine(value: unknown): string | undefined {
+  const trimmed = str(value).trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 function num(value: unknown, fallback: number = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
@@ -458,13 +464,22 @@ function parseTaskStepSummary(value: unknown): TaskStepSummary | undefined {
   const agentId = optStr(raw.agentId);
   const sessionId = optStr(raw.sessionId);
   const startedAt = optNum(raw.startedAt);
+  const roundStartedAt = optNum(raw.roundStartedAt);
   const endedAt = optNum(raw.endedAt);
   const heldByUser = parseHeldByUser(raw.heldByUser);
+  const did = optLine(raw.did);
+  const question = optLine(raw.question);
   if (agentId !== undefined) step.agentId = agentId;
   if (sessionId !== undefined) step.sessionId = sessionId;
   if (startedAt !== undefined) step.startedAt = startedAt;
   if (endedAt !== undefined) step.endedAt = endedAt;
+  if (roundStartedAt !== undefined) step.roundStartedAt = roundStartedAt;
   if (heldByUser !== undefined) step.heldByUser = heldByUser;
+  if (raw.skipped === true) step.skipped = true;
+  if (raw.stoppedHalfway === true) step.stoppedHalfway = true;
+  if (raw.handedIn === true) step.handedIn = true;
+  if (did !== undefined) step.did = did;
+  if (question !== undefined) step.question = question;
   return step;
 }
 
@@ -519,6 +534,9 @@ export function parseTaskSummary(value: unknown, hostId: string, hostName: strin
   if (pinScope !== undefined) summary.pinScope = pinScope;
   if (archivedAt !== undefined) summary.archivedAt = archivedAt;
   if (endedAt !== undefined) summary.endedAt = endedAt;
+  if (raw.endedEarly === true) summary.endedEarly = true;
+  const result = optLine(raw.result);
+  if (result !== undefined) summary.result = result;
   if (from !== undefined) summary.from = from;
   return summary;
 }
@@ -655,6 +673,8 @@ function parseRoundView(value: unknown): RoundView | undefined {
   if (document !== undefined) round.document = document;
   if (sentBack !== undefined) round.sentBack = sentBack;
   if (heldByUser !== undefined) round.heldByUser = heldByUser;
+  const question = optLine(raw.question);
+  if (question !== undefined) round.question = question;
   if (rawStuck !== undefined) {
     const st: RoundStuck = { reason: parseStuckReason(rawStuck.reason) };
     const detail = optStr(rawStuck.detail);
@@ -777,7 +797,9 @@ export function parseTaskDeliveryEntry(value: unknown): TaskDeliveryEntry | unde
     entry.written = { agentId: str(rawWritten.agentId) };
   }
   const publishAsked = optNum(raw.publishAsked);
+  const result = optLine(raw.result);
   if (publishAsked !== undefined) entry.publishAsked = publishAsked;
+  if (result !== undefined) entry.result = result;
   return entry;
 }
 
@@ -802,6 +824,8 @@ function parseTaskRound(value: unknown): TaskRoundSummary | undefined {
   if (startedAt !== undefined) round.startedAt = startedAt;
   if (endedAt !== undefined) round.endedAt = endedAt;
   if (heldByUser !== undefined) round.heldByUser = heldByUser;
+  const question = optLine(raw.question);
+  if (question !== undefined) round.question = question;
   return round;
 }
 
@@ -816,7 +840,10 @@ function parseTaskNeed(value: unknown): TaskNeedSummary | undefined {
   if (stepId !== undefined) need.stepId = stepId;
   if (roundId !== undefined) need.roundId = roundId;
   if (sessionId !== undefined) need.sessionId = sessionId;
-  if (kind === 'blocked') {
+  if (kind === 'asking') {
+    const question = optLine(raw.question);
+    if (question !== undefined) need.question = question;
+  } else if (kind === 'blocked') {
     const blocked = parseBlockedReason(raw.reason);
     if (blocked !== undefined) need.blockedReason = blocked;
   } else if (kind === 'stuck') {
