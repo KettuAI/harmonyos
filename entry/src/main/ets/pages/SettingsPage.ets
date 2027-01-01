@@ -2985,6 +2985,36 @@ export struct SettingsPage {
       });
     }
     .width('100%');
+
+    Column() {
+      SettingsGroupHeader({
+        text: this.strings.repliesPicturesHeader,
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+      });
+      Column() {
+        Row({ space: 12 }) {
+          Text(this.strings.repliesShowRisky)
+            .fontSize(scaledFont(16, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .layoutWeight(1);
+          Toggle({ type: ToggleType.Switch, isOn: this.store.showsRiskyPictures })
+            .selectedColor(this.palette.switchOn)
+            .onChange((on: boolean) => {
+              this.store.setShowsRiskyPictures(on);
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+      }
+      .groupCard();
+      SettingsGroupFooter({
+        text: this.strings.repliesShowRiskyFooter,
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .width('100%');
   }
 
   // ============================================================================
