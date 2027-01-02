@@ -117,6 +117,16 @@ interface ReleaseNoteEntry {
 
 const HARMONY_RELEASES: ReleaseNoteEntry[] = [
   {
+    version: '0.1.34',
+    date: '2027-01',
+    itemsEn: [
+      'Draw web pictures directly inside replies through the connected computer, with address safety checks, an "Always show" device switch in Settings, and site-icon subdomain scrubbing (#596, #597).',
+    ],
+    itemsZh: [
+      '支持通过已连接电脑在回复中直接加载并展示网页图片，附地址安全校验、设置中的仅限本机「始终显示」开关与站点图标子域名脱敏（#596、#597）。',
+    ],
+  },
+  {
     version: '0.1.33',
     date: '2026-12',
     itemsEn: [
@@ -2980,6 +2990,36 @@ export struct SettingsPage {
       .groupCard();
       SettingsGroupFooter({
         text: this.strings.inputDeviceLocalFooter,
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+      });
+    }
+    .width('100%');
+
+    Column() {
+      SettingsGroupHeader({
+        text: this.strings.repliesPicturesHeader,
+        palette: this.livePalette(),
+        textSizeIndex: this.store.textSizeIndex,
+      });
+      Column() {
+        Row({ space: 12 }) {
+          Text(this.strings.repliesShowRisky)
+            .fontSize(scaledFont(16, this.store.textSizeIndex))
+            .fontColor(this.palette.ink)
+            .layoutWeight(1);
+          Toggle({ type: ToggleType.Switch, isOn: this.store.showsRiskyPictures })
+            .selectedColor(this.palette.switchOn)
+            .onChange((on: boolean) => {
+              this.store.setShowsRiskyPictures(on);
+            });
+        }
+        .width('100%')
+        .padding({ left: 14, right: 14, top: 13, bottom: 13 });
+      }
+      .groupCard();
+      SettingsGroupFooter({
+        text: this.strings.repliesShowRiskyFooter,
         palette: this.livePalette(),
         textSizeIndex: this.store.textSizeIndex,
       });

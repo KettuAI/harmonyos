@@ -569,6 +569,9 @@ export interface KettuStrings {
   inputModeSteer: string;
   inputModeSteerSub: string;
   inputDeviceLocalFooter: string;
+  repliesPicturesHeader: string;
+  repliesShowRisky: string;
+  repliesShowRiskyFooter: string;
   youPlanLimitDisplay: string;
   planLimitUsed: string;
   planLimitLeft: string;
@@ -1205,7 +1208,7 @@ const EN_STRINGS: KettuStrings = {
   discExpiresInMinSec: '{min}m {sec}s left',
   discExpiresInSec: '{sec}s left',
   discExpired: 'Expired',
-  youInput: 'Input',
+  youInput: 'Conversation and input',
   inputReturnToSend: 'Return sends',
   inputReturnToSendNote: 'Shift + Return inserts a new line on hardware keyboards.',
   inputWhileRunningHeader: 'While a turn is running',
@@ -1214,6 +1217,9 @@ const EN_STRINGS: KettuStrings = {
   inputModeSteer: 'Send now',
   inputModeSteerSub: 'Guides the running turn when the agent supports steering, or stops and sends.',
   inputDeviceLocalFooter: 'Saved on this device only. Long-press the Send button in a session to flip between Queue and Send now for one message.',
+  repliesPicturesHeader: 'Pictures in replies',
+  repliesShowRisky: 'Show risky pictures too',
+  repliesShowRiskyFooter: 'When off, Kettu asks first if a picture’s address seems to carry a key or a long piece of text. When on, every picture is shown without asking.',
   youPlanLimitDisplay: 'Plan limits',
   planLimitUsed: 'Used',
   planLimitLeft: 'Left',
@@ -1844,7 +1850,7 @@ const ZH_STRINGS: KettuStrings = {
   discExpiresInMinSec: '剩余 {min} 分 {sec} 秒',
   discExpiresInSec: '剩余 {sec} 秒',
   discExpired: '已过期',
-  youInput: '输入',
+  youInput: '对话与输入',
   inputReturnToSend: '按回车发送',
   inputReturnToSendNote: '连接外接键盘时，按 Shift + 回车换行。',
   inputWhileRunningHeader: '正在回复时发送',
@@ -1853,6 +1859,9 @@ const ZH_STRINGS: KettuStrings = {
   inputModeSteer: '立即发送',
   inputModeSteerSub: '智能体支持引导时直接并入本轮，否则停止当前轮次并发送。',
   inputDeviceLocalFooter: '仅保存在这台设备上。在会话中长按发送按钮，可临时切换本次的发送方式。',
+  repliesPicturesHeader: '回复里的图片',
+  repliesShowRisky: '有风险的图片也直接显示',
+  repliesShowRiskyFooter: '关闭时，地址里像是带着密钥或大段内容的图片，会先问你。打开后全部直接显示，不再提醒。',
   youPlanLimitDisplay: '套餐额度显示',
   planLimitUsed: '已用',
   planLimitLeft: '剩余',

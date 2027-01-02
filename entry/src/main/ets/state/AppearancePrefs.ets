@@ -16,6 +16,8 @@ export const APPEARANCE_KEY_HOME_FOLDS: string = 'homeFolds';
 export const APPEARANCE_KEY_WORKFLOW_CARD_FOLDS: string = 'workflowCardFolds';
 export const APPEARANCE_KEY_PLAN_LIMIT_DISPLAY: string = 'planLimitDisplayMode';
 export const APPEARANCE_KEY_RETURN_TO_SEND: string = 'returnToSend';
+/** Whether pictures whose address is a risk load like any other; on this device only. */
+export const APPEARANCE_KEY_SHOWS_RISKY_PICTURES: string = 'showsRiskyPictures';
 export const APPEARANCE_KEY_RUNNING_SEND_MODE: string = 'runningSendMode';
 export const APPEARANCE_KEY_STAR_RECORD: string = 'githubStar';
 export const APPEARANCE_KEY_HOST_FILTER: string = 'hostFilter';
@@ -42,6 +44,7 @@ export interface AppearancePreferences {
   planLimitDisplayMode: string;
   returnToSend: boolean;
   runningSendMode: string;
+  showsRiskyPictures: boolean;
 }
 
 const DEFAULT_PREFS: AppearancePreferences = {
@@ -53,6 +56,7 @@ const DEFAULT_PREFS: AppearancePreferences = {
   planLimitDisplayMode: 'used',
   returnToSend: false,
   runningSendMode: 'queue',
+  showsRiskyPictures: false,
 };
 
 let storage: preferences.Preferences | undefined;
@@ -78,6 +82,7 @@ export function loadAppearancePrefs(): AppearancePreferences {
     planLimitDisplayMode: readString(APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, DEFAULT_PREFS.planLimitDisplayMode),
     returnToSend: readBoolean(APPEARANCE_KEY_RETURN_TO_SEND, DEFAULT_PREFS.returnToSend),
     runningSendMode: readString(APPEARANCE_KEY_RUNNING_SEND_MODE, DEFAULT_PREFS.runningSendMode),
+    showsRiskyPictures: readBoolean(APPEARANCE_KEY_SHOWS_RISKY_PICTURES, DEFAULT_PREFS.showsRiskyPictures),
   };
 }
 

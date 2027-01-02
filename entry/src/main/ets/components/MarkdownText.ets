@@ -16,6 +16,7 @@ import type {
   SyntaxToken,
   TableAlign,
   ThreadRefPart,
+  WebPicture,
 } from '@kettu/kit';
 import { SYSTEM_FONT_SCALE_KEY } from '../entryability/EntryAbility';
 import {
@@ -33,6 +34,7 @@ import {
 import type { InlineMathCacheEntry } from '../state/InlineMathStore';
 import type { ReplyGalleryLoader } from '../state/ReplyGalleryCache';
 import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
+import type { WebPictures } from '../state/WebPictures';
 import type { ThemePalette } from '../theme/Palette';
 import {
   KETTU_READING_FONT_KEY,
@@ -51,6 +53,7 @@ import { ReplyGalleryCard } from './ReplyGalleryCard';
 import { RichBlockWebView } from './RichBlockWebView';
 import { NO_THREAD_REF_PRESS, ThreadRefPress, threadRefMarkImage } from './ThreadRefViews';
 import type { ThreadRefRange } from './ThreadRefViews';
+import { WebPicturesView } from './WebPictureViews';
 
 const CODE_COLLAPSE_THRESHOLD = 20;
 const CODE_PREVIEW_LINES = 7;
@@ -252,6 +255,12 @@ export struct MarkdownText {
   galleryLoader?: ReplyGalleryLoader;
   /** Finds the sessions and Bot requests a reply names; absent where the text is in no thread. */
   threadRefs?: ThreadRefDirectory;
+  /** What is known of the pictures on the web; only a reply in a thread has blocks of them. */
+  webPictures?: WebPictures;
+  /** The reply the text belongs to. */
+  @Prop entryId: string = '';
+  onOpenWebPicture: (picture: WebPicture, copy: string) => void = () => {};
+  onWebPictureResized: (topBefore: number, grew: number) => void = () => {};
   @State private threadRefTick: number = 0;
   private namesThreadRefs: boolean = false;
   private threadRefToken: string = '';
@@ -497,7 +506,8 @@ export struct MarkdownText {
         this.collectInlineMathFromSpans(block.spans, 16, false, block.task === true, seen, nextKeys);
       } else if (block.kind === 'quote') {
         this.collectInlineMathFromSpans(block.spans, 16, false, block.alertKind === undefined, seen, nextKeys);
-      } else if (block.kind !== 'code' && block.kind !== 'rule' && block.kind !== 'card_gallery') {
+      } else if (block.kind !== 'code' && block.kind !== 'rule' && block.kind !== 'card_gallery' &&
+        block.kind !== 'web_pictures') {
         const font = block.kind === 'heading' && (block.level ?? 0) <= 2 ? 17 : 16;
         this.collectInlineMathFromSpans(block.spans, font, block.kind === 'heading', false, seen, nextKeys);
       }
@@ -737,11 +747,23 @@ export struct MarkdownText {
     }
     if (block.kind === 'card_on_computer' || block.kind === 'card_note') return 8;
     const em = scaledFont(16, this.textSizeIndex);
+    if (this.goesOnWithQuote(block)) return 0;
+    // An item's pictures belong to it.
+    if (block.kind === 'web_pictures' && prev.kind === 'list' && block.marker !== undefined) return Math.round(em * 0.4);
     if (block.kind === 'heading') return Math.round(em * 1.1);
     if (prev.kind === 'heading') return Math.round(em * 0.4);
     if (prev.kind === 'list') return Math.round(block.kind === 'list' ? em * 0.4 : em * 1.0);
     if (prev.kind === 'paragraph' && block.kind === 'list') return Math.round(em * 0.4);
     return Math.round(em * 0.75);
+  }
+
+  /** A passage of a quote after the first: the gap is inside it, so that the quote's line is one. */
+  private goesOnWithQuote(block: MarkdownBlock): boolean {
+    return block.continued === true && (block.kind === 'quote' || block.quoted === true);
+  }
+
+  private quoteGap(block: MarkdownBlock): number {
+    return this.goesOnWithQuote(block) ? Math.round(scaledFont(16, this.textSizeIndex) * 0.75) : 0;
   }
 
   private spansMathStatusToken(spans: MarkdownSpan[], font: number, bold: boolean, muted: boolean): string {
@@ -773,7 +795,8 @@ export struct MarkdownText {
       const widthBucket = mathWidthBucket(containerW);
       return `|D:${streamTag}:${copiedTag}:${widthBucket}:${key}:${part}`;
     }
-    if (block.kind === 'code' || block.kind === 'rule' || block.kind === 'card_note' || block.kind === 'card_on_computer' || block.kind === 'card_gallery') return '';
+    if (block.kind === 'code' || block.kind === 'rule' || block.kind === 'card_note' || block.kind === 'card_on_computer' ||
+      block.kind === 'card_gallery' || block.kind === 'web_pictures') return '';
     if (block.kind === 'table' && block.rows !== undefined) {
       let token = '';
       for (let r = 0; r < block.rows.length; r++) {
@@ -896,6 +919,12 @@ export struct MarkdownText {
       }
     }
     return width;
+  }
+
+  /** About the width its pictures get, until they are measured. */
+  private webPictureRoom(block: MarkdownBlock): number {
+    const before = block.marker !== undefined ? (block.level ?? 0) * 18 + 28 : this.listBlockIndent(block);
+    return this.effectiveContainerWidthVp() - before - (block.quoted === true ? 14 : 0);
   }
 
   private listBlockIndent(block: MarkdownBlock): number {
@@ -1349,8 +1378,39 @@ export struct MarkdownText {
       }
       .width('100%')
       .alignItems(HorizontalAlign.Start)
-      .padding({ left: 12 })
+      .padding({ left: 12, top: this.quoteGap(block) })
       .border({ width: { left: 2 }, color: this.palette.lineStrong });
+    } else if (block.kind === 'web_pictures') {
+      Row({ space: 8 }) {
+        if (block.task !== undefined) {
+          this.TaskCheckbox(block.task, true);
+        } else if (block.marker !== undefined) {
+          Text(block.marker)
+            .fontSize(scaledFont(16, this.textSizeIndex))
+            .opacity(0)
+            .accessibilityLevel('no');
+        }
+        Column() {
+          WebPicturesView({
+            shown: block.pictures ?? [],
+            entryId: this.entryId,
+            palette: this.palette,
+            language: this.language,
+            textSizeIndex: this.textSizeIndex,
+            roomVp: this.webPictureRoom(block),
+            pictures: this.webPictures,
+            onOpen: (picture: WebPicture, copy: string): void => this.onOpenWebPicture(picture, copy),
+            onResized: (topBefore: number, grew: number): void => this.onWebPictureResized(topBefore, grew),
+          });
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .padding({ left: block.quoted === true ? 12 : 0, top: this.quoteGap(block) })
+        .border({ width: { left: block.quoted === true ? 2 : 0 }, color: this.palette.lineStrong });
+      }
+      .alignItems(VerticalAlign.Top)
+      .width('100%')
+      .padding({ left: block.marker !== undefined ? (block.level ?? 0) * 18 : this.listBlockIndent(block) });
     } else if (block.kind === 'card_gallery') {
       Column() {
         ReplyGalleryCard({

@@ -41,12 +41,14 @@ import type {
   TaskSummary,
   TaskViewSummary,
   ThreadEntry,
+  WebPicture,
   WorkflowSuggestionItem,
   WorkflowSuggestionReply,
 } from '@kettu/kit';
 import type { AppStore } from '../state/AppStore';
 import type { ReplyGalleryLoader } from '../state/ReplyGalleryCache';
 import type { ThreadRefDirectory } from '../state/ThreadRefDirectory';
+import type { WebPictures } from '../state/WebPictures';
 import type { ThemePalette } from '../theme/Palette';
 import type { KettuStrings } from '../theme/Strings';
 import { compactionLabel, sessionStrings } from '../theme/SessionStrings';
@@ -142,6 +144,9 @@ export struct ThreadEntryView {
   onOpenGalleryImage?: (path: string) => void;
   galleryLoader?: ReplyGalleryLoader;
   threadRefs?: ThreadRefDirectory;
+  webPictures?: WebPictures;
+  onOpenWebPicture: (picture: WebPicture, copy: string) => void = () => {};
+  onWebPictureResized: (topBefore: number, grew: number) => void = () => {};
   onOpenMedia?: (item: MediaItem) => void;
   onOpenSession?: (fullSessionId: string) => void;
   onOpenPullRequestUrl?: (url: string) => void;
@@ -390,6 +395,10 @@ export struct ThreadEntryView {
           onOpenGalleryImage: this.onOpenGalleryImage,
           galleryLoader: this.galleryLoader,
           threadRefs: this.threadRefs,
+          webPictures: this.webPictures,
+          entryId: this.row.entries[0].id,
+          onOpenWebPicture: (picture: WebPicture, copy: string): void => this.onOpenWebPicture(picture, copy),
+          onWebPictureResized: (topBefore: number, grew: number): void => this.onWebPictureResized(topBefore, grew),
         });
         if (this.row.id === this.row.entries[0].id) this.Images();
       } else if (this.row.entries[0].kind === 'git' && this.row.entries[0].gitEntry !== undefined) {

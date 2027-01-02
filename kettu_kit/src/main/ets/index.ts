@@ -59,6 +59,8 @@ export * from './model/MarkdownLinks';
 export * from './model/ReplyCard';
 export * from './model/Markdown';
 export * from './model/ThreadRefs';
+export * from './model/AddressRisk';
+export * from './model/WebPicture';
 export * from './model/SessionSanitizer';
 export * from './model/Conversation';
 export * from './model/TurnSettlement';

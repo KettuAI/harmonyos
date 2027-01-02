@@ -474,6 +474,8 @@ import {
   readMediaWithFallback,
 } from './MediaProtocol';
 import { ReplyGalleryCache } from './ReplyGalleryCache';
+import { WebPictures } from './WebPictures';
+import type { WebPictureSource } from './WebPictures';
 import type { LoadedGalleryImage, ReplyGalleryLoader } from './ReplyGalleryCache';
 import {
   buildFilesCopyParams,
@@ -608,7 +610,7 @@ import {
 import type { NeedItem, PendingAskRead, PendingSessionAskState } from './RequestStore';
 import type { AnswerOutcome } from './RequestAnswerFeedback';
 import type { WaitingPlace } from './PublishedNotices';
-import { showAppToast } from '../components/ToastOverlay';
+import { currentAppToastLanguage, showAppToast } from '../components/ToastOverlay';
 import { friendlyErrorWords } from './ErrorWords';
 import { askLinkConfirmation } from '../components/LinkConfirmationSheet';
 import {
@@ -626,6 +628,7 @@ import { withSessionChanges, withThread } from './SessionUpdates';
 import { requestStrings } from '../theme/RequestStrings';
 import { sessionStrings } from '../theme/SessionStrings';
 import type { AppLanguage } from '../theme/Strings';
+import { webPictureStrings } from '../theme/WebPictureStrings';
 import { PreferencesDraftStorage } from './DraftStore';
 import { boxIsEmpty, boxIsUnedited, canHold, ComposerDrafts, withRefs } from './ComposerDrafts';
 import type { DraftOptions, HeldMessage, SessionDraft } from './ComposerDrafts';
@@ -636,7 +639,8 @@ import type { DeviceCache } from './DeviceCache';
 import {
   APPEARANCE_KEY_DEVICE_NAME, APPEARANCE_KEY_HOME_BOT_ORDER, APPEARANCE_KEY_HOST_FILTER, APPEARANCE_KEY_LANGUAGE,
   APPEARANCE_KEY_PLAN_LIMIT_DISPLAY, APPEARANCE_KEY_REDUCE_MOTION, APPEARANCE_KEY_RETURN_TO_SEND,
-  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, APPEARANCE_KEY_STAR_RECORD,
+  APPEARANCE_KEY_RUNNING_SEND_MODE, APPEARANCE_KEY_SHOW_FINISHED_SUBAGENTS, APPEARANCE_KEY_SHOWS_RISKY_PICTURES,
+  APPEARANCE_KEY_STAR_RECORD,
   APPEARANCE_KEY_TEXT_SIZE_FOLLOWS_SYSTEM,
   APPEARANCE_KEY_TEXT_SIZE_INDEX, APPEARANCE_KEY_THEME, deleteAppearancePref, loadAppearancePrefs, loadHomeFolds,
   loadWorkflowCardFolds, MAX_SAVED_FOLDS, loadStoredBooleanPref, loadStoredOptionalBooleanPref, loadStoredStringListPref, loadStoredStringPref,
@@ -651,8 +655,10 @@ import {
   resolveEffectiveDeviceName,
 } from './DeviceNameModel';
 import type { DeviceNameStorage } from './DeviceNameModel';
-import { AnswerNotShown, clockOffsetOf, RequestRounds, sameOpenRequests, sendAnswer } from '@kettu/kit';
-import type { AnswerCheck } from '@kettu/kit';
+import {
+  AnswerNotShown, clockOffsetOf, parseRemoteImageAnswer, RequestRounds, sameOpenRequests, sendAnswer,
+} from '@kettu/kit';
+import type { AnswerCheck, RemoteImageAnswer } from '@kettu/kit';
 import {
   EmptyReplyRetries, hasOpenTurn, hostSupportsAttentionEvents, isQuietTurnNotice, resolveRunningSendMode, turnNotice,
 } from '@kettu/kit';
@@ -756,6 +762,20 @@ export function resolveLanguage(preference: LanguagePreference, systemLanguage: 
   }
   return systemLanguage.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
 }
+
+/** How far the computer may go for a picture on the web. */
+interface RemoteImageAsk {
+  how: 'saved' | 'click';
+}
+
+interface RemoteImageParams {
+  sessionId: string;
+  url: string;
+  ask?: RemoteImageAsk;
+}
+
+/** The sessions whose pictures on the web stay known. */
+const MOST_WEB_PICTURE_SESSIONS = 8;
 
 interface UsageReimportParams {
   agentId: string;
@@ -900,6 +920,8 @@ export class AppStore {
   reduceMotion: boolean = false;
   planLimitDisplayMode: PlanLimitDisplayMode = 'used';
   returnToSend: boolean = false;
+  /** Pictures on the web in replies also load when their address seems to carry something. */
+  showsRiskyPictures: boolean = false;
   runningSendMode: RunningSendMode = 'queue';
   relayUrl: string = RELAY_URL;
 
@@ -1049,6 +1071,7 @@ export class AppStore {
   private hostEventListeners: Set<HostEventListener> = new Set();
   private mediaAvailability: MediaAvailabilityCache | null = null;
   private replyGalleryCache: ReplyGalleryCache | null = null;
+  private readonly webPictures: Map<string, WebPictures> = new Map();
 
   onHostEvent(listener: HostEventListener): HostEventUnsubscribe {
     this.hostEventListeners.add(listener);
@@ -1496,6 +1519,7 @@ export class AppStore {
     this.reduceMotion = prefs.reduceMotion;
     this.planLimitDisplayMode = resolvePlanLimitDisplayMode(prefs.planLimitDisplayMode);
     this.returnToSend = prefs.returnToSend;
+    this.showsRiskyPictures = prefs.showsRiskyPictures;
     this.runningSendMode = resolveRunningSendMode(prefs.runningSendMode);
     this.chosenDeviceName = loadPersistedDeviceName(this.deviceNameStorage(), this.defaultDeviceName());
     this.loadStarRecord();
@@ -4197,6 +4221,11 @@ export class AppStore {
   setReturnToSend(on: boolean): void {
     this.returnToSend = on;
     writeAppearancePref(APPEARANCE_KEY_RETURN_TO_SEND, on);
+  }
+
+  setShowsRiskyPictures(on: boolean): void {
+    this.showsRiskyPictures = on;
+    writeAppearancePref(APPEARANCE_KEY_SHOWS_RISKY_PICTURES, on);
   }
 
   setRunningSendMode(mode: RunningSendMode): void {
@@ -12173,6 +12202,42 @@ export class AppStore {
       );
     }
     return this.replyGalleryCache;
+  }
+
+  /** What is known of the pictures on the web in a session's replies, for the last few sessions. */
+  webPicturesFor(fullSessionId: string): WebPictures {
+    const known = this.webPictures.get(fullSessionId);
+    if (known !== undefined) return known;
+    const slash = fullSessionId.indexOf('/');
+    const hostId = fullSessionId.substring(0, slash);
+    const sessionId = fullSessionId.substring(slash + 1);
+    const source: WebPictureSource = {
+      ask: async (url: string, how: 'saved' | 'click'): Promise<RemoteImageAnswer> => {
+        const params: RemoteImageParams = { sessionId, url, ask: { how } };
+        return parseRemoteImageAnswer(await this.requestHost(hostId, 'links.image', params));
+      },
+      cancel: async (url: string): Promise<void> => {
+        const params: RemoteImageParams = { sessionId, url };
+        await this.requestHost(hostId, 'links.cancelImage', params);
+      },
+      read: async (hash: string): Promise<string> => {
+        const client = this.clients.get(hostId);
+        if (client === undefined || !this.hostOnline(hostId)) throw new Error('offline');
+        const update = await client.call(client.wire.getSessionBlob(sessionId, hash));
+        return update.sessionBlob?.dataUrl ?? '';
+      },
+    };
+    const made = new WebPictures(source, (): void => {
+      const words = webPictureStrings(currentAppToastLanguage() === 'zh-CN' ? 'zh-CN' : 'en');
+      this.setShowsRiskyPictures(true);
+      this.showToast(words.shownFromNow, words.undo, (): void => this.setShowsRiskyPictures(false), '', 6);
+    });
+    this.webPictures.set(fullSessionId, made);
+    for (const oldest of this.webPictures.keys()) {
+      if (this.webPictures.size <= MOST_WEB_PICTURE_SESSIONS) break;
+      this.webPictures.delete(oldest);
+    }
+    return made;
   }
 
   galleryLoaderFor(hostId: string, projectPath: string, sessionId?: string): ReplyGalleryLoader | undefined {
