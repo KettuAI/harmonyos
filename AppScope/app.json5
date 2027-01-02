@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "sh.kettu.harmonyos",
     "vendor": "KettuAI",
-    "versionCode": 35,
-    "versionName": "0.1.33",
+    "versionCode": 36,
+    "versionName": "0.1.34",
     "icon": "$media:app_icon",
     "alternateIcons": [
       { "name": "ink", "icon": "$media:app_icon_ink" },
